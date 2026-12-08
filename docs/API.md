@@ -1,10 +1,12 @@
-# API — Etapas 1 e 2
+# API — Etapas 1 a 3
 
 Contrato entre front e back.
 
 - **Etapa 1** (baixar partidas, SQLite, estatísticas de abertura): aprovada e implementada em `backend/`.
 - **Etapa 2** (análise com Stockfish e classificação de erros): aprovada e implementada em `backend/`.
-  Está no fim do documento e não altera nada da etapa 1.
+  Não altera nada da etapa 1.
+- **Etapa 3** (lista de partidas, tabuleiro e erros): aprovada e implementada em `backend/`.
+  Está no fim do documento; só acrescenta, sem mudar as rotas anteriores.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -41,6 +43,7 @@ Todo erro HTTP tem este corpo. O front decide pelo `code`; `message` é um texto
 | HTTP | `code` | Quando |
 |---|---|---|
 | 404 | `not_found` | caminho inexistente |
+| 404 | `game_not_found` | partida inexistente ou de outro usuário (etapa 3) |
 | 405 | `method_not_allowed` | método não aceito no caminho |
 | 409 | `user_not_configured` | `CHESSCOM_USERNAME` vazio |
 | 409 | `sync_in_progress` | pediram sincronização com outra rodando |
@@ -499,3 +502,241 @@ Exemplo: `GET /api/stats/worst-moves?phase=opening&classification=blunder&limit=
 Sem análise (ou filtro sem resultado): `"moves": []`.
 
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+---
+
+# Etapa 3 — Partidas, tabuleiro e erros
+
+Sem tabela nova: os lances e as FENs saem do PGN já salvo, e as avaliações, da análise da etapa 2.
+
+## Situação da análise de uma partida
+
+O campo `analysis_status`, na lista e no detalhe:
+
+| Valor | Significado |
+|---|---|
+| `pending` | ainda não analisada nem na fila |
+| `queued` | na fila da execução atual |
+| `analyzing` | um motor está nela agora |
+| `done` | analisada |
+| `failed` | a análise falhou (dá para pedir de novo) |
+
+---
+
+## GET /api/games
+
+Lista paginada das partidas do usuário, da mais recente para a mais antiga.
+
+| Query (opcional) | Valores | Padrão |
+|---|---|---|
+| `color` | `white`, `black` (cor do usuário) | as duas |
+| `result` | `win`, `draw`, `loss` (do ponto de vista do usuário) | todos |
+| `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
+| `from`, `to` | como em `/api/stats/summary` | todo o histórico |
+| `opening` | nome **exato**, como vem em `/api/stats/openings` | todas |
+| `opening_group` | `family` ou `variation`: com qual nome `opening` é comparado (use o mesmo `group_by` da tabela de origem) | `family` |
+| `analyzed` | `true`: só `done`; `false`: todas as outras | todas |
+| `opponent` | parte do nome do adversário, sem diferenciar maiúsculas (até 50 caracteres) | todos |
+| `limit` | partidas por página, de 1 a 100 | `20` |
+| `offset` | quantas pular, a partir de 0 | `0` |
+
+Exemplo: `GET /api/games?opening=Sicilian%20Defense&color=black&analyzed=true&limit=20&offset=0`
+
+```json
+{
+  "total": 38,
+  "limit": 20,
+  "offset": 0,
+  "games": [
+    {
+      "id": 481,
+      "url": "https://www.chess.com/game/live/123456789",
+      "end_time": "2026-12-02T20:15:00Z",
+      "color": "black",
+      "opponent": "adversario",
+      "user_rating": 1240,
+      "opponent_rating": 1265,
+      "result": "loss",
+      "time_class": "rapid",
+      "time_control": "600",
+      "rated": true,
+      "eco": "B20",
+      "opening_name": "Sicilian Defense Bowdler Attack",
+      "opening_family": "Sicilian Defense",
+      "analysis_status": "done",
+      "errors": { "inaccuracies": 3, "mistakes": 1, "blunders": 2 }
+    }
+  ]
+}
+```
+
+- `total` é o número de partidas que passam nos filtros (para a paginação).
+- `errors` conta só os lances do usuário; é `null` quando `analysis_status` não é `done`.
+- `user_rating`, `opponent_rating` e `eco` podem ser `null`.
+- Sem partidas (banco vazio, filtro sem resultado ou `offset` além do fim): `"games": []`.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+---
+
+## GET /api/games/{id}
+
+Uma partida com todos os lances (dos dois jogadores), para o tabuleiro e o gráfico.
+
+```json
+{
+  "game": {
+    "id": 481,
+    "url": "https://www.chess.com/game/live/123456789",
+    "end_time": "2026-12-02T20:15:00Z",
+    "color": "black",
+    "opponent": "adversario",
+    "user_rating": 1240,
+    "opponent_rating": 1265,
+    "result": "loss",
+    "time_class": "rapid",
+    "time_control": "600",
+    "rated": true,
+    "eco": "C20",
+    "opening_name": "Kings Pawn Opening Wayward Queen Attack",
+    "opening_family": "Kings Pawn Opening",
+    "analysis_status": "done",
+    "errors": { "inaccuracies": 0, "mistakes": 0, "blunders": 1 }
+  },
+  "engine": { "version": "Stockfish 16", "depth": 12 },
+  "thresholds": { "inaccuracy": 5, "mistake": 10, "blunder": 20 },
+  "moves": [
+    {
+      "ply": 6,
+      "move_number": 3,
+      "color": "black",
+      "by_user": true,
+      "san": "Nf6",
+      "uci": "g8f6",
+      "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "fen_after": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "phase": "opening",
+      "eval_before": { "cp": -29, "mate": null },
+      "eval_after": { "cp": null, "mate": 1 },
+      "best": { "san": "g6", "uci": "g7g6" },
+      "win_chance_before": 52.7,
+      "win_chance_after": 0.0,
+      "win_chance_loss": 52.7,
+      "classification": "blunder",
+      "user_win_chance_after": 0.0
+    },
+    {
+      "ply": 7,
+      "move_number": 4,
+      "color": "white",
+      "by_user": false,
+      "san": "Qxf7#",
+      "uci": "h5f7",
+      "fen_before": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "fen_after": "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4",
+      "phase": "opening",
+      "eval_before": { "cp": null, "mate": 1 },
+      "eval_after": { "cp": null, "mate": 0 },
+      "best": { "san": "Qxf7#", "uci": "h5f7" },
+      "win_chance_before": 100.0,
+      "win_chance_after": 100.0,
+      "win_chance_loss": 0.0,
+      "classification": null,
+      "user_win_chance_after": 0.0
+    }
+  ]
+}
+```
+
+(O exemplo mostra só os dois últimos lances; a resposta traz todos, em ordem.)
+
+| Campo | Significado |
+|---|---|
+| `game` | os mesmos campos de um item de `GET /api/games` |
+| `engine` | motor e profundidade da análise; `null` se não for `done` |
+| `color`, `by_user` | quem fez o lance, e se foi o usuário |
+| `eval_before`, `eval_after` | sempre do ponto de vista das **brancas**; `cp` **ou** `mate` preenchido. `mate: 0` = mate no tabuleiro, dado por quem fez o lance |
+| `win_chance_before`, `win_chance_after`, `win_chance_loss` | do ponto de vista de **quem fez o lance**, de 0 a 100, uma casa |
+| `user_win_chance_after` | a mesma chance depois do lance, sempre do ponto de vista do **usuário**: é a série do gráfico |
+| `classification` | `inaccuracy`, `mistake`, `blunder` ou `null`; vale para os dois jogadores |
+| `best` | melhor lance na posição antes; pode ser `null` |
+| `phase` | como na etapa 2; vem preenchida mesmo sem análise |
+
+- Quando o lance é o melhor do motor, `win_chance_loss` é 0 mesmo que antes e depois difiram um pouco.
+- Prefira as chances a interpretar `cp`/`mate` no front (o servidor já resolve o ponto de vista e o `mate: 0`).
+- O primeiro ponto do gráfico (posição inicial) pode ser desenhado em 50.
+
+**Partida não analisada** (`pending`, `queued`, `analyzing` ou `failed`): `engine` e `game.errors` são `null`;
+cada lance vem com `ply`, `move_number`, `color`, `by_user`, `san`, `uci`, `fen_before`, `fen_after` e `phase`,
+e com `null` em `eval_before`, `eval_after`, `best`, `win_chance_before`, `win_chance_after`,
+`win_chance_loss`, `classification` e `user_win_chance_after`. Os campos existem, só vêm nulos.
+
+Partida sem lances: `"moves": []`. PGN com trecho ilegível: vêm os lances até onde foi possível ler.
+
+**Erros:** `404 game_not_found`, `409 user_not_configured`, `422 invalid_parameter` (`id` que não é número).
+
+---
+
+## POST /api/games/{id}/analysis
+
+Analisa essa partida já, usando a mesma fila e os mesmos motores da etapa 2. Sem parâmetros nem corpo.
+
+| Situação | O que acontece | HTTP |
+|---|---|---|
+| já `done` | nada (não há reanálise) | 200 |
+| fila parada | começa uma execução só com ela | 202 |
+| fila rodando, partida fora da fila | entra na **frente**; `games_total` aumenta em 1 | 202 |
+| fila rodando, partida já na fila | passa para a frente; `games_total` não muda | 202 |
+| partida sendo analisada | nada a fazer | 202 |
+| `failed` | é tentada de novo (conforme as linhas acima) | 202 |
+| fila parando (`stopping`) | recusado; tente de novo em instantes | 409 |
+
+"Na frente" significa ser a próxima: nenhuma análise em andamento é interrompida (a espera costuma ser de
+poucos segundos). `POST /api/analysis/stop` também cancela esse pedido.
+
+```json
+{
+  "game_id": 481,
+  "analysis_status": "queued",
+  "analysis": {
+    "state": "running",
+    "started_at": "2026-12-08T14:30:00Z",
+    "finished_at": null,
+    "params": { "limit": 100, "time_class": "rapid", "retry_failed": false },
+    "progress": { "games_total": 101, "games_done": 12, "games_failed": 0 },
+    "error": null,
+    "engine": { "available": true, "version": "Stockfish 16", "depth": 12 },
+    "pending_games": 3088
+  }
+}
+```
+
+- `analysis_status` é `queued`, `analyzing` ou `done`; `analysis` tem o formato de `GET /api/analysis`.
+- Numa execução iniciada por este endpoint, `params` é `{ "limit": 1, "time_class": null, "retry_failed": true }`.
+- Para acompanhar, consulte `GET /api/games/{id}` a cada 1 ou 2 segundos enquanto for `queued` ou `analyzing`.
+  Se voltar a `pending` ou virar `failed`, veja o motivo em `GET /api/analysis`.
+
+**Erros:** `404 game_not_found`, `409 user_not_configured`, `409 analysis_in_progress` (só com a fila parando,
+a pedido ou após falha fatal; `message`: "A análise está parando; tente de novo em instantes."),
+`422 invalid_parameter`, `503 engine_not_found`.
+
+---
+
+## Card "Posição crítica" do Painel
+
+**Não precisa de endpoint novo:**
+
+1. `GET /api/stats/worst-moves?from=<30 dias atrás>&limit=1`. Se vier vazio, repetir sem `from`.
+2. `GET /api/games/{game.id}` para o gráfico (`user_win_chance_after`), marcando o `ply` devolvido no passo 1.
+
+| No card | De onde vem |
+|---|---|
+| "Siciliana, você de pretas" | `game.opening_family` ou `opening_name`, `game.color` |
+| tabuleiro | `fen_before`, virado para a cor do usuário |
+| casa destacada | origem e destino de `played.uci` (e `best.uci`, se quiser mostrar a seta) |
+| gráfico | `moves[].user_win_chance_after` |
+| frase | "Lance {move_number}: sua chance caiu de {win_chance_before}% para {win_chance_after}%. O melhor era {best.san}." |
+
+O protótipo diz também *por que* o lance foi ruim ("o cavalo ficou sem defesa"): isso depende do tema
+tático e fica fora, assim como o botão "Treinar posições parecidas".
+`worst-moves` traz `game.opening_name`; a família vem no passo 2.

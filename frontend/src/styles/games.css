@@ -1,0 +1,435 @@
+/* Partidas, tabuleiro, lista de lances e gráfico. */
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+a.button-secondary:hover {
+  color: var(--color-primary-strong);
+}
+
+.text-link,
+.cell-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-target);
+}
+
+.text-link {
+  align-self: flex-start;
+  margin-bottom: -12px;
+  font-weight: 600;
+}
+
+.cell-link {
+  margin: -12px 0;
+}
+
+.field input {
+  min-width: 0;
+  width: 100%;
+}
+
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Lista de partidas */
+
+.game-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.game-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.game-row:hover {
+  border-color: var(--color-primary);
+  color: var(--color-text);
+}
+
+.result {
+  flex: 0 0 72px;
+  font-weight: 700;
+}
+
+.result-win {
+  color: var(--color-primary);
+}
+
+.result-loss {
+  color: var(--color-danger);
+}
+
+.result-draw {
+  color: var(--color-text-muted);
+}
+
+.game-main {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.game-opponent {
+  font-weight: 600;
+}
+
+.game-analysis {
+  display: flex;
+  gap: 12px;
+}
+
+.mark-count,
+.mark-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mark-count {
+  font-weight: 600;
+}
+
+.badge-neutral {
+  border-color: var(--color-border);
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+}
+
+.pagination {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Marcas de classificação: símbolo, forma e preenchimento diferentes. */
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 4px;
+  border: 2px solid;
+  font-size: var(--font-size-small);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mark-inaccuracy {
+  border-color: var(--color-warning);
+  border-style: dashed;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.mark-mistake {
+  border-color: var(--color-danger);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-danger);
+}
+
+.mark-blunder {
+  border-color: var(--color-danger);
+  border-radius: 4px;
+  background: var(--color-danger);
+  color: var(--color-on-primary);
+}
+
+/* Página da partida */
+
+.game-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-gap);
+}
+
+.game-board {
+  flex: 1 1 360px;
+  max-width: 528px;
+  gap: 12px;
+}
+
+.game-side {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.board {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.board-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.controls .button {
+  min-width: var(--size-target);
+  padding: 0 8px;
+}
+
+.controls-errors {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.button-secondary:disabled {
+  border-color: var(--color-border);
+}
+
+.move-list {
+  position: relative;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.move-list li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.move-number {
+  color: var(--color-text-muted);
+}
+
+.move {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--size-target);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.move-user {
+  font-weight: 700;
+}
+
+.move:hover {
+  background: var(--color-bg);
+}
+
+.move[aria-current] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+
+/* Gráfico */
+
+.chart {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart-clickable {
+  cursor: pointer;
+}
+
+.chart-grid,
+.chart-middle {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.chart-middle {
+  stroke-dasharray: 4 4;
+}
+
+.chart-axis {
+  fill: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.chart-cursor {
+  stroke: var(--color-text);
+  stroke-width: 1;
+}
+
+.chart-hover {
+  stroke: var(--color-disabled);
+  stroke-width: 1;
+}
+
+.chart-selected {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.chart-marker {
+  stroke: var(--color-surface);
+  stroke-width: 1.5;
+}
+
+.chart-marker-inaccuracy {
+  fill: var(--color-surface);
+  stroke: var(--color-warning);
+  stroke-width: 2.5;
+}
+
+.chart-marker-mistake {
+  fill: var(--color-surface);
+  stroke: var(--color-danger);
+  stroke-width: 2.5;
+}
+
+.chart-marker-blunder {
+  fill: var(--color-danger);
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  max-width: 220px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-size: var(--font-size-small);
+  pointer-events: none;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+}
+
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Painel: aberturas à esquerda, posição crítica à direita. */
+
+.dashboard-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-gap);
+}
+
+.dashboard-main,
+.dashboard-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+  min-width: 0;
+}
+
+.dashboard-main {
+  flex: 1.4 1 480px;
+}
+
+.dashboard-side {
+  flex: 1 1 320px;
+}
+
+@media (max-width: 900px) {
+  /* Em coluna, flex-basis viraria altura mínima. */
+  .dashboard-main,
+  .dashboard-side {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .game-board {
+    flex-basis: 100%;
+    padding: 12px;
+  }
+
+  .game-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 12px;
+  }
+
+  .game-filters select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search {
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+  }
+
+  .search .field {
+    flex: 1;
+  }
+}

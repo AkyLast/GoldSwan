@@ -19,6 +19,20 @@ class AnalysisStopped(Exception):
     pass
 
 
+def read_pgn(pgn: str) -> tuple[chess.Board, list[chess.Move], bool]:
+    """Posição inicial, lances e se o PGN foi lido sem problema.
+
+    Com um lance ilegal, vêm os lances até ali.
+    """
+    try:
+        game = chess.pgn.read_game(io.StringIO(pgn))
+        if game is None:
+            return chess.Board(), [], False
+        return game.board(), list(game.mainline_moves()), not game.errors
+    except ValueError:  # FEN ou variante inválida no cabeçalho
+        return chess.Board(), [], False
+
+
 def evaluate_position(board: chess.Board, engine: ChessEngine) -> PositionResult:
     """Posições em que o jogo acabou no tabuleiro não vão para o motor."""
     outcome = board.outcome()  # mate, afogamento, material insuficiente, 75 lances, 5 repetições
@@ -33,14 +47,12 @@ def analyze_game(
     game_id: int, pgn: str, engine: ChessEngine, should_stop: Callable[[], bool]
 ) -> list[Move]:
     """Avalia cada posição uma vez: o "depois" de um lance é o "antes" do seguinte."""
-    game = chess.pgn.read_game(io.StringIO(pgn))
-    if game is None or game.errors:
+    board, moves, readable = read_pgn(pgn)
+    if not readable:
         raise InvalidGame("PGN ilegível ou com lance ilegal")
-    moves = list(game.mainline_moves())
     if not moves:
         return []
 
-    board = game.board()
     engine.new_game()
 
     def evaluate() -> PositionResult:

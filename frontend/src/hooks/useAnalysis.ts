@@ -14,7 +14,7 @@ interface UseAnalysisOptions {
    * Chamada quando há resultados novos: no máximo a cada PROGRESS_REFRESH_MS enquanto roda,
    * e sempre ao terminar ou parar.
    */
-  onProgress: () => void
+  onProgress: (running: boolean) => void
 }
 
 const isActive = (status: AnalysisStatus | null) =>
@@ -58,7 +58,7 @@ export function useAnalysis({ enabled, reloadKey, onProgress }: UseAnalysisOptio
       if (processed === 0 || Date.now() - last.at < PROGRESS_REFRESH_MS) return
     }
     notified.current = { signature: current, at: running ? Date.now() : 0 }
-    progressRef.current()
+    progressRef.current(running)
   }, [])
 
   // Ao abrir a página: se já houver uma análise rodando, o polling abaixo é retomado.

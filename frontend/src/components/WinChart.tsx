@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import type { Classification, GameMove } from '../api/types'
+import { CLASSIFICATIONS, formatChance, notation } from '../chess'
+
+const HEIGHT = 140
+const PAD = { top: 8, right: 8, bottom: 8, left: 34 }
+
+interface WinChartProps {
+  moves: GameMove[]
+  /** Lance marcado (0 = posição inicial). */
+  selectedPly: number
+  /** Com esta função o gráfico é clicável. */
+  onSelect?: (ply: number) => void
+}
+
+function describe(moves: GameMove[], ply: number): string {
+  const move = moves[ply - 1]
+  if (!move) return 'Posição inicial'
+  const mark = move.classification ? `, ${CLASSIFICATIONS[move.classification].label}` : ''
+  const chance =
+    move.user_win_chance_after === null
+      ? ''
+      : `: sua chance ${formatChance(move.user_win_chance_after)}`
+  return `${notation(move)}${mark}${chance}`
+}
+
+/** Chance de vitória do usuário depois de cada lance, com os erros dele marcados. */
+export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(360)
+  const [hover, setHover] = useState<number | null>(null)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width || 360))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  const last = moves.length
+  const plotWidth = Math.max(1, width - PAD.left - PAD.right)
+  const x = (ply: number) => PAD.left + (last ? (ply / last) * plotWidth : 0)
+  const y = (chance: number) => PAD.top + (1 - chance / 100) * (HEIGHT - PAD.top - PAD.bottom)
+
+  // O ponto 0 é a posição inicial, desenhada em 50.
+  const values = [50, ...moves.map((m) => m.user_win_chance_after)]
+  const points = values.flatMap((v, ply) => (v === null ? [] : [`${x(ply)},${y(v)}`])).join(' ')
+
+  const plyAt = (event: MouseEvent<SVGSVGElement>) => {
+    const left = event.currentTarget.getBoundingClientRect().left
+    const ratio = (event.clientX - left - PAD.left) / plotWidth
+    return Math.min(last, Math.max(0, Math.round(ratio * last)))
+  }
+
+  const selectedValue = values[selectedPly]
+  const hoverValue = hover === null ? null : values[hover]
+
+  const interactive = onSelect
+    ? {
+        role: 'slider',
+        tabIndex: 0,
+        'aria-valuemin': 0,
+        'aria-valuemax': last,
+        'aria-valuenow': selectedPly,
+        'aria-valuetext': describe(moves, selectedPly),
+        'aria-label': 'Sua chance de vitória ao longo da partida',
+      }
+    : {
+        role: 'img',
+        'aria-label': `Sua chance de vitória ao longo da partida. Marcado: ${describe(moves, selectedPly)}`,
+      }
+
+  return (
+    <div className="chart" ref={ref}>
+      <svg
+        width="100%"
+        height={HEIGHT}
+        viewBox={`0 0 ${width} ${HEIGHT}`}
+        className={onSelect ? 'chart-clickable' : undefined}
+        onClick={onSelect ? (e) => onSelect(plyAt(e)) : undefined}
+        onMouseMove={(e) => setHover(plyAt(e))}
+        onMouseLeave={() => setHover(null)}
+        {...interactive}
+      >
+        {[100, 50, 0].map((value) => (
+          <g key={value} aria-hidden="true">
+            <line
+              x1={PAD.left}
+              x2={width - PAD.right}
+              y1={y(value)}
+              y2={y(value)}
+              className={value === 50 ? 'chart-middle' : 'chart-grid'}
+            />
+            <text x={PAD.left - 6} y={y(value) + 4} textAnchor="end" className="chart-axis">
+              {value}%
+            </text>
+          </g>
+        ))}
+
+        {selectedValue !== null && selectedValue !== undefined && (
+          <line x1={x(selectedPly)} x2={x(selectedPly)} y1={PAD.top} y2={HEIGHT - PAD.bottom} className="chart-cursor" />
+        )}
+        {hover !== null && (
+          <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={HEIGHT - PAD.bottom} className="chart-hover" />
+        )}
+
+        <polyline points={points} className="chart-line" />
+
+        {moves.map(
+          (move) =>
+            move.by_user &&
+            move.classification &&
+            move.user_win_chance_after !== null && (
+              <Marker
+                key={move.ply}
+                classification={move.classification}
+                cx={x(move.ply)}
+                cy={y(move.user_win_chance_after)}
+              />
+            ),
+        )}
+
+        {selectedValue !== null && selectedValue !== undefined && (
+          <circle cx={x(selectedPly)} cy={y(selectedValue)} r={7} className="chart-selected" />
+        )}
+      </svg>
+
+      {hover !== null && hoverValue !== undefined && (
+        <div
+          className="chart-tooltip"
+          aria-hidden="true"
+          // Do lado de dentro, para não sair do gráfico.
+          style={x(hover) < width / 2 ? { left: x(hover) + 8 } : { right: width - x(hover) + 8 }}
+        >
+          {describe(moves, hover)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Cada classificação tem uma forma: anel, losango e quadrado.
+function Marker({ classification, cx, cy }: { classification: Classification; cx: number; cy: number }) {
+  const className = `chart-marker chart-marker-${classification}`
+  if (classification === 'inaccuracy') return <circle cx={cx} cy={cy} r={4} className={className} />
+  if (classification === 'mistake') {
+    return <path d={`M${cx} ${cy - 6}l6 6-6 6-6-6z`} className={className} />
+  }
+  return <rect x={cx - 5} y={cy - 5} width={10} height={10} className={className} />
+}
+
+export function ChartLegend() {
+  return (
+    <ul className="chart-legend" aria-label="Marcas dos seus erros no gráfico">
+      {(['inaccuracy', 'mistake', 'blunder'] as const).map((classification) => (
+        <li key={classification}>
+          <svg width="14" height="14" aria-hidden="true">
+            <Marker classification={classification} cx={7} cy={7} />
+          </svg>
+          {CLASSIFICATIONS[classification].label}
+        </li>
+      ))}
+    </ul>
+  )
+}

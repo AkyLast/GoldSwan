@@ -1,0 +1,93 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Query, Response
+
+from app.api.analysis import engine_not_found_error, queue_stopping_error
+from app.api.deps import AnalysisManagerDep, PeriodDep, SessionDep, UsernameDep
+from app.api.errors import ApiError
+from app.db.models import Game
+from app.schemas import (
+    Color,
+    GameAnalysisRequest,
+    GameDetail,
+    GameList,
+    GroupBy,
+    Result,
+    TimeClass,
+)
+from app.services.consulta_partidas import GameFilters, get_game_detail, list_games
+from app.services.estatisticas import Filters
+from app.services.fila_analise import AnalysisInProgress
+from app.services.stockfish import EngineNotFound
+
+router = APIRouter(prefix="/games")
+
+MAX_ID = 2**63 - 1  # maior inteiro que o banco aceita
+GameId = Annotated[int, Path(le=MAX_ID)]
+
+
+def find_game(session: SessionDep, game_id: int, username: str) -> Game:
+    game = session.get(Game, game_id)
+    # Partida de outro usuário responde igual a inexistente.
+    if game is None or game.username != username.lower():
+        raise ApiError(404, "game_not_found", "Partida não encontrada.")
+    return game
+
+
+@router.get("")
+def games(
+    username: UsernameDep,
+    session: SessionDep,
+    manager: AnalysisManagerDep,
+    dates: PeriodDep,
+    color: Color | None = None,
+    result: Result | None = None,
+    time_class: TimeClass | None = None,
+    opening: str | None = None,
+    opening_group: GroupBy = "family",
+    analyzed: bool | None = None,
+    opponent: Annotated[str | None, Query(max_length=50)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=MAX_ID)] = 0,
+) -> GameList:
+    filters = GameFilters(
+        base=Filters(username, *dates, time_class, color),
+        result=result,
+        opening=opening,
+        opening_group=opening_group,
+        analyzed=analyzed,
+        opponent=opponent,
+    )
+    queue = manager.queue_states()  # antes de ler o banco
+    return list_games(session, filters, queue, limit, offset)
+
+
+@router.get("/{game_id}")
+def game_detail(
+    game_id: GameId, username: UsernameDep, session: SessionDep, manager: AnalysisManagerDep
+) -> GameDetail:
+    queue = manager.queue_states()  # antes de ler o banco
+    return get_game_detail(session, find_game(session, game_id, username), queue)
+
+
+@router.post("/{game_id}/analysis", status_code=202)
+def analyze_one_game(
+    game_id: GameId,
+    username: UsernameDep,
+    session: SessionDep,
+    manager: AnalysisManagerDep,
+    response: Response,
+) -> GameAnalysisRequest:
+    find_game(session, game_id, username)
+    session.close()  # devolve a conexão: a fila usa as próprias
+    try:
+        analysis_status, queue_status = manager.request_game(game_id, username)
+    except AnalysisInProgress:
+        raise queue_stopping_error() from None
+    except EngineNotFound:
+        raise engine_not_found_error() from None
+    if analysis_status == "done":
+        response.status_code = 200  # nada a fazer
+    return GameAnalysisRequest(
+        game_id=game_id, analysis_status=analysis_status, analysis=queue_status
+    )

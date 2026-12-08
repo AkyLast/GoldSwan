@@ -2,16 +2,23 @@ import type {
   AnalysisParams,
   AnalysisStatus,
   ErrorStats,
+  GameAnalysisRequest,
+  GameDetail,
+  GameFilters,
+  GamesPage,
   Health,
   OpeningFilters,
   Openings,
   PeriodFilters,
   Summary,
   SyncStatus,
+  WorstMoves,
+  WorstMovesFilters,
 } from './types'
 
 export type ApiErrorCode =
   | 'not_found'
+  | 'game_not_found'
   | 'method_not_allowed'
   | 'user_not_configured'
   | 'sync_in_progress'
@@ -92,3 +99,15 @@ export const stopAnalysis = () => request<AnalysisStatus>('/api/analysis/stop', 
 
 export const getErrorStats = (filters: PeriodFilters = {}) =>
   request<ErrorStats>(withQuery('/api/stats/errors', filters))
+
+export const getGames = (filters: GameFilters = {}) =>
+  request<GamesPage>(withQuery('/api/games', filters))
+
+export const getGame = (id: string | number) =>
+  request<GameDetail>(`/api/games/${encodeURIComponent(id)}`)
+
+export const analyzeGame = (id: number) =>
+  request<GameAnalysisRequest>(`/api/games/${id}/analysis`, 'POST')
+
+export const getWorstMoves = (filters: WorstMovesFilters = {}) =>
+  request<WorstMoves>(withQuery('/api/stats/worst-moves', filters))

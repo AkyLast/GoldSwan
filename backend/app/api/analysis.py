@@ -1,27 +1,36 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query
 
-from app.api.deps import OptionalUsernameDep, UsernameDep
+from app.api.deps import AnalysisManagerDep, OptionalUsernameDep, UsernameDep
 from app.api.errors import ApiError
 from app.schemas import AnalysisStatus, TimeClass
-from app.services.fila_analise import ERROR_MESSAGES, AnalysisInProgress, AnalysisManager
+from app.services.fila_analise import ERROR_MESSAGES, AnalysisInProgress
 from app.services.stockfish import EngineNotFound
 
 router = APIRouter(prefix="/analysis")
 
 
-def get_analysis_manager(request: Request) -> AnalysisManager:
-    return request.app.state.analysis_manager
+def in_progress_error() -> ApiError:
+    return ApiError(409, "analysis_in_progress", "Já existe uma análise em andamento.")
 
 
-ManagerDep = Annotated[AnalysisManager, Depends(get_analysis_manager)]
+def queue_stopping_error() -> ApiError:
+    # Mesmo code de in_progress_error (o front trata igual); só o texto muda, porque
+    # quem pede UMA partida só é recusado quando a fila está parando.
+    return ApiError(
+        409, "analysis_in_progress", "A análise está parando; tente de novo em instantes."
+    )
+
+
+def engine_not_found_error() -> ApiError:
+    return ApiError(503, "engine_not_found", ERROR_MESSAGES["engine_not_found"])
 
 
 @router.post("", status_code=202)
 def start_analysis(
     username: UsernameDep,
-    manager: ManagerDep,
+    manager: AnalysisManagerDep,
     limit: Annotated[int, Query(ge=1, le=10000)] = 100,
     time_class: TimeClass | None = None,
     retry_failed: bool = False,
@@ -29,16 +38,16 @@ def start_analysis(
     try:
         return manager.start(username, limit, time_class, retry_failed)
     except AnalysisInProgress:
-        raise ApiError(409, "analysis_in_progress", "Já existe uma análise em andamento.") from None
+        raise in_progress_error() from None
     except EngineNotFound:
-        raise ApiError(503, "engine_not_found", ERROR_MESSAGES["engine_not_found"]) from None
+        raise engine_not_found_error() from None
 
 
 @router.post("/stop")
-def stop_analysis(username: OptionalUsernameDep, manager: ManagerDep) -> AnalysisStatus:
+def stop_analysis(username: OptionalUsernameDep, manager: AnalysisManagerDep) -> AnalysisStatus:
     return manager.stop(username)
 
 
 @router.get("")
-def analysis_status(username: OptionalUsernameDep, manager: ManagerDep) -> AnalysisStatus:
+def analysis_status(username: OptionalUsernameDep, manager: AnalysisManagerDep) -> AnalysisStatus:
     return manager.status(username)

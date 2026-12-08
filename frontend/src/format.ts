@@ -2,6 +2,7 @@
 import type { Color, ErrorStats, OpeningStat, Summary } from './api/types'
 import type { Kpi } from './components/KpiGrid'
 import type { OpeningRow } from './components/OpeningsTable'
+import { gamesLink } from './gameFilters'
 
 /** Abaixo disto a barra de aproveitamento fica vermelha. */
 export const LOW_SCORE = 0.4
@@ -81,11 +82,16 @@ export function toKpis(summary: Summary, color?: Color): Kpi[] {
   ]
 }
 
-export function toOpeningRows(openings: OpeningStat[]): OpeningRow[] {
+export function toOpeningRows(
+  openings: OpeningStat[],
+  /** Filtros do Painel, levados para a lista de partidas. */
+  filters: { from?: string; time_class?: string } = {},
+): OpeningRow[] {
   return openings.map((opening) => ({
     // O contrato garante uma linha por abertura e cor.
     id: `${opening.color}:${opening.name}`,
     name: opening.name,
+    href: gamesLink({ opening: opening.name, color: opening.color, ...filters }),
     color: COLOR_LABEL[opening.color],
     games: opening.games,
     score: opening.score * 100,

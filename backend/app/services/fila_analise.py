@@ -2,6 +2,10 @@
 
 Cada partida é gravada em uma transação ao terminar. A fila é montada com as
 partidas sem linha em game_analyses, por isso parar e recomeçar não perde trabalho.
+
+Regra que evita corridas: a fila (_pending), as partidas nos motores (_current), o
+número de threads (_active) e o estado só mudam com _lock. Assim, uma thread decidir
+sair e um pedido novo entrar na fila nunca acontecem ao mesmo tempo.
 """
 
 import logging
@@ -71,15 +75,18 @@ class AnalysisManager:
         self._workers = workers
         self._clock = clock
 
-        self._start_lock = threading.Lock()  # um start() por vez
+        self._start_lock = threading.Lock()  # um pedido de início por vez
         self._lock = threading.Lock()  # protege o estado abaixo, usado por várias threads
         self._status = AnalysisStatus(engine=EngineInfo(available=False, version=None, depth=depth))
-        self._pending: deque[int] = deque()
+        self._pending: deque[int] = deque()  # fila: a próxima é a da esquerda
+        self._current: set[int] = set()  # partidas que estão em um motor agora
+        self._active = 0  # threads de análise vivas
+        self._slots: set[EngineSlot] = set()
         self._stop = threading.Event()
+        self._done = threading.Event()  # ligado quando não há execução em andamento
+        self._done.set()
         self._fatal_error: str | None = None
         self._crashes = 0
-        self._slots: list[EngineSlot] = []
-        self._thread: threading.Thread | None = None
         self._engine_version: str | None = None
 
     # --- chamados pela API ---
@@ -89,31 +96,38 @@ class AnalysisManager:
     ) -> AnalysisStatus:
         with self._start_lock:
             with self._lock:
-                if self._status.state in ("running", "stopping"):
+                if self._is_running():
                     raise AnalysisInProgress
-            try:
-                self._probe_engine()  # falha antes de responder 202
-            except EngineNotFound as error:
-                logger.warning("Stockfish não encontrado: %s", error)
-                raise
+            self._check_engine()
             game_ids = self._select_games(username, limit, time_class, retry_failed)
-
-            with self._lock:
-                self._pending = deque(game_ids)
-                self._stop.clear()
-                self._fatal_error = None
-                self._crashes = 0
-                self._status = AnalysisStatus(
-                    state="running",
-                    started_at=self._clock(),
-                    params=AnalysisParams(limit=limit, time_class=time_class, retry_failed=retry_failed),
-                    progress=AnalysisProgress(games_total=len(game_ids)),
-                    engine=self._status.engine,
-                )
-                initial = self._status.model_copy(deep=True)  # copiado antes de as threads mexerem
-                self._thread = threading.Thread(target=self._run, daemon=True)
-                self._thread.start()
+            params = AnalysisParams(limit=limit, time_class=time_class, retry_failed=retry_failed)
+            initial = self._begin_run(game_ids, params)
         return self._complete(initial, username)
+
+    def request_game(self, game_id: int, username: str) -> tuple[str, AnalysisStatus]:
+        """Pede a análise de uma partida. Devolve a situação dela e o estado da fila.
+
+        Quem chama já conferiu que a partida existe e é do usuário.
+        """
+        with self._start_lock:
+            with self._lock:
+                outcome = self._prioritize(game_id)
+            if outcome is None:  # fila parada: execução só com esta partida
+                self._check_engine()
+                params = AnalysisParams(limit=1, time_class=None, retry_failed=True)
+                self._begin_run([game_id], params)
+                outcome = "queued"
+        return outcome, self.status(username)
+
+    def queue_states(self) -> dict[int, str]:
+        """Partidas na fila ("queued") ou em um motor ("analyzing").
+
+        Leia ISTO ANTES de consultar o banco: uma partida só sai daqui depois de gravada.
+        """
+        with self._lock:
+            states = dict.fromkeys(self._pending, "queued")
+            states.update(dict.fromkeys(self._current, "analyzing"))
+            return states
 
     def stop(self, username: str | None) -> AnalysisStatus:
         self._request_stop()
@@ -131,17 +145,17 @@ class AnalysisManager:
 
     def wait(self, timeout: float | None = None) -> None:
         """Espera a análise em andamento terminar (útil em testes)."""
-        if self._thread:
-            self._thread.join(timeout)
+        self._done.wait(timeout)
 
     def shutdown(self) -> None:
         """Chamado quando o servidor desliga: para a análise e fecha os motores."""
         self._request_stop()
-        self.wait(SHUTDOWN_TIMEOUT)
-        if self._thread and self._thread.is_alive():  # algum motor travado: encerra à força
-            for slot in list(self._slots):
+        if not self._done.wait(SHUTDOWN_TIMEOUT):  # algum motor travado: encerra à força
+            with self._lock:
+                slots = list(self._slots)
+            for slot in slots:
                 slot.close()
-            self.wait(SHUTDOWN_TIMEOUT)
+            self._done.wait(SHUTDOWN_TIMEOUT)
 
     # --- apoio ---
 
@@ -150,6 +164,64 @@ class AnalysisManager:
             if self._status.state == "running":
                 self._status.state = "stopping"
                 self._stop.set()
+                self._pending.clear()  # cancela a fila, inclusive pedidos avulsos
+
+    def _is_running(self) -> bool:
+        return self._status.state in ("running", "stopping")
+
+    def _check_engine(self) -> None:
+        """Falha antes de aceitar o pedido se o motor não abrir."""
+        try:
+            self._probe_engine()
+        except EngineNotFound as error:
+            logger.warning("Stockfish não encontrado: %s", error)
+            raise
+
+    def _begin_run(self, game_ids: list[int], params: AnalysisParams) -> AnalysisStatus:
+        with self._lock:
+            self._pending = deque(game_ids)
+            self._current.clear()
+            self._stop.clear()
+            self._done.clear()
+            self._fatal_error = None
+            self._crashes = 0
+            self._status = AnalysisStatus(
+                state="running",
+                started_at=self._clock(),
+                params=params,
+                progress=AnalysisProgress(games_total=len(game_ids)),
+                engine=self._status.engine,
+            )
+            initial = self._status.model_copy(deep=True)  # copiado antes de as threads mexerem
+            # Ao menos uma thread, mesmo sem partidas: é ela que encerra a execução.
+            for _ in range(max(1, min(self._workers, len(game_ids)))):
+                self._spawn_worker()
+        return initial
+
+    def _prioritize(self, game_id: int) -> str | None:
+        """Chamado com _lock. None significa que não há execução e é preciso começar uma."""
+        if game_id in self._current:
+            if self._stop.is_set():
+                raise AnalysisInProgress
+            return "analyzing"
+        # Fora da fila e dos motores, o banco já tem o resultado final.
+        with self._session_factory() as session:
+            analysis = session.get(GameAnalysis, game_id)
+        if analysis and analysis.status == "done":
+            return "done"  # não há reanálise
+        if not self._is_running():
+            return None
+        if self._stop.is_set():  # parando (a pedido ou por falha): o pedido se perderia
+            raise AnalysisInProgress
+
+        if game_id in self._pending:
+            self._pending.remove(game_id)
+        else:
+            self._status.progress.games_total += 1
+        self._pending.appendleft(game_id)
+        if self._active < self._workers:  # alguma thread já tinha saído por falta de trabalho
+            self._spawn_worker()
+        return "queued"
 
     def _probe_engine(self) -> None:
         """Abre e fecha um motor para saber se funciona e qual é a versão."""
@@ -202,36 +274,63 @@ class AnalysisManager:
 
     # --- executado nas threads de background ---
 
-    def _run(self) -> None:
-        self._slots = [EngineSlot(self._engine_factory) for _ in range(self._workers)]
-        threads = [
-            threading.Thread(target=self._worker, args=(slot,), daemon=True) for slot in self._slots
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        self._finish()
+    def _spawn_worker(self) -> None:
+        """Chamado com _lock."""
+        slot = EngineSlot(self._engine_factory)
+        self._slots.add(slot)
+        self._active += 1
+        threading.Thread(target=self._worker, args=(slot,), daemon=True).start()
 
     def _worker(self, slot: EngineSlot) -> None:
-        try:
-            while not self._stop.is_set():
-                with self._lock:
-                    if not self._pending:
-                        break
-                    game_id = self._pending.popleft()
-                self._process(game_id, slot)
-        except EngineNotFound:
-            logger.warning("Stockfish deixou de ser encontrado", exc_info=True)
-            self._set_engine(None)
-            self._abort("engine_not_found")
-        except Exception:
-            logger.exception("Falha na análise")
-            self._abort("internal_error")
-        finally:
-            slot.close()  # o processo do Stockfish nunca sobra
+        while True:
+            game_id = self._take_next()
+            if game_id is not None:
+                outcome = None
+                try:
+                    outcome = self._process(game_id, slot)
+                except EngineNotFound:
+                    logger.warning("Stockfish deixou de ser encontrado", exc_info=True)
+                    self._set_engine(None)
+                    self._abort("engine_not_found")
+                except Exception:
+                    logger.exception("Falha na análise")
+                    self._abort("internal_error")
+                finally:
+                    self._release(game_id, outcome)
+                continue
 
-    def _process(self, game_id: int, slot: EngineSlot) -> None:
+            slot.close()  # o processo do Stockfish nunca sobra
+            with self._lock:
+                if self._pending and not self._stop.is_set():
+                    continue  # chegou um pedido enquanto o motor fechava
+                self._slots.discard(slot)
+                self._active -= 1
+                if self._active == 0:
+                    self._finish()
+                return
+
+    def _take_next(self) -> int | None:
+        with self._lock:
+            if self._stop.is_set() or not self._pending:
+                return None
+            game_id = self._pending.popleft()
+            self._current.add(game_id)  # sai da fila e entra no motor de uma vez só
+            return game_id
+
+    def _release(self, game_id: int, outcome: str | None) -> None:
+        """ÚNICO lugar em que uma partida sai de _current.
+
+        Vem depois do commit, e o contador muda junto com a situação.
+        """
+        with self._lock:
+            self._current.discard(game_id)
+            if outcome == "done":
+                self._status.progress.games_done += 1
+            elif outcome == "failed":
+                self._status.progress.games_failed += 1
+
+    def _process(self, game_id: int, slot: EngineSlot) -> str | None:
+        """Analisa e grava. Devolve "done", "failed" ou None (descartada ao parar)."""
         with self._session_factory() as session:
             pgn = session.scalar(select(Game.pgn).where(Game.id == game_id))
 
@@ -240,24 +339,26 @@ class AnalysisManager:
                 engine = slot.get()
                 moves = analyze_game(game_id, pgn, engine, self._stop.is_set)
             except AnalysisStopped:
-                return  # a partida em andamento é descartada
+                return None  # a partida em andamento é descartada
             except InvalidGame as error:
                 logger.warning("Partida %s não analisada: %s", game_id, error)
                 self._save(game_id, engine.name, [], error=str(error))
-                return
+                return "failed"
             except EngineCrashed as error:
                 slot.close()  # a próxima tentativa abre um motor novo
                 if self._stop.is_set():
-                    return
+                    return None
                 logger.warning("Motor falhou na partida %s (tentativa %s): %s", game_id, attempt, error)
                 if attempt == 2:
                     self._save(game_id, engine.name, [], error=f"o motor falhou: {error}")
                     self._count_crash()
+                    return "failed"
             else:
                 self._save(game_id, engine.name, moves)
                 with self._lock:
                     self._crashes = 0
-                return
+                return "done"
+        return None
 
     def _save(self, game_id: int, version: str, moves: list[Move], error: str | None = None) -> None:
         """Grava a partida inteira em uma única transação curta."""
@@ -274,11 +375,6 @@ class AnalysisManager:
                 )
             )
             session.add_all(moves)
-        with self._lock:
-            if error:
-                self._status.progress.games_failed += 1
-            else:
-                self._status.progress.games_done += 1
 
     def _count_crash(self) -> None:
         with self._lock:
@@ -291,18 +387,20 @@ class AnalysisManager:
         with self._lock:
             self._fatal_error = self._fatal_error or error_code
             self._stop.set()  # as outras threads também param
+            self._pending.clear()
 
     def _finish(self) -> None:
-        with self._lock:
-            progress = self._status.progress
-            finished_all = progress.games_done + progress.games_failed == progress.games_total
-            if self._fatal_error:
-                self._status.state = "failed"
-                self._status.error = AnalysisError(
-                    code=self._fatal_error, message=ERROR_MESSAGES[self._fatal_error]
-                )
-            elif self._stop.is_set() and not finished_all:
-                self._status.state = "stopped"
-            else:
-                self._status.state = "completed"
-            self._status.finished_at = self._clock()
+        """Chamado com _lock pela última thread, já com todos os motores fechados."""
+        progress = self._status.progress
+        finished_all = progress.games_done + progress.games_failed == progress.games_total
+        if self._fatal_error:
+            self._status.state = "failed"
+            self._status.error = AnalysisError(
+                code=self._fatal_error, message=ERROR_MESSAGES[self._fatal_error]
+            )
+        elif self._stop.is_set() and not finished_all:
+            self._status.state = "stopped"
+        else:
+            self._status.state = "completed"
+        self._status.finished_at = self._clock()
+        self._done.set()

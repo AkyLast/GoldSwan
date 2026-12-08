@@ -1,10 +1,8 @@
-from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from app.api.deps import SessionDep, UsernameDep
-from app.api.errors import ApiError
+from app.api.deps import PeriodDep, SessionDep, UsernameDep
 from app.schemas import (
     Classification,
     Color,
@@ -20,18 +18,6 @@ from app.services.estatisticas import Filters, get_openings, get_summary
 from app.services.estatisticas_erros import get_error_summary, get_worst_moves
 
 router = APIRouter(prefix="/stats")
-
-
-def period(
-    date_from: Annotated[date | None, Query(alias="from")] = None,  # "from" é palavra do Python
-    date_to: Annotated[date | None, Query(alias="to")] = None,
-) -> tuple[date | None, date | None]:
-    if date_from and date_to and date_from > date_to:
-        raise ApiError(422, "invalid_parameter", "Parâmetro inválido: from é depois de to.")
-    return date_from, date_to
-
-
-PeriodDep = Annotated[tuple[date | None, date | None], Depends(period)]
 
 
 @router.get("/summary")

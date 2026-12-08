@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import { AnalysisPanel } from '../components/AnalysisPanel'
+import { CriticalPosition } from '../components/CriticalPosition'
 import { Filters, NO_FILTERS, periodStart, type FilterValues } from '../components/Filters'
+import { HealthNotices } from '../components/HealthNotices'
 import { KpiGrid } from '../components/KpiGrid'
 import { useLayoutContext } from '../components/Layout'
 import { Notice } from '../components/Notice'
@@ -16,7 +18,7 @@ import { OPENINGS_LIMIT, useStats } from '../hooks/useStats'
 import { useSync } from '../hooks/useSync'
 
 export function Painel() {
-  const { health, retryHealth } = useLayoutContext()
+  const { health } = useLayoutContext()
   const username = health.kind === 'ok' ? health.username : null
   const enabled = Boolean(username)
 
@@ -26,7 +28,12 @@ export function Painel() {
 
   // Conta o progresso da análise: só os números de erros mudam com ele.
   const [analysisVersion, setAnalysisVersion] = useState(0)
-  const onAnalysisProgress = useCallback(() => setAnalysisVersion((n) => n + 1), [])
+  // A posição crítica só é refeita quando a análise termina, para não disputar com o motor.
+  const [analysisEnds, setAnalysisEnds] = useState(0)
+  const onAnalysisProgress = useCallback((running: boolean) => {
+    setAnalysisVersion((n) => n + 1)
+    if (!running) setAnalysisEnds((n) => n + 1)
+  }, [])
 
   const color = filters.color || undefined
   const from = periodStart(filters.period)
@@ -55,28 +62,7 @@ export function Painel() {
         action={<SyncButton onSync={sync.ready ? sync.start : undefined} syncing={sync.syncing} />}
       />
 
-      {health.kind === 'loading' && <Notice title="Carregando…" />}
-
-      {health.kind === 'unreachable' && (
-        <Notice title="Servidor fora do ar" tone="danger">
-          <p>Não foi possível falar com o back-end. Confira se ele está rodando.</p>
-          <button type="button" className="button button-secondary" onClick={retryHealth}>
-            Tentar de novo
-          </button>
-        </Notice>
-      )}
-
-      {health.kind === 'ok' && !health.username && (
-        <Notice title="Usuário não configurado">
-          <p>
-            Defina <code>CHESSCOM_USERNAME</code> no arquivo <code>.env</code> da raiz do projeto e
-            reinicie o servidor.
-          </p>
-          <button type="button" className="button button-secondary" onClick={retryHealth}>
-            Verificar de novo
-          </button>
-        </Notice>
-      )}
+      <HealthNotices />
 
       {enabled && (
         <>
@@ -118,27 +104,36 @@ export function Painel() {
                   toBlunderKpi(errors.data, color),
                 ]}
               />
-              <PhaseErrors
-                errors={errors.data}
-                requestError={errors.error}
-                onReload={errors.retry}
-                color={color}
-              />
-              <OpeningsTable
-                openings={stats.data ? toOpeningRows(stats.data.openings) : []}
-                emptyMessage={
-                  !stats.data
-                    ? 'Carregando…'
-                    : filtered
-                      ? 'Nenhuma partida com esses filtros.'
-                      : undefined
-                }
-                footnote={
-                  stats.data?.openings.length === OPENINGS_LIMIT
-                    ? `Mostrando as ${OPENINGS_LIMIT} aberturas mais jogadas.`
-                    : undefined
-                }
-              />
+              <div className="dashboard-columns">
+                <div className="dashboard-main">
+                  <PhaseErrors
+                    errors={errors.data}
+                    requestError={errors.error}
+                    onReload={errors.retry}
+                    color={color}
+                  />
+                  <OpeningsTable
+                    openings={
+                      stats.data ? toOpeningRows(stats.data.openings, { from, time_class }) : []
+                    }
+                    emptyMessage={
+                      !stats.data
+                        ? 'Carregando…'
+                        : filtered
+                          ? 'Nenhuma partida com esses filtros.'
+                          : undefined
+                    }
+                    footnote={
+                      stats.data?.openings.length === OPENINGS_LIMIT
+                        ? `Mostrando as ${OPENINGS_LIMIT} aberturas mais jogadas.`
+                        : undefined
+                    }
+                  />
+                </div>
+                <div className="dashboard-side">
+                  <CriticalPosition refreshKey={`${reloadKey}:${analysisEnds}`} />
+                </div>
+              </div>
             </div>
           )}
         </>

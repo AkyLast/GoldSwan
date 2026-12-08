@@ -3,6 +3,7 @@ import { Layout } from './components/Layout'
 import { Aberturas } from './pages/Aberturas'
 import { Dicas } from './pages/Dicas'
 import { Painel } from './pages/Painel'
+import { Partida } from './pages/Partida'
 import { Partidas } from './pages/Partidas'
 import { Treino } from './pages/Treino'
 
@@ -13,6 +14,7 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<Painel />} />
         <Route path="partidas" element={<Partidas />} />
+        <Route path="partidas/:id" element={<Partida />} />
         <Route path="aberturas" element={<Aberturas />} />
         <Route path="treino" element={<Treino />} />
         <Route path="dicas" element={<Dicas />} />

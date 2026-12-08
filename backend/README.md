@@ -1,7 +1,7 @@
 # Back-end do GoldFish
 
-API FastAPI que baixa as partidas do Chess.com para um SQLite, calcula estatísticas de abertura e
-analisa os lances com o Stockfish.
+API FastAPI que baixa as partidas do Chess.com para um SQLite, calcula estatísticas de abertura,
+analisa os lances com o Stockfish e entrega as partidas lance a lance para o tabuleiro.
 O contrato com o front está em [`../docs/API.md`](../docs/API.md).
 
 ## Instalar e rodar
@@ -28,6 +28,10 @@ curl http://127.0.0.1:8000/api/analysis                      # progresso
 curl -X POST http://127.0.0.1:8000/api/analysis/stop         # parar (dá para continuar depois)
 curl http://127.0.0.1:8000/api/stats/errors
 curl http://127.0.0.1:8000/api/stats/worst-moves
+
+curl "http://127.0.0.1:8000/api/games?limit=5"                # lista de partidas
+curl http://127.0.0.1:8000/api/games/1                        # lances de uma partida
+curl -X POST http://127.0.0.1:8000/api/games/1/analysis       # analisar só ela, já
 ```
 
 Rode um único processo do servidor: o andamento da sincronização e da análise fica em memória.
@@ -39,7 +43,7 @@ Rode um único processo do servidor: o andamento da sincronização e da anális
 | `app/main.py` | `create_app`: liga configuração, banco, serviços e rotas |
 | `app/config.py` | leitura do `.env` da raiz |
 | `app/schemas.py` | formatos das respostas |
-| `app/api/` | rotas (`health`, `sync`, `analysis`, `stats`), dependências e erros |
+| `app/api/` | rotas (`health`, `sync`, `analysis`, `stats`, `games`), dependências e erros |
 | `app/services/chesscom.py` | cliente HTTP do Chess.com (User-Agent, espera em 429) |
 | `app/services/partidas.py` | JSON do Chess.com → linha de `games`; o que é ignorado |
 | `app/services/aberturas.py` | nome e família da abertura a partir do `ECOUrl` |
@@ -50,6 +54,7 @@ Rode um único processo do servidor: o andamento da sincronização e da anális
 | `app/services/analise.py` | uma partida: do PGN aos lances avaliados |
 | `app/services/fila_analise.py` | análise em background: fila, motores, parar, falhas |
 | `app/services/estatisticas_erros.py` | resumo de erros e piores lances |
+| `app/services/consulta_partidas.py` | lista paginada e detalhe (lances e FENs saem do PGN) |
 | `app/reclassificar.py` | recalcula perdas e fases sem o motor |
 | `app/db/` | conexão e tabelas (`games`, `archive_months`, `sync_info`, `game_analyses`, `moves`) |
 | `app/db/migrations/` | migrações do Alembic (histórico do esquema) |
@@ -139,9 +144,20 @@ chance ou a regra de fase mudarem, `uv run python -m app.reclassificar` recalcul
 
 **Execução**: threads em background, como na sincronização; cada uma tem seu motor e grava uma partida por
 transação. A fila é "partidas sem linha em `game_analyses`, mais recentes primeiro", por isso a análise é
-retomável. Parar é conferido entre uma posição e outra. Se o motor cair, a partida é tentada mais uma vez;
+retomável. Parar esvazia a fila e é conferido entre uma posição e outra. Se o motor cair, a partida é tentada mais uma vez;
 caindo de novo, vira `failed`; três falhas de motor seguidas encerram a execução (`retry_failed=true` as
 recupera). Ao desligar o servidor, a análise para e os motores são fechados. Cada posição tem uma trava de
 30 s, para um motor travado não prender a fila; só é atingida em profundidades muito altas.
 
-**Fora desta etapa**: tema tático, puzzles, visualização no tabuleiro e reanálise em outra profundidade.
+**Pedido de uma partida** (`POST /api/games/{id}/analysis`): ela vai para a frente da fila. Para não haver
+corrida, a fila, as partidas nos motores, o número de threads e o estado só mudam com o mesmo cadeado:
+
+- uma partida sai da fila e entra "no motor" de uma vez, e só sai do motor **depois** do commit;
+- uma thread só termina se, com o cadeado, a fila estiver vazia (um pedido que chegue enquanto o motor
+  fecha ainda é atendido por ela);
+- quem lê a situação consulta primeiro a memória (`queue_states`) e depois o banco, nessa ordem. Ao
+  contrário, uma partida recém-gravada poderia parecer `pending` por um instante.
+
+**Lista de partidas**: sempre três consultas (total, página e contagem de erros), sem uma consulta por partida.
+
+**Ainda fora**: tema tático, puzzles e reanálise em outra profundidade.

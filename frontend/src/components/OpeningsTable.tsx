@@ -1,9 +1,12 @@
+import { Link } from 'react-router'
 import { Card } from './Card'
 
 // Props de apresentação, não o formato da API: a integração converte a resposta para este tipo.
 export interface OpeningRow {
   id: string
   name: string
+  /** Para onde o nome da abertura leva. */
+  href?: string
   color: 'Brancas' | 'Pretas'
   games: number
   /** Aproveitamento de 0 a 100. */
@@ -43,7 +46,15 @@ export function OpeningsTable({
             <tbody>
               {openings.map((opening) => (
                 <tr key={opening.id}>
-                  <th scope="row">{opening.name}</th>
+                  <th scope="row">
+                    {opening.href ? (
+                      <Link className="cell-link" to={opening.href}>
+                        {opening.name}
+                      </Link>
+                    ) : (
+                      opening.name
+                    )}
+                  </th>
                   <td className="muted">{opening.color}</td>
                   <td>{opening.games}</td>
                   <td>

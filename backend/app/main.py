@@ -10,7 +10,7 @@ from datetime import datetime
 from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
-from app.api import analysis, health, stats, sync
+from app.api import analysis, games, health, stats, sync
 from app.api.errors import register_error_handlers
 from app.clock import utcnow
 from app.config import Settings, load_settings
@@ -59,6 +59,6 @@ def create_app(
     app.state.sync_manager = SyncManager(session_factory, client_factory, clock)
 
     register_error_handlers(app)
-    for module in (health, sync, analysis, stats):
+    for module in (health, sync, analysis, stats, games):
         app.include_router(module.router, prefix="/api")
     return app
