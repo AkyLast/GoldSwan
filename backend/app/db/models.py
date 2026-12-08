@@ -1,11 +1,11 @@
-"""Tabelas da etapa 1. Mudou algo aqui? Crie uma migração (ver README).
+"""Tabelas do banco. Mudou algo aqui? Crie uma migração (ver README).
 
 Datas são gravadas em UTC sem fuso (o SQLite não guarda fuso).
 """
 
 from datetime import datetime
 
-from sqlalchemy import Index, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import ForeignKey, Index, MetaData, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -73,3 +73,49 @@ class SyncInfo(Base):
 
     username: Mapped[str] = mapped_column(String(50), primary_key=True)
     last_success_at: Mapped[datetime]
+
+
+class GameAnalysis(Base):
+    """Uma linha por partida processada pelo motor. Sem linha: ainda está na fila."""
+
+    __tablename__ = "game_analyses"
+
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(6))  # done | failed
+    error: Mapped[str | None] = mapped_column(Text)
+    engine_version: Mapped[str] = mapped_column(String(100))
+    depth: Mapped[int]
+    analyzed_at: Mapped[datetime]
+
+
+class Move(Base):
+    """Um lance de uma partida analisada (dos dois jogadores).
+
+    Avaliações sempre do ponto de vista das brancas; ver services/classificador.py.
+    """
+
+    __tablename__ = "moves"
+    __table_args__ = (
+        UniqueConstraint("game_id", "ply"),
+        Index("ix_moves_win_chance_loss", "win_chance_loss"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
+    ply: Mapped[int]  # meio-lance, a partir de 1
+    move_number: Mapped[int]  # número do lance na notação
+    color: Mapped[str] = mapped_column(String(5))  # quem jogou
+    san: Mapped[str] = mapped_column(String(10))
+    uci: Mapped[str] = mapped_column(String(5))
+    fen_before: Mapped[str] = mapped_column(String(100))
+
+    eval_before_cp: Mapped[int | None]
+    eval_before_mate: Mapped[int | None]
+    eval_after_cp: Mapped[int | None]
+    eval_after_mate: Mapped[int | None]
+    best_uci: Mapped[str | None] = mapped_column(String(5))
+    best_san: Mapped[str | None] = mapped_column(String(10))
+
+    # Derivadas das colunas acima (podem ser recalculadas sem o motor).
+    phase: Mapped[str] = mapped_column(String(10))
+    win_chance_loss: Mapped[float]  # pontos percentuais perdidos por quem jogou

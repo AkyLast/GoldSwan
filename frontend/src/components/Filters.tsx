@@ -10,6 +10,13 @@ export interface FilterValues {
 
 export const NO_FILTERS: FilterValues = { color: '', period: 'all', timeClass: '' }
 
+export const TIME_CLASSES: { value: TimeClass; label: string }[] = [
+  { value: 'bullet', label: 'Bullet' },
+  { value: 'blitz', label: 'Blitz' },
+  { value: 'rapid', label: 'Rápida' },
+  { value: 'daily', label: 'Diária' },
+]
+
 interface FiltersProps {
   values: FilterValues
   onChange: (values: FilterValues) => void
@@ -52,10 +59,11 @@ export function Filters({ values, onChange }: FiltersProps) {
           }
         >
           <option value="">Todos</option>
-          <option value="bullet">Bullet</option>
-          <option value="blitz">Blitz</option>
-          <option value="rapid">Rápida</option>
-          <option value="daily">Diária</option>
+          {TIME_CLASSES.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
     </div>

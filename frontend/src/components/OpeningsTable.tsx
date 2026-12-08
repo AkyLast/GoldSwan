@@ -31,7 +31,7 @@ export function OpeningsTable({
       ) : (
         // Rola na horizontal em telas estreitas; tabIndex permite rolar pelo teclado.
         <div className="table-scroll" role="region" aria-label="Tabela de aberturas" tabIndex={0}>
-          <table className="openings">
+          <table className="data-table">
             <thead>
               <tr>
                 <th scope="col">Abertura</th>

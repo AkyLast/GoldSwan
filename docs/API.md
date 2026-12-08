@@ -1,7 +1,10 @@
-# API — Etapa 1
+# API — Etapas 1 e 2
 
-Contrato entre front e back. Cobre baixar partidas, salvar no SQLite e estatísticas básicas de abertura.
-**Status: aprovado e implementado em `backend/`.**
+Contrato entre front e back.
+
+- **Etapa 1** (baixar partidas, SQLite, estatísticas de abertura): aprovada e implementada em `backend/`.
+- **Etapa 2** (análise com Stockfish e classificação de erros): aprovada e implementada em `backend/`.
+  Está no fim do documento e não altera nada da etapa 1.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -41,8 +44,10 @@ Todo erro HTTP tem este corpo. O front decide pelo `code`; `message` é um texto
 | 405 | `method_not_allowed` | método não aceito no caminho |
 | 409 | `user_not_configured` | `CHESSCOM_USERNAME` vazio |
 | 409 | `sync_in_progress` | pediram sincronização com outra rodando |
+| 409 | `analysis_in_progress` | pediram análise com outra rodando (etapa 2) |
 | 422 | `invalid_parameter` | filtro inválido (inclui `from` depois de `to`) |
 | 500 | `internal_error` | falha inesperada |
+| 503 | `engine_not_found` | Stockfish não encontrado ou não responde (etapa 2) |
 
 Falhas do Chess.com (usuário inexistente, rate limit) acontecem dentro da sincronização em background,
 então **não** viram erro HTTP: aparecem em `GET /api/sync`, no campo `error`.
@@ -264,3 +269,233 @@ Não são salvas nem entram nas estatísticas:
 Variantes e posições não padrão ficam de fora porque a teoria de aberturas não se aplica a elas,
 mesmo que o PGN traga um `ECO`.
 Partidas amistosas (não ranqueadas) entram normalmente.
+
+---
+
+# Etapa 2 — Análise e erros
+
+## Regras
+
+### Chance de vitória e classificação
+
+A chance de quem jogou, de 0 a 100: `100 / (1 + exp(-0,00368208 · cp))`, com `cp` do ponto de vista dele.
+Com mate a favor vale 100; com mate contra, 0.
+
+A **perda** de um lance é `chance antes − chance depois`, nunca negativa, em pontos percentuais.
+Se o lance jogado é o melhor lance do motor, a perda é 0 (evita erro falso por oscilação entre buscas).
+
+| Valor na API | Nome na tela | Perda |
+|---|---|---|
+| `inaccuracy` | imprecisão | de 5 até menos de 10 |
+| `mistake` | erro | de 10 até menos de 20 |
+| `blunder` | capivarada | 20 ou mais |
+
+Cada lance tem no máximo uma classificação. Os limites vêm no campo `thresholds` das respostas:
+o front não deve fixá-los no código.
+
+### Fase
+
+Decidida pela posição **antes** do lance, contando damas, torres, bispos e cavalos dos dois lados
+(a partida começa com 14):
+
+| Valor | Quando (na ordem) |
+|---|---|
+| `endgame` | 6 peças ou menos, em qualquer lance |
+| `opening` | até o lance 12 e com 11 peças ou mais |
+| `middlegame` | todo o resto |
+
+---
+
+## POST /api/analysis
+
+Inicia a análise em background das partidas do usuário **ainda não analisadas**, das mais recentes para
+as mais antigas. Responde na hora.
+
+| Query (opcional) | Valores | Padrão |
+|---|---|---|
+| `limit` | máximo de partidas nesta execução, de 1 a 10000 | `100` |
+| `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
+| `retry_failed` | `true` inclui de novo as que falharam antes | `false` |
+
+Exemplo: `POST /api/analysis?limit=200&time_class=rapid`
+
+- Cada partida é salva por inteiro ao terminar. Parar, fechar o app ou ter uma falha perde no máximo as
+  partidas em andamento; um novo `POST` continua das que faltam.
+- Uma partida analisada não é analisada de novo.
+- Referência: cerca de 3 a 5 segundos por partida na profundidade 12 (100 partidas: 5 a 8 minutos).
+- Pode rodar ao mesmo tempo que a sincronização.
+
+**202 Accepted:** mesmo formato de `GET /api/analysis`, com `state: "running"`.
+Sem partidas pendentes, termina em seguida com `games_total: 0`.
+
+**Erros:** `409 user_not_configured`, `409 analysis_in_progress` (inclui `stopping`), `422 invalid_parameter`,
+`503 engine_not_found`.
+
+## POST /api/analysis/stop
+
+Pede para parar. Sem parâmetros. As partidas em andamento são descartadas; as concluídas ficam.
+
+**200:** formato de `GET /api/analysis`, com `state: "stopping"` (vira `stopped` em instantes).
+Sem nada rodando, também responde `200` com o estado atual: chamar duas vezes não é erro.
+
+## GET /api/analysis
+
+Estado da análise. Sem parâmetros. Enquanto for `running` ou `stopping`, consultar a cada 1 ou 2 segundos.
+
+```json
+{
+  "state": "running",
+  "started_at": "2026-12-08T14:30:00Z",
+  "finished_at": null,
+  "params": { "limit": 100, "time_class": "rapid", "retry_failed": false },
+  "progress": { "games_total": 100, "games_done": 12, "games_failed": 0 },
+  "error": null,
+  "engine": { "available": true, "version": "Stockfish 16", "depth": 12 },
+  "pending_games": 3088
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `state` | `idle` (nada rodou desde que o back subiu), `running`, `stopping`, `stopped`, `completed` ou `failed` |
+| `params`, `progress` | `null` quando `idle` |
+| `games_total` | partidas desta execução (no máximo `limit`) |
+| `games_done`, `games_failed` | analisadas e que falharam; a soma é o andamento |
+| `error` | `{ "code", "message" }`, preenchido só quando `failed` |
+| `engine.available` | se o Stockfish foi encontrado; permite avisar **antes** de clicar em analisar |
+| `engine.version` | `null` quando não disponível |
+| `pending_games` | partidas do usuário (de qualquer controle de tempo) sem análise e sem falha registrada |
+
+| `error.code` | Quando |
+|---|---|
+| `engine_not_found` | o Stockfish deixou de ser encontrado durante a execução |
+| `engine_failed` | o motor caiu várias vezes seguidas |
+| `internal_error` | falha inesperada no back |
+
+Uma partida isolada que não pode ser analisada conta em `games_failed` e não interrompe as outras.
+
+**Erros HTTP:** apenas `500`.
+
+---
+
+## GET /api/stats/errors
+
+Resumo dos erros **do usuário** para o Painel.
+
+| Query (opcional) | Valores | Padrão |
+|---|---|---|
+| `from`, `to`, `time_class` | como em `/api/stats/summary` | tudo |
+
+```json
+{
+  "total_games": 3200,
+  "analyzed_games": 100,
+  "failed_games": 0,
+  "thresholds": { "inaccuracy": 5, "mistake": 10, "blunder": 20 },
+  "overall": {
+    "user_moves": 3400,
+    "inaccuracies": { "count": 310, "per_game": 3.1 },
+    "mistakes": { "count": 180, "per_game": 1.8 },
+    "blunders": { "count": 150, "per_game": 1.5 }
+  },
+  "by_phase": {
+    "opening": {
+      "user_moves": 1150,
+      "inaccuracies": { "count": 80, "per_game": 0.8 },
+      "mistakes": { "count": 35, "per_game": 0.35 },
+      "blunders": { "count": 20, "per_game": 0.2 }
+    },
+    "middlegame": {
+      "user_moves": 1600,
+      "inaccuracies": { "count": 170, "per_game": 1.7 },
+      "mistakes": { "count": 100, "per_game": 1.0 },
+      "blunders": { "count": 85, "per_game": 0.85 }
+    },
+    "endgame": {
+      "user_moves": 650,
+      "inaccuracies": { "count": 60, "per_game": 0.6 },
+      "mistakes": { "count": 45, "per_game": 0.45 },
+      "blunders": { "count": 45, "per_game": 0.45 }
+    }
+  },
+  "by_color": {
+    "white": {
+      "analyzed_games": 52,
+      "user_moves": 1790,
+      "inaccuracies": { "count": 160, "per_game": 3.08 },
+      "mistakes": { "count": 90, "per_game": 1.73 },
+      "blunders": { "count": 72, "per_game": 1.38 }
+    },
+    "black": {
+      "analyzed_games": 48,
+      "user_moves": 1610,
+      "inaccuracies": { "count": 150, "per_game": 3.12 },
+      "mistakes": { "count": 90, "per_game": 1.88 },
+      "blunders": { "count": 78, "per_game": 1.62 }
+    }
+  }
+}
+```
+
+- `total_games`, `analyzed_games` e `failed_games` respeitam os filtros ("analisadas 100 de 3200").
+- `per_game` é `count / analyzed_games` (em `by_color`, as partidas daquela cor). Nas fases o divisor também
+  é o total de analisadas, mesmo que nem toda partida chegue ao final; `user_moves` permite calcular taxa por lance.
+- Sem partidas analisadas: contagens `0` e `per_game: null`.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+---
+
+## GET /api/stats/worst-moves
+
+Os piores lances do usuário, da maior perda para a menor (empate: partida mais recente primeiro).
+Só entram lances classificados (perda de 5 ou mais).
+
+| Query (opcional) | Valores | Padrão |
+|---|---|---|
+| `from`, `to`, `time_class` | como acima | tudo |
+| `color` | `white`, `black` | as duas |
+| `phase` | `opening`, `middlegame`, `endgame` | todas |
+| `classification` | `inaccuracy`, `mistake`, `blunder` | todas |
+| `limit` | de 1 a 200 | `20` |
+
+Exemplo: `GET /api/stats/worst-moves?phase=opening&classification=blunder&limit=10`
+
+```json
+{
+  "thresholds": { "inaccuracy": 5, "mistake": 10, "blunder": 20 },
+  "moves": [
+    {
+      "game": {
+        "id": 481,
+        "url": "https://www.chess.com/game/live/123456789",
+        "end_time": "2026-12-02T20:15:00Z",
+        "color": "black",
+        "opponent": "adversario",
+        "result": "loss",
+        "time_class": "rapid",
+        "opening_name": "Kings Pawn Opening Wayward Queen Attack"
+      },
+      "ply": 6,
+      "move_number": 3,
+      "phase": "opening",
+      "classification": "blunder",
+      "fen_before": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "played": { "san": "Nf6", "uci": "g8f6" },
+      "best": { "san": "g6", "uci": "g7g6" },
+      "win_chance_before": 51.8,
+      "win_chance_after": 0.0,
+      "win_chance_loss": 51.8
+    }
+  ]
+}
+```
+
+- `fen_before` é a posição em que o usuário errou (é a vez dele).
+- `ply` conta meios-lances a partir de 1; `move_number` é o número do lance na notação.
+- As chances são do ponto de vista do usuário, com uma casa decimal.
+- `best` pode ser `null` em casos raros, em que o motor não indica lance para a posição.
+
+Sem análise (ou filtro sem resultado): `"moves": []`.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.

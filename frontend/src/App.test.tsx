@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
-import type { Openings, Summary, SyncStatus } from './api/types'
+import type { AnalysisStatus, ErrorStats, Openings, Summary, SyncStatus } from './api/types'
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -85,12 +85,129 @@ const IDLE_SYNC: SyncStatus = {
   last_success_at: null,
 }
 
+const IDLE_ANALYSIS: AnalysisStatus = {
+  state: 'idle',
+  started_at: null,
+  finished_at: null,
+  params: null,
+  progress: null,
+  error: null,
+  engine: { available: true, version: 'Stockfish 16', depth: 12 },
+  pending_games: 0,
+}
+
+const EMPTY_ERRORS: ErrorStats = {
+  total_games: 0,
+  analyzed_games: 0,
+  failed_games: 0,
+  thresholds: { inaccuracy: 5, mistake: 10, blunder: 20 },
+  overall: {
+    user_moves: 0,
+    inaccuracies: { count: 0, per_game: null },
+    mistakes: { count: 0, per_game: null },
+    blunders: { count: 0, per_game: null },
+  },
+  by_phase: {
+    opening: {
+      user_moves: 0,
+      inaccuracies: { count: 0, per_game: null },
+      mistakes: { count: 0, per_game: null },
+      blunders: { count: 0, per_game: null },
+    },
+    middlegame: {
+      user_moves: 0,
+      inaccuracies: { count: 0, per_game: null },
+      mistakes: { count: 0, per_game: null },
+      blunders: { count: 0, per_game: null },
+    },
+    endgame: {
+      user_moves: 0,
+      inaccuracies: { count: 0, per_game: null },
+      mistakes: { count: 0, per_game: null },
+      blunders: { count: 0, per_game: null },
+    },
+  },
+  by_color: {
+    white: {
+      analyzed_games: 0,
+      user_moves: 0,
+      inaccuracies: { count: 0, per_game: null },
+      mistakes: { count: 0, per_game: null },
+      blunders: { count: 0, per_game: null },
+    },
+    black: {
+      analyzed_games: 0,
+      user_moves: 0,
+      inaccuracies: { count: 0, per_game: null },
+      mistakes: { count: 0, per_game: null },
+      blunders: { count: 0, per_game: null },
+    },
+  },
+}
+
+const SAMPLE_ERRORS: ErrorStats = {
+  total_games: 10,
+  analyzed_games: 4,
+  failed_games: 1,
+  thresholds: { inaccuracy: 5, mistake: 10, blunder: 20 },
+  overall: {
+    user_moves: 120,
+    inaccuracies: { count: 8, per_game: 2 },
+    mistakes: { count: 4, per_game: 1 },
+    blunders: { count: 6, per_game: 1.5 },
+  },
+  by_phase: {
+    opening: {
+      user_moves: 40,
+      inaccuracies: { count: 2, per_game: 0.5 },
+      mistakes: { count: 1, per_game: 0.25 },
+      blunders: { count: 1, per_game: 0.25 },
+    },
+    middlegame: {
+      user_moves: 50,
+      inaccuracies: { count: 4, per_game: 1 },
+      mistakes: { count: 2, per_game: 0.5 },
+      blunders: { count: 3, per_game: 0.75 },
+    },
+    endgame: {
+      user_moves: 30,
+      inaccuracies: { count: 2, per_game: 0.5 },
+      mistakes: { count: 1, per_game: 0.25 },
+      blunders: { count: 2, per_game: 0.5 },
+    },
+  },
+  by_color: {
+    white: {
+      analyzed_games: 2,
+      user_moves: 60,
+      inaccuracies: { count: 3, per_game: 1.5 },
+      mistakes: { count: 2, per_game: 1 },
+      blunders: { count: 2, per_game: 1 },
+    },
+    black: {
+      analyzed_games: 2,
+      user_moves: 60,
+      inaccuracies: { count: 5, per_game: 2.5 },
+      mistakes: { count: 2, per_game: 1 },
+      blunders: { count: 4, per_game: 2 },
+    },
+  },
+}
+
 function renderApp(initialPath = '/') {
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
       <App />
     </MemoryRouter>,
   )
+}
+
+function getOpeningsTable() {
+  return within(screen.getByRole('region', { name: 'Tabela de aberturas' })).getByRole('table')
+}
+
+function getErrorsTable() {
+  return screen.getByRole('table', { name: 'Imprecisões, erros e capivaradas por fase da partida' })
 }
 
 afterEach(() => {
@@ -144,8 +261,10 @@ describe('App', () => {
       const url = String(input)
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
       if (url === '/api/sync') return jsonResponse({ ...IDLE_SYNC, last_success_at: lastSuccessAt })
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
       if (url === '/api/stats/summary') return jsonResponse(EMPTY_SUMMARY)
       if (url.startsWith('/api/stats/openings')) return jsonResponse({ openings: [] })
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(EMPTY_ERRORS)
       throw new Error(`Unexpected request: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -155,6 +274,7 @@ describe('App', () => {
     expect(
       screen.getByText('Clique em "Sincronizar partidas" para baixar o seu histórico do Chess.com.'),
     ).toBeInTheDocument()
+    expect(screen.getByText('Analise partidas para ver onde você mais erra.')).toBeInTheDocument()
 
     view.unmount()
     lastSuccessAt = '2026-12-08T12:00:00Z'
@@ -177,6 +297,8 @@ describe('App', () => {
       const url = String(input)
       const method = init?.method ?? 'GET'
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(EMPTY_ERRORS)
       if (url === '/api/sync' && method === 'GET') {
         syncGetCount += 1
         if (syncGetCount === 1) return jsonResponse(IDLE_SYNC)
@@ -269,7 +391,7 @@ describe('App', () => {
     })
     expect(screen.getByText('Sincronização concluída')).toBeInTheDocument()
     expect(screen.getByText('10 partidas novas, 1 ignorada.')).toBeInTheDocument()
-    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(getOpeningsTable()).toBeInTheDocument()
     expect(screen.getAllByText('Sicilian Defense').length).toBeGreaterThan(0)
   })
 
@@ -278,6 +400,8 @@ describe('App', () => {
       const url = String(input)
       const method = init?.method ?? 'GET'
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(EMPTY_ERRORS)
       if (url === '/api/sync' && method === 'GET') {
         return jsonResponse({
           state: 'failed',
@@ -318,6 +442,8 @@ describe('App', () => {
       requestedUrls.push(url)
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
       if (url === '/api/sync') return jsonResponse(IDLE_SYNC)
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(SAMPLE_ERRORS)
       if (url.startsWith('/api/stats/summary')) return jsonResponse(SAMPLE_SUMMARY)
       if (url.startsWith('/api/stats/openings')) {
         if (url.includes('time_class=daily')) {
@@ -337,6 +463,8 @@ describe('App', () => {
     renderApp()
 
     expect(await screen.findByText('Italian Game')).toBeInTheDocument()
+    expect(getOpeningsTable()).toBeInTheDocument()
+    expect(getErrorsTable()).toBeInTheDocument()
 
     // Filtrar por cor Brancas
     fireEvent.change(screen.getByLabelText('Cor'), { target: { value: 'white' } })
@@ -344,6 +472,8 @@ describe('App', () => {
       expect(requestedUrls.some((u) => u.includes('/api/stats/openings?color=white'))).toBe(true)
     })
     expect(screen.getByText('com as brancas')).toBeInTheDocument()
+    expect(screen.getByText(/As fases e o total consideram as duas cores/)).toBeInTheDocument()
+    expect(screen.getByText('2 analisadas com as brancas')).toBeInTheDocument()
 
     // Filtrar por período 30 dias e controle de tempo Rápida
     fireEvent.change(screen.getByLabelText('Período'), { target: { value: '30' } })
@@ -353,6 +483,14 @@ describe('App', () => {
         requestedUrls.some(
           (u) =>
             u.includes('/api/stats/summary?') &&
+            u.includes('from=') &&
+            u.includes('time_class=rapid'),
+        ),
+      ).toBe(true)
+      expect(
+        requestedUrls.some(
+          (u) =>
+            u.includes('/api/stats/errors?') &&
             u.includes('from=') &&
             u.includes('time_class=rapid'),
         ),
@@ -397,6 +535,8 @@ describe('App', () => {
       const method = init?.method ?? 'GET'
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
       if (url === '/api/sync' && method === 'GET') return jsonResponse(IDLE_SYNC)
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(EMPTY_ERRORS)
       if (url === '/api/sync' && method === 'POST') {
         return jsonResponse(
           { error: { code: 'sync_in_progress', message: 'Já existe uma sincronização em andamento.' } },
@@ -422,7 +562,9 @@ describe('App', () => {
 
     statsFails = false
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    expect(await screen.findByRole('table')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(getOpeningsTable()).toBeInTheDocument()
+    })
 
     // 409 sync_in_progress consulta GET /api/sync sem exibir erro
     fireEvent.click(screen.getByRole('button', { name: 'Sincronizar partidas' }))
@@ -468,6 +610,8 @@ describe('App', () => {
       const url = String(input)
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
       if (url === '/api/sync') return jsonResponse(IDLE_SYNC)
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(EMPTY_ERRORS)
       if (url.startsWith('/api/stats/summary')) return jsonResponse(unknownOnlySummary)
       if (url.startsWith('/api/stats/openings')) return jsonResponse(unknownOpenings)
       throw new Error(`Unexpected request: ${url}`)
@@ -479,5 +623,199 @@ describe('App', () => {
     expect(await screen.findByText('Desconhecida')).toBeInTheDocument()
     expect(screen.queryByText('Nenhuma partida por aqui ainda')).not.toBeInTheDocument()
     expect(screen.getByText('Abertura mais jogada').parentElement).toHaveTextContent('—')
+  })
+
+  it('mostra card de análise: Stockfish ausente, início com parâmetros, polling e tabela de erros por fase', async () => {
+    vi.useFakeTimers()
+
+    let engineAvailable = false
+    let analysisGetCount = 0
+    let errorStats: ErrorStats = EMPTY_ERRORS
+    const startedUrls: string[] = []
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
+      if (url === '/api/sync') return jsonResponse(IDLE_SYNC)
+      if (url.startsWith('/api/stats/summary')) return jsonResponse(SAMPLE_SUMMARY)
+      if (url.startsWith('/api/stats/openings')) return jsonResponse(SAMPLE_OPENINGS)
+      if (url.startsWith('/api/stats/errors')) return jsonResponse(errorStats)
+
+      if (url === '/api/analysis' && method === 'GET') {
+        analysisGetCount += 1
+        if (!engineAvailable) {
+          return jsonResponse({
+            ...IDLE_ANALYSIS,
+            engine: { available: false, version: null, depth: 12 },
+            pending_games: 6,
+          } satisfies AnalysisStatus)
+        }
+        if (analysisGetCount <= 2) {
+          return jsonResponse({
+            ...IDLE_ANALYSIS,
+            pending_games: 6,
+          } satisfies AnalysisStatus)
+        }
+        if (analysisGetCount === 3) {
+          errorStats = { ...SAMPLE_ERRORS, analyzed_games: 2 }
+          return jsonResponse({
+            state: 'running',
+            started_at: '2026-12-08T14:30:00Z',
+            finished_at: null,
+            params: { limit: 25, time_class: 'rapid', retry_failed: false },
+            progress: { games_total: 4, games_done: 2, games_failed: 0 },
+            error: null,
+            engine: { available: true, version: 'Stockfish 16', depth: 12 },
+            pending_games: 4,
+          } satisfies AnalysisStatus)
+        }
+        errorStats = SAMPLE_ERRORS
+        return jsonResponse({
+          state: 'completed',
+          started_at: '2026-12-08T14:30:00Z',
+          finished_at: '2026-12-08T14:30:10Z',
+          params: { limit: 25, time_class: 'rapid', retry_failed: false },
+          progress: { games_total: 4, games_done: 4, games_failed: 0 },
+          error: null,
+          engine: { available: true, version: 'Stockfish 16', depth: 12 },
+          pending_games: 2,
+        } satisfies AnalysisStatus)
+      }
+
+      if (url.startsWith('/api/analysis?') && method === 'POST') {
+        startedUrls.push(url)
+        return jsonResponse(
+          {
+            state: 'running',
+            started_at: '2026-12-08T14:30:00Z',
+            finished_at: null,
+            params: { limit: 25, time_class: 'rapid', retry_failed: false },
+            progress: { games_total: 4, games_done: 0, games_failed: 0 },
+            error: null,
+            engine: { available: true, version: 'Stockfish 16', depth: 12 },
+            pending_games: 6,
+          } satisfies AnalysisStatus,
+          202,
+        )
+      }
+
+      throw new Error(`Unexpected request: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Stockfish ausente
+    expect(screen.getByText('Stockfish não encontrado')).toBeInTheDocument()
+    expect(screen.getByText('6 partidas pendentes de análise.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Analisar partidas' })).toBeDisabled()
+
+    // Recarrega e encontra o Stockfish
+    engineAvailable = true
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Verificar o Stockfish de novo' }))
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('Stockfish não encontrado')).not.toBeInTheDocument()
+    expect(screen.getByText(/Stockfish 16, profundidade 12\./)).toBeInTheDocument()
+
+    // Validação de limite inválido
+    const limitInput = screen.getByLabelText('Máximo de partidas')
+    fireEvent.change(limitInput, { target: { value: '0' } })
+    expect(screen.getByText('Informe um número de 1 a 10.000.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Analisar partidas' })).toBeDisabled()
+
+    // Preenche limite=25 e controle=rapid e envia
+    fireEvent.change(limitInput, { target: { value: '25' } })
+    fireEvent.change(screen.getByLabelText('Controle de tempo a analisar'), {
+      target: { value: 'rapid' },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Analisar partidas' }))
+      await Promise.resolve()
+    })
+    expect(startedUrls).toEqual(['/api/analysis?limit=25&time_class=rapid'])
+    expect(screen.getByText('Analisando partidas…')).toBeInTheDocument()
+
+    // Primeiro poll (1500ms) -> 2 de 4 analisadas
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(screen.getByText(/2 de 4 partidas analisadas\./)).toBeInTheDocument()
+
+    // Segundo poll (1500ms) -> completed e tabela de erros por fase atualizada
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(screen.getByText('Análise concluída: 4 partidas analisadas.')).toBeInTheDocument()
+
+    const errorsTable = getErrorsTable()
+    expect(within(errorsTable).getByText('Abertura')).toBeInTheDocument()
+    expect(within(errorsTable).getByText('Meio de jogo')).toBeInTheDocument()
+    expect(within(errorsTable).getByText('Final')).toBeInTheDocument()
+    expect(within(errorsTable).getByText('Total')).toBeInTheDocument()
+    expect(screen.getByText('Capivaradas por partida').parentElement).toHaveTextContent('1,5')
+    expect(screen.getByText(/Com falha na análise: 1\./)).toBeInTheDocument()
+    expect(screen.getByText(/capivarada a partir de 20/)).toBeInTheDocument()
+  })
+
+  it('permite parar análise em andamento, exibe falha da análise e erro de stats/errors com retry', async () => {
+    let errorsFail = true
+    let analysisState: AnalysisStatus = {
+      state: 'running',
+      started_at: '2026-12-08T14:30:00Z',
+      finished_at: null,
+      params: { limit: 100, time_class: null, retry_failed: false },
+      progress: { games_total: 10, games_done: 3, games_failed: 1 },
+      error: null,
+      engine: { available: true, version: 'Stockfish 16', depth: 12 },
+      pending_games: 7,
+    }
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
+      if (url === '/api/sync') return jsonResponse(IDLE_SYNC)
+      if (url.startsWith('/api/stats/summary')) return jsonResponse(SAMPLE_SUMMARY)
+      if (url.startsWith('/api/stats/openings')) return jsonResponse(SAMPLE_OPENINGS)
+      if (url.startsWith('/api/stats/errors')) {
+        if (errorsFail) {
+          return jsonResponse({ error: { code: 'internal_error', message: 'Erro nos lances.' } }, 500)
+        }
+        return jsonResponse(SAMPLE_ERRORS)
+      }
+      if (url === '/api/analysis' && method === 'GET') return jsonResponse(analysisState)
+      if (url === '/api/analysis/stop' && method === 'POST') {
+        analysisState = {
+          ...analysisState,
+          state: 'stopped',
+          finished_at: '2026-12-08T14:30:04Z',
+        }
+        return jsonResponse(analysisState)
+      }
+      throw new Error(`Unexpected request: ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderApp()
+
+    expect(await screen.findByText('Erro nos lances.')).toBeInTheDocument()
+    errorsFail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Recarregar erros' }))
+    await waitFor(() => {
+      expect(getErrorsTable()).toBeInTheDocument()
+    })
+
+    // Parar análise em andamento
+    fireEvent.click(screen.getByRole('button', { name: 'Parar análise' }))
+    expect(
+      await screen.findByText('Análise parada: 3 partidas analisadas nesta execução. 1 falhou.'),
+    ).toBeInTheDocument()
   })
 })

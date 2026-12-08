@@ -272,24 +272,24 @@ a:hover {
   overflow-x: auto;
 }
 
-.openings {
+.data-table {
   width: 100%;
   min-width: 440px;
   border-collapse: collapse;
   text-align: left;
 }
 
-.openings th,
-.openings td {
+.data-table th,
+.data-table td {
   padding: 12px 12px 12px 0;
 }
 
-.openings th:last-child,
-.openings td:last-child {
+.data-table th:last-child,
+.data-table td:last-child {
   padding-right: 0;
 }
 
-.openings thead th {
+.data-table thead th {
   padding-top: 0;
   padding-bottom: 8px;
   font-size: var(--font-size-small);
@@ -298,11 +298,11 @@ a:hover {
   text-align: left;
 }
 
-.openings tbody tr {
+.data-table tbody tr {
   border-top: 1px solid var(--color-border);
 }
 
-.openings tbody th {
+.data-table tbody th {
   font-weight: 600;
   text-align: left;
 }
@@ -403,7 +403,8 @@ a:hover {
   color: var(--color-text-muted);
 }
 
-.field select {
+.field select,
+.field input {
   min-height: var(--size-target);
   padding: 0 12px;
   border: 1px solid var(--color-border);
@@ -422,6 +423,77 @@ a:hover {
 
 .results[aria-busy='true'] {
   opacity: 0.6;
+}
+
+.phase-table {
+  min-width: 400px;
+}
+
+.data-table tfoot tr {
+  border-top: 2px solid var(--color-border);
+}
+
+.data-table tfoot th {
+  font-weight: 700;
+  text-align: left;
+}
+
+.cell-count {
+  display: block;
+  font-weight: 600;
+}
+
+.cell-rate {
+  display: block;
+  white-space: nowrap;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.analysis-form {
+  align-items: flex-end;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.form-hint {
+  width: 100%;
+}
+
+.text-danger {
+  color: var(--color-danger);
+}
+
+.stack,
+.callout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.callout {
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-alt);
+}
+
+.callout-danger {
+  border-color: var(--color-danger);
+}
+
+.callout-danger .notice-title {
+  color: var(--color-danger);
 }
 
 /* Telas estreitas: o menu lateral vira uma barra no topo e o conteúdo fica em uma coluna. */
@@ -504,5 +576,21 @@ a:hover {
 
   .field {
     flex-basis: 140px;
+  }
+
+  /* As quatro colunas precisam caber: a das capivaradas é a mais importante. */
+  .phase-table {
+    min-width: 0;
+  }
+
+  .phase-table th,
+  .phase-table td {
+    padding-right: 6px;
+    font-size: var(--font-size-small);
+    vertical-align: top;
+  }
+
+  .cell-rate {
+    white-space: normal;
   }
 }

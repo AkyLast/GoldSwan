@@ -72,3 +72,49 @@ export interface OpeningFilters extends PeriodFilters {
   min_games?: number
   limit?: number
 }
+
+// Etapa 2: análise e erros
+
+export type Phase = 'opening' | 'middlegame' | 'endgame'
+
+export interface AnalysisStatus {
+  state: 'idle' | 'running' | 'stopping' | 'stopped' | 'completed' | 'failed'
+  started_at: string | null
+  finished_at: string | null
+  params: { limit: number; time_class: TimeClass | null; retry_failed: boolean } | null
+  progress: { games_total: number; games_done: number; games_failed: number } | null
+  error: { code: 'engine_not_found' | 'engine_failed' | 'internal_error'; message: string } | null
+  engine: { available: boolean; version: string | null; depth: number }
+  /** Sem análise e sem falha registrada, de qualquer controle de tempo. */
+  pending_games: number
+}
+
+export interface AnalysisParams {
+  /** De 1 a 10000. */
+  limit?: number
+  time_class?: TimeClass
+}
+
+export interface ErrorCount {
+  count: number
+  /** null quando não há partidas analisadas. */
+  per_game: number | null
+}
+
+export interface MoveErrors {
+  user_moves: number
+  inaccuracies: ErrorCount
+  mistakes: ErrorCount
+  blunders: ErrorCount
+}
+
+export interface ErrorStats {
+  total_games: number
+  analyzed_games: number
+  failed_games: number
+  /** Perda mínima, em pontos de chance de vitória, de cada classificação. */
+  thresholds: { inaccuracy: number; mistake: number; blunder: number }
+  overall: MoveErrors
+  by_phase: Record<Phase, MoveErrors>
+  by_color: Record<Color, MoveErrors & { analyzed_games: number }>
+}

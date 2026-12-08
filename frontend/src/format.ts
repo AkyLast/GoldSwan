@@ -1,5 +1,5 @@
 // Converte as respostas da API nas props de apresentação do Painel.
-import type { Color, OpeningStat, Summary } from './api/types'
+import type { Color, ErrorStats, OpeningStat, Summary } from './api/types'
 import type { Kpi } from './components/KpiGrid'
 import type { OpeningRow } from './components/OpeningsTable'
 
@@ -23,6 +23,26 @@ export function formatDateTime(iso: string): string {
 /** "2025-07" -> "07/2025" */
 export function formatMonth(month: string): string {
   return month.split('-').reverse().join('/')
+}
+
+export function formatNumber(value: number): string {
+  return value.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+}
+
+/** KPI de capivaradas. Sem dados (carregando ou com erro) mostra "—". */
+export function toBlunderKpi(errors: ErrorStats | null, color?: Color): Kpi {
+  const label = 'Capivaradas por partida'
+  if (!errors) return { label, value: '—' }
+
+  const record = color ? errors.by_color[color] : errors.overall
+  const perGame = record.blunders.per_game
+  return {
+    label,
+    value: perGame === null ? '—' : formatNumber(perGame),
+    note: color
+      ? `${formatNumber(errors.by_color[color].analyzed_games)} analisadas com as ${COLOR_LABEL[color].toLowerCase()}`
+      : `analisadas ${formatNumber(errors.analyzed_games)} de ${formatNumber(errors.total_games)}`,
+  }
 }
 
 export const EMPTY_KPIS: Kpi[] = [

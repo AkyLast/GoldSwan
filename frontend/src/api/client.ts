@@ -1,8 +1,22 @@
-import type { Health, OpeningFilters, Openings, PeriodFilters, Summary, SyncStatus } from './types'
+import type {
+  AnalysisParams,
+  AnalysisStatus,
+  ErrorStats,
+  Health,
+  OpeningFilters,
+  Openings,
+  PeriodFilters,
+  Summary,
+  SyncStatus,
+} from './types'
 
 export type ApiErrorCode =
+  | 'not_found'
+  | 'method_not_allowed'
   | 'user_not_configured'
   | 'sync_in_progress'
+  | 'analysis_in_progress'
+  | 'engine_not_found'
   | 'invalid_parameter'
   | 'internal_error'
   /** Não vem do back: sem resposta, ou resposta fora do contrato. */
@@ -68,3 +82,13 @@ export const getSummary = (filters: PeriodFilters = {}) =>
 
 export const getOpenings = (filters: OpeningFilters = {}) =>
   request<Openings>(withQuery('/api/stats/openings', filters))
+
+export const getAnalysis = () => request<AnalysisStatus>('/api/analysis')
+
+export const startAnalysis = (params: AnalysisParams = {}) =>
+  request<AnalysisStatus>(withQuery('/api/analysis', params), 'POST')
+
+export const stopAnalysis = () => request<AnalysisStatus>('/api/analysis/stop', 'POST')
+
+export const getErrorStats = (filters: PeriodFilters = {}) =>
+  request<ErrorStats>(withQuery('/api/stats/errors', filters))
