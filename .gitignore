@@ -35,3 +35,6 @@ coverage/
 .idea/
 .vscode/
 *.log
+
+# Obsidian: só o estado local da interface
+memoria/.obsidian/
