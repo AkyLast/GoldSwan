@@ -1,0 +1,25 @@
+[project]
+name = "goldfish-backend"
+version = "0.1.0"
+description = "Back-end do Treinador de Xadrez Pessoal"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.13",
+    "chess>=1.11", # biblioteca python-chess
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+    "sqlalchemy>=2.0",
+    "uvicorn>=0.30",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false             # é uma aplicação, não uma biblioteca a publicar
+
+[tool.pytest.ini_options]
+pythonpath = ["."]          # permite "from app..." nos testes
+testpaths = ["tests"]

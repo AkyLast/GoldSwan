@@ -1,0 +1,44 @@
+/* Tokens do tema claro (docs/design/TEMA.md). Componentes usam só estas variáveis. */
+:root {
+  color-scheme: light;
+
+  --color-bg: #f6f5f1;
+  --color-surface: #ffffff;
+  --color-surface-alt: #fbfaf7;
+  --color-border: #e4e2da;
+  --color-track: #eceae2;
+  --color-text: #1b1b18;
+  --color-text-muted: #5e5c55;
+  --color-primary: #2e6b4b;
+  --color-primary-strong: #1f4f37;
+  --color-primary-soft: #e6f0ea;
+  --color-primary-soft-border: #cfe0d5;
+  --color-on-primary: #ffffff;
+  --color-warning: #c27a12;
+  --color-danger: #b3382c;
+  --color-disabled: #a8a599;
+  --color-board-dark: #769656;
+  --color-board-light: #eeeed2;
+
+  --font-family: Inter, system-ui, sans-serif;
+  --font-size-base: 14px;
+  --font-size-support: 13px;
+  --font-size-small: 12px;
+  --font-size-h1: 28px;
+  --font-size-h2: 16px;
+  --font-size-kpi: 30px;
+  --line-height: 1.45;
+
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-panel: 12px;
+  --radius-pill: 999px;
+
+  --space-card: 24px;
+  --space-card-kpi: 20px;
+  --space-gap: 24px;
+  --space-page: 32px;
+
+  --size-target: 44px;
+  --size-sidebar: 248px;
+}
