@@ -26,6 +26,14 @@ import type {
   SyncStatus,
   WorstMoves,
   WorstMovesFilters,
+  AttemptBody,
+  PuzzleAttempt,
+  PuzzleDetail,
+  PuzzleList,
+  PuzzleListQuery,
+  TrainingMap,
+  TrainingQueue,
+  TrainingStats,
 } from './types'
 
 export type ApiErrorCode =
@@ -36,6 +44,8 @@ export type ApiErrorCode =
   | 'sync_in_progress'
   | 'analysis_in_progress'
   | 'engine_not_found'
+  | 'puzzle_not_found'
+  | 'illegal_move'
   | 'invalid_parameter'
   | 'internal_error'
   /** Não vem do back: sem resposta, ou resposta fora do contrato. */
@@ -157,3 +167,21 @@ export const removeRepertoireMove = (color: Color, line: string) =>
 
 export const getDeviations = (query: DeviationsQuery) =>
   request<Deviations>(withQuery('/api/repertoire/deviations', query))
+
+export const getPuzzles = (query: PuzzleListQuery = {}) =>
+  request<PuzzleList>(withQuery('/api/puzzles', query))
+
+export const getPuzzle = (id: string | number, today?: string) =>
+  request<PuzzleDetail>(withQuery(`/api/puzzles/${encodeURIComponent(id)}`, { today }))
+
+export const attemptPuzzle = (id: number, body: AttemptBody) =>
+  request<PuzzleAttempt>(`/api/puzzles/${id}/attempts`, 'POST', body)
+
+export const getTrainingQueue = (query: { limit?: number; today?: string } = {}) =>
+  request<TrainingQueue>(withQuery('/api/training/queue', query))
+
+export const getTrainingMap = (today?: string) =>
+  request<TrainingMap>(withQuery('/api/training/map', { today }))
+
+export const getTrainingStats = (query: { days?: number; today?: string } = {}) =>
+  request<TrainingStats>(withQuery('/api/training/stats', query))

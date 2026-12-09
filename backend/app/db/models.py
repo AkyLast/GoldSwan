@@ -3,9 +3,9 @@
 Datas são gravadas em UTC sem fuso (o SQLite não guarda fuso).
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import ForeignKey, Index, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -126,6 +126,9 @@ class GameAnalysis(Base):
     engine_version: Mapped[str] = mapped_column(String(100))
     depth: Mapped[int]
     analyzed_at: Mapped[datetime]
+    # Versão de geração de puzzles aplicada à partida (services/puzzles.py). Vazio: pendente.
+    # Reanalisar a partida zera (fila_analise._save), e os puzzles dela são refeitos.
+    puzzle_version: Mapped[str] = mapped_column(String(40), server_default="")
 
 
 class Move(Base):
@@ -159,3 +162,85 @@ class Move(Base):
     # Derivadas das colunas acima (podem ser recalculadas sem o motor).
     phase: Mapped[str] = mapped_column(String(10))
     win_chance_loss: Mapped[float]  # pontos percentuais perdidos por quem jogou
+
+
+class Puzzle(Base):
+    """Um puzzle de treino. Hoje só do tipo "own_mistake": o erro do próprio usuário.
+
+    Colunas que só fazem sentido para esse tipo são opcionais, para outros tipos (ex.: base
+    do Lichess) entrarem depois sem migração destrutiva. Avaliações: sempre das brancas.
+    """
+
+    __tablename__ = "puzzles"
+    __table_args__ = (
+        UniqueConstraint("kind", "game_id", "ply"),
+        Index("ix_puzzles_status_phase_theme", "status", "phase", "theme"),
+        Index("ix_puzzles_epd", "epd"),
+        Index("ix_puzzles_game_id", "game_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), server_default="own_mistake")
+    game_id: Mapped[int | None] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"))
+    ply: Mapped[int | None]  # meio-lance do erro na partida
+    status: Mapped[str] = mapped_column(String(10))  # ready | discarded
+    discard_reason: Mapped[str | None] = mapped_column(String(30))
+
+    fen: Mapped[str] = mapped_column(String(100))  # posição antes do erro
+    epd: Mapped[str] = mapped_column(String(100))
+    color: Mapped[str] = mapped_column(String(5))  # quem joga (o usuário)
+    phase: Mapped[str] = mapped_column(String(10))
+    theme: Mapped[str] = mapped_column(String(10))
+    loss: Mapped[float | None] = mapped_column(Float)  # cópia de moves.win_chance_loss
+
+    mistake_uci: Mapped[str | None] = mapped_column(String(5))
+    mistake_san: Mapped[str | None] = mapped_column(String(10))
+    last_move_uci: Mapped[str | None] = mapped_column(String(5))
+    last_move_san: Mapped[str | None] = mapped_column(String(10))
+    solution_uci: Mapped[str] = mapped_column(String(5))
+    line_uci: Mapped[str] = mapped_column(Text)  # lances UCI separados por espaço
+
+    eval_best_cp: Mapped[int | None]
+    eval_best_mate: Mapped[int | None]
+    eval_second_cp: Mapped[int | None]
+    eval_second_mate: Mapped[int | None]
+    opening_line: Mapped[str | None] = mapped_column(Text)  # UCI com vírgulas; None se ply > 40
+
+    engine_version: Mapped[str | None] = mapped_column(String(100))
+    depth: Mapped[int | None]
+    generation: Mapped[str] = mapped_column(String(40))
+    generated_at: Mapped[datetime]
+
+
+class TrainingProgress(Base):
+    """Caixa de Leitner de um puzzle. Sem linha: puzzle novo."""
+
+    __tablename__ = "training_progress"
+    __table_args__ = (Index("ix_training_progress_due_on", "due_on"),)
+
+    puzzle_id: Mapped[int] = mapped_column(ForeignKey("puzzles.id", ondelete="CASCADE"), primary_key=True)
+    box: Mapped[int]  # 1 a 5
+    due_on: Mapped[date]
+    attempts: Mapped[int]  # só tentativas contadas
+    hits: Mapped[int]  # acertos entre as contadas
+    first_seen_on: Mapped[date]
+    last_counted_on: Mapped[date]
+    updated_at: Mapped[datetime]
+
+
+class PuzzleAttempt(Base):
+    """Toda tentativa, contada ou não (a contada é a primeira do dia do puzzle)."""
+
+    __tablename__ = "puzzle_attempts"
+    __table_args__ = (
+        Index("ix_puzzle_attempts_puzzle_id", "puzzle_id"),
+        Index("ix_puzzle_attempts_attempted_on", "attempted_on"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    puzzle_id: Mapped[int] = mapped_column(ForeignKey("puzzles.id", ondelete="CASCADE"))
+    attempted_at: Mapped[datetime]  # UTC
+    attempted_on: Mapped[date]  # o "hoje" usado (local, se o front mandou)
+    move_uci: Mapped[str | None] = mapped_column(String(5))  # None: "ver solução"
+    result: Mapped[str] = mapped_column(String(8))  # correct | wrong | gave_up
+    counted: Mapped[bool]

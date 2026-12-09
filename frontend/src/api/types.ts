@@ -410,3 +410,161 @@ export interface DeviationsQuery extends OpeningQuery {
   limit?: number
   offset?: number
 }
+
+// Etapa 5: puzzles e treino (docs/API.md, "Etapa 5")
+
+export type PuzzleTheme = 'mate' | 'fork' | 'skewer' | 'pin' | 'hanging' | 'other'
+export type PuzzleState = 'new' | 'learning' | 'reviewing' | 'mastered'
+
+/** Preenchimento dos puzzles; vem em toda resposta GET da etapa. */
+export interface Generation {
+  /** `running`: gerando (consultar de novo); `idle` com `pending > 0`: a thread ainda vai ligar. */
+  state: 'running' | 'idle' | 'failed'
+  /** Partidas com análise concluída. 0 = o usuário ainda não analisou nada. */
+  total: number
+  pending: number
+  error: 'engine_not_found' | 'engine_crashed' | 'games_skipped' | 'internal_error' | null
+  /** Partidas puladas nesta execução (só > 0 com error 'games_skipped'); continuam em `pending`. */
+  skipped: number
+}
+
+export interface PuzzleProgress {
+  state: Exclude<PuzzleState, 'new'>
+  box: number
+  /** AAAA-MM-DD */
+  due_on: string
+  attempts: number
+  hits: number
+  last_on: string
+}
+
+/** Item de lista ou fila: nunca traz a solução. Puzzles sem partida (outros `kind`) têm campos nulos. */
+export interface PuzzleItem {
+  id: number
+  kind: string
+  game_id: number | null
+  ply: number | null
+  move_number: number | null
+  fen: string
+  epd: string
+  /** Quem joga (o usuário): orienta o tabuleiro. */
+  color: Color
+  last_move: MoveRef | null
+  phase: Phase
+  theme: PuzzleTheme
+  loss: number | null
+  classification: Classification | null
+  opening: {
+    eco: string | null
+    name: string
+    family: string
+    in_theory: boolean
+    line: string
+  } | null
+  /** Ainda não liberado na trilha; não impede tentar. */
+  locked: boolean
+  progress: PuzzleProgress | null
+}
+
+export interface Thresholds {
+  inaccuracy: number
+  mistake: number
+  blunder: number
+}
+
+interface WithGeneration {
+  generation: Generation
+  /** Data local enviada (ou a UTC do servidor). */
+  today: string
+}
+
+export interface PuzzleList extends WithGeneration {
+  thresholds: Thresholds
+  total: number
+  items: PuzzleItem[]
+}
+
+export interface PuzzleListQuery {
+  phase?: Phase
+  theme?: PuzzleTheme
+  state?: PuzzleState
+  due?: boolean
+  locked?: boolean
+  game_id?: number
+  kind?: string
+  family?: string
+  epd?: string
+  sort?: 'loss' | 'recent' | 'due'
+  limit?: number
+  offset?: number
+  today?: string
+}
+
+export interface PuzzleDetail extends WithGeneration {
+  thresholds: Thresholds
+  puzzle: PuzzleItem
+  game: {
+    id: number
+    url: string
+    end_time: string
+    opponent: string
+    result: Result
+    time_class: TimeClass
+  } | null
+  engine: { version: string; depth: number } | null
+}
+
+export interface AttemptBody {
+  /** UCI; ou `give_up`, nunca os dois. */
+  move?: string
+  give_up?: boolean
+  today?: string
+}
+
+export interface PuzzleAttempt {
+  puzzle_id: number
+  correct: boolean
+  gave_up: boolean
+  /** Primeira tentativa do dia: a única que mexe na caixa. */
+  counted: boolean
+  move: MoveRef | null
+  /** Só em acerto ou desistência; no erro vêm nulos, para tentar de novo. */
+  solution: MoveRef | null
+  line: MoveRef[] | null
+  mistake: MoveRef | null
+  progress: PuzzleProgress
+  today: string
+}
+
+export interface TrainingQueue extends WithGeneration {
+  counts: { due: number; new_available: number; new_today: number; new_per_day: number }
+  items: PuzzleItem[]
+}
+
+export interface Trail {
+  phase: Phase
+  theme: PuzzleTheme
+  errors: number
+  avg_loss: number
+  total: number
+  unlocked: number
+  solved: number
+  states: Record<PuzzleState, number>
+  due: number
+}
+
+export interface TrainingMap extends WithGeneration {
+  totals: { puzzles: number; new: number; learning: number; reviewing: number; mastered: number; due: number }
+  coverage: { errors: number; puzzles: number; discarded: number }
+  unlock: { initial: number; step: number; per_solved: number; new_per_day: number }
+  trails: Trail[]
+}
+
+export interface TrainingStats extends WithGeneration {
+  reviewed: number
+  correct: number
+  accuracy: number | null
+  streak_days: number
+  by_day: { date: string; reviewed: number; correct: number }[]
+  by_theme: { theme: PuzzleTheme; reviewed: number; correct: number; accuracy: number | null }[]
+}

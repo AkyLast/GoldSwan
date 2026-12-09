@@ -1,0 +1,53 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request
+
+from app.api.deps import GenerationDep, SessionDep, TheoryDep, TodayDep, UsernameDep
+from app.schemas import Queue, QueueCounts, TrainingMap, TrainingStats
+from app.services.treino import build_items, build_map, build_queue, build_stats, coverage_of, load_overview
+
+router = APIRouter(prefix="/training")
+
+
+@router.get("/queue")
+def queue(
+    username: UsernameDep,
+    session: SessionDep,
+    theory: TheoryDep,
+    generation: GenerationDep,
+    today: TodayDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> Queue:
+    overview = load_overview(session, username)
+    counts, rows = build_queue(overview, today, limit)
+    return Queue(
+        generation=generation,
+        today=today,
+        counts=QueueCounts(**counts),
+        items=build_items(session, rows, overview.locked, theory),
+    )
+
+
+@router.get("/map")
+def training_map(
+    request: Request,
+    username: UsernameDep,
+    session: SessionDep,
+    generation: GenerationDep,
+    today: TodayDep,
+) -> TrainingMap:
+    overview = load_overview(session, username)
+    min_loss = request.app.state.puzzle_params.min_loss
+    coverage = coverage_of(session, username, min_loss, len(overview.rows))
+    return build_map(overview, today, coverage, generation)
+
+
+@router.get("/stats")
+def stats(
+    username: UsernameDep,
+    session: SessionDep,
+    generation: GenerationDep,
+    today: TodayDep,
+    days: Annotated[int, Query(ge=1, le=90)] = 30,
+) -> TrainingStats:
+    return build_stats(session, username, today, days, generation)

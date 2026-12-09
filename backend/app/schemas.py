@@ -1,6 +1,6 @@
 """Formatos de resposta da API. Espelham docs/API.md."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -455,3 +455,185 @@ class DeviationList(IndexResponse):
     limit: int
     offset: int
     deviations: list[Deviation]
+
+
+# --- Etapa 5: puzzles e treino ---
+
+Phase = Literal["opening", "middlegame", "endgame"]
+Theme = Literal["mate", "fork", "skewer", "pin", "hanging", "other"]
+PuzzleKind = Literal["own_mistake"]
+Day = date  # apelido: um campo chamado "date" não pode ter o tipo "date" na mesma classe
+PuzzleState = Literal["new", "learning", "reviewing", "mastered"]
+
+
+class PuzzleGeneration(BaseModel):
+    state: Literal["running", "idle", "failed"]
+    total: int
+    pending: int
+    error: Literal["engine_not_found", "engine_crashed", "games_skipped", "internal_error"] | None = None
+    skipped: int = 0
+
+
+class PuzzleProgress(BaseModel):
+    state: Literal["learning", "reviewing", "mastered"]
+    box: int
+    due_on: date
+    attempts: int
+    hits: int
+    last_on: date
+
+
+class PuzzleOpening(BaseModel):
+    eco: str | None
+    name: str
+    family: str
+    in_theory: bool
+    line: str
+
+
+class PuzzleItem(BaseModel):
+    id: int
+    kind: PuzzleKind
+    game_id: int | None
+    ply: int | None
+    move_number: int
+    fen: str
+    epd: str
+    color: Color
+    last_move: MoveRef | None
+    phase: Phase
+    theme: Theme
+    loss: float | None
+    classification: Literal["inaccuracy", "mistake", "blunder"] | None
+    opening: PuzzleOpening | None
+    locked: bool
+    progress: PuzzleProgress | None
+
+
+class PuzzleList(BaseModel):
+    generation: PuzzleGeneration
+    today: date
+    thresholds: Thresholds
+    total: int
+    items: list[PuzzleItem]
+
+
+class PuzzleGame(BaseModel):
+    id: int
+    url: str
+    end_time: datetime
+    opponent: str
+    result: Literal["win", "draw", "loss"]
+    time_class: TimeClass
+
+
+class PuzzleDetail(BaseModel):
+    generation: PuzzleGeneration
+    today: date
+    thresholds: Thresholds
+    puzzle: PuzzleItem
+    game: PuzzleGame | None
+    engine: EngineUsed | None
+
+
+class AttemptRequest(BaseModel):
+    move: str | None = Field(default=None, max_length=10)
+    give_up: bool = False
+    today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class PuzzleAttemptResult(BaseModel):
+    puzzle_id: int
+    correct: bool
+    gave_up: bool
+    counted: bool
+    move: MoveRef | None
+    solution: MoveRef | None
+    line: list[MoveRef] | None
+    mistake: MoveRef | None
+    progress: PuzzleProgress | None
+    today: date
+
+
+class QueueCounts(BaseModel):
+    due: int
+    new_available: int
+    new_today: int
+    new_per_day: int
+
+
+class Queue(BaseModel):
+    generation: PuzzleGeneration
+    today: date
+    counts: QueueCounts
+    items: list[PuzzleItem]
+
+
+class TrailStates(BaseModel):
+    new: int
+    learning: int
+    reviewing: int
+    mastered: int
+
+
+class Trail(BaseModel):
+    phase: Phase
+    theme: Theme
+    errors: int
+    avg_loss: float | None
+    total: int
+    unlocked: int
+    solved: int
+    states: TrailStates
+    due: int
+
+
+class MapTotals(TrailStates):
+    puzzles: int
+    due: int
+
+
+class MapCoverage(BaseModel):
+    errors: int
+    puzzles: int
+    discarded: int
+
+
+class UnlockRule(BaseModel):
+    initial: int
+    step: int
+    per_solved: int
+    new_per_day: int
+
+
+class TrainingMap(BaseModel):
+    generation: PuzzleGeneration
+    today: date
+    totals: MapTotals
+    coverage: MapCoverage
+    unlock: UnlockRule
+    trails: list[Trail]
+
+
+class DayStats(BaseModel):
+    date: Day
+    reviewed: int
+    correct: int
+
+
+class ThemeStats(BaseModel):
+    theme: Theme
+    reviewed: int
+    correct: int
+    accuracy: float | None
+
+
+class TrainingStats(BaseModel):
+    generation: PuzzleGeneration
+    today: date
+    reviewed: int
+    correct: int
+    accuracy: float | None
+    streak_days: int
+    by_day: list[DayStats]
+    by_theme: list[ThemeStats]

@@ -50,7 +50,7 @@ Rode um único processo do servidor: o andamento da sincronização, da análise
 | `app/main.py` | `create_app`: liga configuração, banco, serviços e rotas |
 | `app/config.py` | leitura do `.env` da raiz |
 | `app/schemas.py` | formatos das respostas |
-| `app/api/` | rotas (`health`, `sync`, `analysis`, `stats`, `games`, `openings`, `repertoire`), dependências e erros |
+| `app/api/` | rotas (`health`, `sync`, `analysis`, `stats`, `games`, `openings`, `repertoire`, `puzzles`, `training`), dependências e erros |
 | `app/services/chesscom.py` | cliente HTTP do Chess.com (User-Agent, espera em 429) |
 | `app/services/partidas.py` | JSON do Chess.com → linha de `games`; o que é ignorado |
 | `app/services/aberturas.py` | base de teoria: posições, nomes e regra de família |
@@ -68,8 +68,12 @@ Rode um único processo do servidor: o andamento da sincronização, da análise
 | `app/services/fila_analise.py` | análise em background: fila, motores, parar, falhas |
 | `app/services/estatisticas_erros.py` | resumo de erros e piores lances |
 | `app/services/consulta_partidas.py` | lista paginada e detalhe (lances e FENs saem do PGN) |
+| `app/services/puzzles.py` | puzzles de uma partida: candidatos, regra do lance único, gravação |
+| `app/services/temas.py` | tema tático por heurística (funções puras sobre python-chess) |
+| `app/services/geracao_puzzles.py` | `PuzzleManager`: gera puzzles em segundo plano, um motor |
+| `app/services/treino.py` | tentativas, caixas de Leitner, fila do dia, trilhas, estatísticas |
 | `app/reclassificar.py` | recalcula perdas e fases sem o motor |
-| `app/db/` | conexão e tabelas (`games`, `game_positions`, `repertoire_moves`, `archive_months`, `sync_info`, `game_analyses`, `moves`) |
+| `app/db/` | conexão e tabelas (`games`, `game_positions`, `repertoire_moves`, `archive_months`, `sync_info`, `game_analyses`, `moves`, `puzzles`, `training_progress`, `puzzle_attempts`) |
 | `app/db/migrations/` | migrações do Alembic (histórico do esquema) |
 | `data/treinador.db` | banco (criado ao subir; não vai para o git) |
 | `tests/` | testes (`uv run pytest`) |
@@ -203,4 +207,63 @@ são reindexadas na próxima subida, sem baixar de novo.
 `index_version=INDEX_VERSION`, senão são recalculadas a partir do PGN. Para criar partidas já indexadas,
 use `indice.apply_index(game)`.
 
-**Ainda fora**: tema tático, puzzles, reanálise em outra profundidade e o Explorador do Lichess.
+**Ainda fora**: reanálise em outra profundidade e o Explorador do Lichess.
+
+## Puzzles e treino (etapa 5)
+
+O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md), seção "Etapa 5".
+
+**A ideia**: cada erro do usuário (`moves.win_chance_loss` na classe mínima ou pior) é reanalisado. Só vira
+puzzle se tiver **um único lance certo**; senão fica gravado como `discarded` com o motivo. O tema (`mate`,
+`fork`, `skewer`, `pin`, `hanging`, `other`) sai de heurísticas em `services/temas.py`, uma função por regra.
+
+**Lance único em dois passos** (`judge` e `confirm` em `services/puzzles.py`). MultiPV 2 em profundidade
+rasa subestima o 2º lance (o caso do puzzle #47 do QA: `g1f2` valia +95 cp na prof. 14 e ~+330 na prof. 20).
+Por isso: (1) `judge`, MultiPV 2 em `PUZZLE_DEPTH` (14), é o filtro barato; (2) quem passou é confirmado por
+`confirm` em `PUZZLE_VERIFY_DEPTH` (18) com duas buscas de uma linha usando `searchmoves`: o melhor lance
+sozinho e "todos os outros". A margem tem de continuar >= `PUZZLE_MARGIN`, senão `discarded` /
+`not_unique_deep`. Escolhi `searchmoves` em vez de "profundidade + N": o 2º lance é medido de verdade, não
+inferido. O #47 (`r6k/4N1pp/p4p2/P4N1P/1p2R3/8/2P4P/1Rbr2K1 w`) passa no passo 1 e cai no passo 2 (teste real).
+
+**Critérios no `.env`** (`PUZZLE_MIN_CLASS`, `PUZZLE_MAX_PER_GAME`, `PUZZLE_MARGIN`, `PUZZLE_DEPTH`,
+`PUZZLE_VERIFY_DEPTH`): entram na *versão de geração* (`PuzzleParams.version`, ex.: `1:mistake=10:3:10:14:18`;
+a margem usa `repr`, sem perda: 10.000001 != 10), gravada em `game_analyses.puzzle_version` junto com os
+puzzles da partida. Mudou um parâmetro e reiniciou: toda partida vira pendente e os puzzles são refeitos, sem
+baixar nada. Mudou a regra de tema ou de descarte no código: aumente `PUZZLE_GEN_VERSION`. `PUZZLE_VERIFY_DEPTH`
+menor que `PUZZLE_DEPTH` é recusado na subida.
+
+**Geração** (`services/geracao_puzzles.py`): uma thread, um Stockfish, das partidas mais novas para as mais
+antigas. Por partida: lê os lances e o `analyzed_at` (conexão fechada), usa o motor sem transação aberta, grava
+os puzzles e a versão numa transação curta. É disparada quando o app sobe e a cada partida que a análise termina.
+- **Corrida com reanálise**: a gravação começa por `UPDATE game_analyses ... WHERE game_id AND analyzed_at = <lido>`;
+  se ninguém bateu (rowcount 0) levanta `StaleAnalysis`, faz rollback e a partida volta a pendente. Limite: `analyzed_at`
+  tem granularidade de segundos; duas reanálises no mesmo segundo não se distinguem.
+- **Motor que cai**: tenta de novo uma vez com motor novo; falhou de novo, a partida é pulada nesta execução. Terminou com
+  puladas: `state="failed"`, `error="games_skipped"`, `skipped=N` (nunca `idle` com pendentes). A próxima execução tenta de novo.
+- **Desligamento**: `stop()` marca `_closed`; depois disso `start()` não faz nada. O `lifespan` encerra a análise **antes**
+  (é ela quem dispara a geração) e o motor é fechado fora do `_lock`.
+- A thread só se declara terminada **dentro do `_lock`**, depois de olhar o banco outra vez: impede esquecer uma partida
+  analisada no instante em que ela encerra.
+- Custo medido (24 partidas sintéticas, Stockfish real): 2,3 s por partida, ~0,9 s por candidato (passo 1 + confirmação
+  quando passa). A confirmação sozinha: ~0,7–1,0 s por candidato aprovado no passo 1.
+
+**Reanálise zera a versão**: `AnalysisManager._save` grava `puzzle_version=""`. Os puzzles da partida são refeitos; os que
+deixam de valer viram `discarded` (mantêm tema, solução e progresso; nada é apagado — o progresso só some se a solução de um
+puzzle `ready` mudou). Se a reanálise falha, os puzzles dessa partida somem das rotas (filtro por análise `done`) e voltam
+com ela. Candidato que o motor não conseguiu julgar não rebaixa o puzzle antigo.
+
+**Treino** (`services/treino.py`): `load_overview` traz uma linha leve por puzzle (Core, sem ORM) e as regras (desbloqueio,
+ordem da fila, caixas) ficam em Python. Com 10 mil puzzles: listas/fila/mapa ~0,2–0,25 s (o SQL cru já gasta ~0,09 s),
+estatísticas ~0,06 s, `GET /api/puzzles/{id}` ~0,02 s (`load_single` conta só a trilha dele), tentativa ~0,08 s.
+A tentativa só conta uma vez por dia e de forma atômica (`INSERT ... ON CONFLICT DO NOTHING` / `UPDATE ... WHERE last_counted_on`
+conferindo `rowcount`), então duas abas ao mesmo tempo não contam duas vezes. As estatísticas incluem tentativas de puzzles
+descartados depois.
+
+**`kind`**: hoje só `own_mistake`. Colunas específicas desse tipo (`game_id`, `ply`, `loss`...) são opcionais
+na tabela, para outros tipos entrarem sem migração destrutiva. As rotas de agregação ainda não filtram por tipo.
+
+**Em testes**: `create_app(..., puzzle_engine_factory=lambda: motor)`, com um objeto que tenha `name`,
+`new_game()`, `evaluate_lines(board, count) -> list[LineResult]`, `evaluate_moves(board, moves, depth)` e `close()` (veja `FakeLineEngine` em
+`tests/puzzle_support.py`). Espere com `app.state.puzzle_manager.wait()`. O `with TestClient(app)` dispara a
+geração ao subir: partidas semeadas com puzzles à mão precisam de `puzzle_version` igual à versão atual
+(`PuzzleParams().version`), senão a geração as refaz. O tempo nas rotas vem do relógio injetado (`clock`).

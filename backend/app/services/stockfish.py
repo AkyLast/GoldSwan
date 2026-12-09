@@ -34,12 +34,38 @@ class PositionResult:
     best_move: chess.Move | None
 
 
+@dataclass(frozen=True)
+class LineResult:
+    """Uma das melhores linhas de uma posição (MultiPV): avaliação das brancas e a variação."""
+
+    evaluation: Evaluation
+    pv: list[chess.Move]  # o primeiro lance é o da linha; nunca vazia
+
+
 class ChessEngine(Protocol):
     name: str
 
     def new_game(self) -> None: ...
     def evaluate(self, board: chess.Board) -> PositionResult: ...
     def close(self) -> None: ...
+
+
+class LineEngine(Protocol):
+    """O que a geração de puzzles pede ao motor (o StockfishEngine cumpre os dois protocolos)."""
+
+    name: str
+
+    def new_game(self) -> None: ...
+    def evaluate_lines(self, board: chess.Board, count: int) -> list[LineResult]: ...
+    def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int) -> LineResult | None: ...
+    def close(self) -> None: ...
+
+
+def to_evaluation(score: chess.engine.PovScore) -> Evaluation:
+    white = score.white()
+    if white.is_mate():
+        return Evaluation(mate=white.mate())
+    return Evaluation(cp=white.score())
 
 
 class StockfishEngine:
@@ -79,6 +105,40 @@ class StockfishEngine:
             evaluation = Evaluation(cp=score.score())
         moves = info.get("pv")
         return PositionResult(evaluation, moves[0] if moves else None)
+
+    def evaluate_lines(self, board: chess.Board, count: int) -> list[LineResult]:
+        """As `count` melhores linhas (MultiPV), da melhor para a pior.
+
+        Vêm menos que `count` quando a posição tem poucos lances legais.
+        """
+        try:
+            infos = self._engine.analyse(board, self._limit, multipv=count, game=self._game)
+            return [
+                LineResult(to_evaluation(info["score"]), list(info["pv"]))
+                for info in infos
+                if info.get("pv")
+            ]
+        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+            raise EngineCrashed(str(error) or type(error).__name__) from error
+
+    def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int) -> LineResult | None:
+        """A melhor linha entre APENAS os lances dados (`searchmoves`), numa profundidade própria.
+
+        Com MultiPV a segunda linha recebe menos esforço e sai subavaliada; uma busca de uma linha
+        só, restrita aos lances que interessam, tem o esforço inteiro.
+        """
+        try:
+            info = self._engine.analyse(
+                board,
+                chess.engine.Limit(depth=depth, time=POSITION_TIME_LIMIT),
+                root_moves=moves,
+                game=self._game,
+            )
+            if not info.get("pv"):
+                return None
+            return LineResult(to_evaluation(info["score"]), list(info["pv"]))
+        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+            raise EngineCrashed(str(error) or type(error).__name__) from error
 
     def close(self) -> None:
         try:

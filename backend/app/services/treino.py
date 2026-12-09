@@ -1,0 +1,561 @@
+"""Treino: tentativas, caixas de Leitner, fila do dia, trilhas e estatísticas.
+
+As regras estão em docs/API.md, "Repetição espaçada", "Data" e "Trilhas e desbloqueio".
+Tudo que depende de "hoje" recebe a data de fora (`today`): o servidor nunca lê o relógio aqui.
+
+Para a lista, a fila e o mapa, `load_overview` traz UMA linha leve por puzzle (sem o texto pesado,
+por Core, sem objetos do ORM) e o resto é feito em Python, deixando as regras (desbloqueio, ordem da
+fila) escritas em um lugar só. Medido com 10 mil puzzles: cerca de 0,2 s por rota de lista (o SQL cru já
+gasta ~0,09 s só para trazer as linhas; o ORM custava quase o dobro). Passar disso pede paginar no SQL.
+O detalhe de UM puzzle não carrega os 10 mil: `load_single` pergunta ao banco só a posição dele na trilha.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+import chess
+from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session
+
+from app.db.models import Game, GameAnalysis, Move, Puzzle, PuzzleAttempt, TrainingProgress
+from app.schemas import (
+    DayStats,
+    MapCoverage,
+    MapTotals,
+    MoveRef,
+    PuzzleAttemptResult,
+    PuzzleGame,
+    PuzzleItem,
+    PuzzleOpening,
+    PuzzleProgress,
+    Trail,
+    TrailStates,
+    TrainingMap,
+    TrainingStats,
+    ThemeStats,
+    UnlockRule,
+)
+from app.services.aberturas import Theory
+from app.services.classificador import classify
+
+# Dias até a próxima revisão, por caixa.
+INTERVALS = {1: 1, 2: 3, 3: 7, 4: 14, 5: 30}
+MAX_BOX = 5
+NEW_PER_DAY = 5
+UNLOCK_INITIAL = 5  # puzzles liberados numa trilha nova
+UNLOCK_STEP = 5  # quantos a mais a cada...
+UNLOCK_PER_SOLVED = 3  # ...3 puzzles resolvidos
+
+STATE_OF_BOX = {1: "learning", 2: "reviewing", 3: "reviewing", 4: "reviewing", 5: "mastered"}
+
+
+class IllegalMove(Exception):
+    pass
+
+
+class MalformedMove(Exception):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class PuzzleRow:
+    """O mínimo de um puzzle para filtrar, ordenar e aplicar as regras do treino."""
+
+    id: int
+    kind: str
+    game_id: int | None
+    phase: str
+    theme: str
+    loss: float | None
+    epd: str
+    family: str | None
+    end_time: datetime | None
+    box: int | None  # None: novo
+    due_on: date | None
+    attempts: int
+    hits: int
+    first_seen_on: date | None
+    last_on: date | None  # último dia com tentativa contada
+
+    @property
+    def state(self) -> str:
+        return "new" if self.box is None else STATE_OF_BOX[self.box]
+
+    def is_due(self, today: date) -> bool:
+        return self.due_on is not None and self.due_on <= today
+
+
+@dataclass
+class TrailInfo:
+    phase: str
+    theme: str
+    rows: list[PuzzleRow]  # na ordem de desbloqueio: maior perda primeiro, depois id
+    solved: int = 0
+    unlocked: int = 0
+
+
+@dataclass
+class Overview:
+    rows: list[PuzzleRow]
+    trails: dict[tuple[str, str], TrailInfo] = field(default_factory=dict)
+    locked: set[int] = field(default_factory=set)
+    theme_rank: dict[str, int] = field(default_factory=dict)
+
+
+def unlocked_count(total: int, solved: int) -> int:
+    return min(total, UNLOCK_INITIAL + UNLOCK_STEP * (solved // UNLOCK_PER_SOLVED))
+
+
+def trail_order(row: PuzzleRow) -> tuple:
+    return (row.loss is None, -(row.loss or 0.0), row.id)
+
+
+def ready_rows_query(username: str):
+    """Linhas leves dos puzzles `ready` do usuário, de partidas com análise `done`.
+
+    Puzzle de partida cuja análise deixou de ser `done` (reanálise que falhou) some daqui, e volta
+    sozinho quando a análise voltar.
+    """
+    return (
+        select(
+            Puzzle.id, Puzzle.kind, Puzzle.game_id, Puzzle.phase, Puzzle.theme, Puzzle.loss, Puzzle.epd,
+            Game.opening_family, Game.end_time,
+            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
+            TrainingProgress.hits, TrainingProgress.first_seen_on, TrainingProgress.last_counted_on,
+        )
+        .select_from(Puzzle)
+        .join(Game, Game.id == Puzzle.game_id)
+        .join(GameAnalysis, and_(GameAnalysis.game_id == Game.id, GameAnalysis.status == "done"))
+        .outerjoin(TrainingProgress, TrainingProgress.puzzle_id == Puzzle.id)
+        .where(Game.username == username.lower(), Puzzle.status == "ready")
+    )
+
+
+def to_row(values) -> PuzzleRow:
+    return PuzzleRow(*values[:11], values[11] or 0, values[12] or 0, *values[13:15])
+
+
+def load_overview(session: Session, username: str) -> Overview:
+    # Core (session.connection()), não session.execute: pula a camada de objetos do ORM, que
+    # custava quase metade do tempo com 10 mil linhas.
+    rows = [to_row(values) for values in session.connection().execute(ready_rows_query(username))]
+
+    overview = Overview(rows)
+    for row in rows:
+        trail = overview.trails.setdefault((row.phase, row.theme), TrailInfo(row.phase, row.theme, []))
+        trail.rows.append(row)
+    for trail in overview.trails.values():
+        trail.rows.sort(key=trail_order)
+        trail.solved = sum(1 for row in trail.rows if row.hits > 0)
+        trail.unlocked = unlocked_count(len(trail.rows), trail.solved)
+        overview.locked.update(row.id for row in trail.rows[trail.unlocked:])
+
+    # Tema em que mais erra = o que tem mais puzzles (cada um é um erro real). "Outro" por último.
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.theme] = counts.get(row.theme, 0) + 1
+    ordered = sorted(counts, key=lambda theme: (theme == "other", -counts[theme], theme))
+    overview.theme_rank = {theme: position for position, theme in enumerate(ordered)}
+    return overview
+
+
+def load_single(session: Session, username: str, puzzle_id: int) -> tuple[PuzzleRow, bool] | None:
+    """Um puzzle e se está trancado, sem carregar os outros: conta só a trilha dele no banco."""
+    values = session.connection().execute(ready_rows_query(username).where(Puzzle.id == puzzle_id)).first()
+    if values is None:
+        return None
+    row = to_row(values)
+    if row.loss is None:  # sem perda ordena depois de todos que têm
+        before = or_(Puzzle.loss.is_not(None), and_(Puzzle.loss.is_(None), Puzzle.id < row.id))
+    else:  # mesma ordem de `trail_order`: maior perda primeiro, depois id
+        before = or_(Puzzle.loss > row.loss, and_(Puzzle.loss == row.loss, Puzzle.id < row.id))
+    total, solved, position = session.connection().execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(case((TrainingProgress.hits > 0, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((before, 1), else_=0)), 0),
+        )
+        .select_from(Puzzle)
+        .join(Game, Game.id == Puzzle.game_id)
+        .join(GameAnalysis, and_(GameAnalysis.game_id == Game.id, GameAnalysis.status == "done"))
+        .outerjoin(TrainingProgress, TrainingProgress.puzzle_id == Puzzle.id)
+        .where(
+            Game.username == username.lower(), Puzzle.status == "ready",
+            Puzzle.phase == row.phase, Puzzle.theme == row.theme,
+        )
+    ).one()
+    return row, position >= unlocked_count(total, solved)
+
+
+# --- listas ---
+
+
+@dataclass(frozen=True)
+class ListFilters:
+    phase: str | None = None
+    theme: str | None = None
+    state: str | None = None
+    due: bool | None = None
+    locked: bool | None = None
+    game_id: int | None = None
+    kind: str | None = None
+    family: str | None = None
+    epd: str | None = None
+
+
+def filter_rows(overview: Overview, filters: ListFilters, today: date) -> list[PuzzleRow]:
+    def keep(row: PuzzleRow) -> bool:
+        return (
+            (filters.phase is None or row.phase == filters.phase)
+            and (filters.theme is None or row.theme == filters.theme)
+            and (filters.state is None or row.state == filters.state)
+            and (not filters.due or row.is_due(today))
+            and (filters.locked is None or (row.id in overview.locked) == filters.locked)
+            and (filters.game_id is None or row.game_id == filters.game_id)
+            and (filters.kind is None or row.kind == filters.kind)
+            and (filters.family is None or row.family == filters.family)
+            and (filters.epd is None or row.epd == filters.epd)
+        )
+
+    return [row for row in overview.rows if keep(row)]
+
+
+def sort_rows(rows: list[PuzzleRow], sort: str) -> list[PuzzleRow]:
+    if sort == "recent":
+        return sorted(rows, key=lambda row: (-(row.end_time.timestamp() if row.end_time else 0), row.id))
+    if sort == "due":
+        return sorted(rows, key=lambda row: (row.due_on is None, row.due_on or date.max, row.id))
+    return sorted(rows, key=trail_order)  # "loss": maior perda primeiro
+
+
+def build_queue(overview: Overview, today: date, limit: int) -> tuple[dict, list[PuzzleRow]]:
+    """Vencidos primeiro, depois novos desbloqueados até a cota do dia."""
+    rank = overview.theme_rank
+    due = sorted(
+        (row for row in overview.rows if row.is_due(today)),
+        key=lambda row: (rank[row.theme], row.due_on, row.box, row.id),
+    )
+    new_today = sum(1 for row in overview.rows if row.first_seen_on == today)
+    new = sorted(
+        (row for row in overview.rows if row.box is None and row.id not in overview.locked),
+        key=lambda row: (rank[row.theme], *trail_order(row)),
+    )
+    quota = max(0, NEW_PER_DAY - new_today)
+    new = new[:quota]
+    counts = {
+        "due": len(due),
+        "new_available": len(new),
+        "new_today": new_today,
+        "new_per_day": NEW_PER_DAY,
+    }
+    return counts, (due + new)[:limit]
+
+
+# --- itens ---
+
+
+def progress_of(row: PuzzleRow) -> PuzzleProgress | None:
+    if row.box is None:
+        return None
+    return PuzzleProgress(
+        state=STATE_OF_BOX[row.box],
+        box=row.box,
+        due_on=row.due_on,
+        attempts=row.attempts,
+        hits=row.hits,
+        last_on=row.last_on,
+    )
+
+
+def build_items(
+    session: Session, rows: list[PuzzleRow], locked: set[int], theory: Theory
+) -> list[PuzzleItem]:
+    """Itens completos (na ordem de `rows`): busca só o que falta sobre os puzzles da página.
+
+    `locked`: ids trancados (basta conter os da página)."""
+    ids = [row.id for row in rows]
+    puzzles = {p.id: p for p in session.scalars(select(Puzzle).where(Puzzle.id.in_(ids)))}
+    game_ids = {p.game_id for p in puzzles.values() if p.game_id is not None}
+    games = {g.id: g for g in session.scalars(select(Game).where(Game.id.in_(game_ids)))}
+    items = []
+    for row in rows:
+        puzzle = puzzles[row.id]
+        game = games.get(puzzle.game_id)
+        items.append(
+            PuzzleItem(
+                id=puzzle.id,
+                kind=puzzle.kind,
+                game_id=puzzle.game_id,
+                ply=puzzle.ply,
+                move_number=int(puzzle.fen.split()[-1]),
+                fen=puzzle.fen,
+                epd=puzzle.epd,
+                color=puzzle.color,
+                last_move=(
+                    MoveRef(san=puzzle.last_move_san, uci=puzzle.last_move_uci)
+                    if puzzle.last_move_uci
+                    else None
+                ),
+                phase=puzzle.phase,
+                theme=puzzle.theme,
+                loss=None if puzzle.loss is None else round(puzzle.loss, 1),
+                classification=None if puzzle.loss is None else classify(puzzle.loss),
+                opening=(
+                    PuzzleOpening(
+                        eco=game.eco,
+                        name=game.opening_name,
+                        family=game.opening_family,
+                        in_theory=puzzle.epd in theory.positions,
+                        line=puzzle.opening_line,
+                    )
+                    if game is not None and puzzle.opening_line is not None
+                    else None
+                ),
+                locked=row.id in locked,
+                progress=progress_of(row),
+            )
+        )
+    return items
+
+
+def puzzle_game(game: Game) -> PuzzleGame:
+    return PuzzleGame(
+        id=game.id,
+        url=game.url,
+        end_time=game.end_time,
+        opponent=game.opponent,
+        result=game.result,
+        time_class=game.time_class,
+    )
+
+
+# --- tentativas ---
+
+
+def parse_move(puzzle: Puzzle, text: str) -> tuple[chess.Board, chess.Move]:
+    """Lance em UCI validado contra a posição do puzzle."""
+    try:
+        move = chess.Move.from_uci(text.strip().lower())
+    except ValueError:
+        raise MalformedMove(text) from None
+    board = chess.Board(puzzle.fen)
+    if move not in board.legal_moves:
+        raise IllegalMove(text)
+    return board, move
+
+
+def san_line(fen: str, ucis: list[str]) -> list[MoveRef]:
+    board = chess.Board(fen)
+    line = []
+    for uci in ucis:
+        move = chess.Move.from_uci(uci)
+        line.append(MoveRef(san=board.san(move), uci=uci))
+        board.push(move)
+    return line
+
+
+def register_attempt(
+    session: Session, puzzle: Puzzle, move: chess.Move | None, today: date, now: datetime
+) -> PuzzleAttemptResult:
+    """Grava a tentativa e, se for a primeira do dia deste puzzle, move a caixa.
+
+    `move` None = "ver solução" (conta como erro). Quem chama faz o commit.
+    """
+    board = chess.Board(puzzle.fen)
+    correct = move is not None and move.uci() == puzzle.solution_uci
+    result = "gave_up" if move is None else "correct" if correct else "wrong"
+
+    current = session.execute(
+        select(TrainingProgress.box, TrainingProgress.last_counted_on).where(
+            TrainingProgress.puzzle_id == puzzle.id
+        )
+    ).first()
+    # Um puzzle novo conta como caixa 1: acertar de primeira leva à 2.
+    box = min((current.box if current else 1) + 1, MAX_BOX) if correct else 1
+    due_on = today + timedelta(days=INTERVALS[box])
+
+    # Só a primeira tentativa do dia conta, e a gravação é atômica: com duas abas mandando ao mesmo tempo,
+    # uma só vence. A que perde vê 0 linhas mexidas e vira tentativa não contada.
+    if current is None:
+        written = session.execute(
+            insert(TrainingProgress)
+            .values(
+                puzzle_id=puzzle.id, box=box, due_on=due_on, attempts=1, hits=1 if correct else 0,
+                first_seen_on=today, last_counted_on=today, updated_at=now,
+            )
+            .on_conflict_do_nothing()
+        ).rowcount
+    elif today > current.last_counted_on:  # um "hoje" que volta no tempo nunca conta
+        written = session.execute(
+            update(TrainingProgress)
+            .where(
+                TrainingProgress.puzzle_id == puzzle.id,
+                TrainingProgress.last_counted_on == current.last_counted_on,  # ninguém contou no meio tempo
+            )
+            .values(
+                box=box, due_on=due_on, attempts=TrainingProgress.attempts + 1,
+                hits=TrainingProgress.hits + (1 if correct else 0), last_counted_on=today, updated_at=now,
+            )
+        ).rowcount
+    else:
+        written = 0
+    counted = written == 1
+
+    session.add(
+        PuzzleAttempt(
+            puzzle_id=puzzle.id, attempted_at=now, attempted_on=today,
+            move_uci=None if move is None else move.uci(), result=result, counted=counted,
+        )
+    )
+    progress = session.execute(
+        select(
+            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
+            TrainingProgress.hits, TrainingProgress.last_counted_on,
+        ).where(TrainingProgress.puzzle_id == puzzle.id)
+    ).first()
+
+    reveal = correct or move is None  # errar não revela: dá para tentar de novo
+    return PuzzleAttemptResult(
+        puzzle_id=puzzle.id,
+        correct=correct,
+        gave_up=move is None,
+        counted=counted,
+        move=None if move is None else MoveRef(san=board.san(move), uci=move.uci()),
+        solution=san_line(puzzle.fen, [puzzle.solution_uci])[0] if reveal else None,
+        line=san_line(puzzle.fen, puzzle.line_uci.split()) if reveal else None,
+        mistake=(
+            MoveRef(san=puzzle.mistake_san, uci=puzzle.mistake_uci)
+            if reveal and puzzle.mistake_uci
+            else None
+        ),
+        progress=(
+            PuzzleProgress(
+                state=STATE_OF_BOX[progress.box],
+                box=progress.box,
+                due_on=progress.due_on,
+                attempts=progress.attempts,
+                hits=progress.hits,
+                last_on=progress.last_counted_on,
+            )
+            if progress is not None
+            else None
+        ),
+        today=today,
+    )
+
+
+# --- mapa ---
+
+
+def build_map(overview: Overview, today: date, coverage: MapCoverage, generation) -> TrainingMap:
+    trails = []
+    totals = {"new": 0, "learning": 0, "reviewing": 0, "mastered": 0}
+    for trail in overview.trails.values():
+        states = {"new": 0, "learning": 0, "reviewing": 0, "mastered": 0}
+        for row in trail.rows:
+            states[row.state] += 1
+            totals[row.state] += 1
+        losses = [row.loss for row in trail.rows if row.loss is not None]
+        trails.append(
+            Trail(
+                phase=trail.phase,
+                theme=trail.theme,
+                errors=len(trail.rows),
+                avg_loss=round(sum(losses) / len(losses), 1) if losses else None,
+                total=len(trail.rows),
+                unlocked=trail.unlocked,
+                solved=trail.solved,
+                states=TrailStates(**states),
+                due=sum(1 for row in trail.rows if row.is_due(today)),
+            )
+        )
+    trails.sort(key=lambda t: (-t.errors, -(t.avg_loss or 0), t.phase, t.theme))
+    return TrainingMap(
+        generation=generation,
+        today=today,
+        totals=MapTotals(
+            puzzles=len(overview.rows),
+            due=sum(1 for row in overview.rows if row.is_due(today)),
+            **totals,
+        ),
+        coverage=coverage,
+        unlock=UnlockRule(
+            initial=UNLOCK_INITIAL, step=UNLOCK_STEP, per_solved=UNLOCK_PER_SOLVED, new_per_day=NEW_PER_DAY
+        ),
+        trails=trails,
+    )
+
+
+def coverage_of(session: Session, username: str, min_loss: float, puzzles: int) -> MapCoverage:
+    """Quantos erros do usuário atendem ao critério e quantos candidatos foram descartados."""
+    user = username.lower()
+    errors = session.scalar(
+        select(func.count())
+        .select_from(Move)
+        .join(Game, Game.id == Move.game_id)
+        .where(Game.username == user, Move.color == Game.color, Move.win_chance_loss >= min_loss)
+    )
+    discarded = session.scalar(
+        select(func.count())
+        .select_from(Puzzle)
+        .join(Game, Game.id == Puzzle.game_id)
+        .where(
+            Game.username == user,
+            Puzzle.status == "discarded",
+            Puzzle.discard_reason != "no_longer_candidate",
+        )
+    )
+    return MapCoverage(errors=errors, puzzles=puzzles, discarded=discarded)
+
+
+# --- estatísticas ---
+
+
+def build_stats(session: Session, username: str, today: date, days: int, generation) -> TrainingStats:
+    user = username.lower()
+    counted = (
+        select(PuzzleAttempt.attempted_on, PuzzleAttempt.result, Puzzle.theme)
+        .join(Puzzle, Puzzle.id == PuzzleAttempt.puzzle_id)
+        .join(Game, Game.id == Puzzle.game_id)
+        # Sem filtro de status: tentativa de puzzle descartado depois continua no histórico.
+        .where(Game.username == user, PuzzleAttempt.counted.is_(True))
+    )
+    first_day = today - timedelta(days=days - 1)
+    per_day: dict[date, list[int]] = {first_day + timedelta(days=n): [0, 0] for n in range(days)}
+    per_theme: dict[str, list[int]] = {}
+    practiced: set[date] = set()
+    for attempted_on, result, theme in session.execute(counted):
+        practiced.add(attempted_on)
+        if attempted_on not in per_day:
+            continue  # fora da janela: só conta para a sequência
+        right = 1 if result == "correct" else 0
+        per_day[attempted_on][0] += 1
+        per_day[attempted_on][1] += right
+        theme_counts = per_theme.setdefault(theme, [0, 0])
+        theme_counts[0] += 1
+        theme_counts[1] += right
+
+    reviewed = sum(day[0] for day in per_day.values())
+    correct = sum(day[1] for day in per_day.values())
+
+    # Sequência: dias seguidos com treino, terminando hoje (ou ontem, se hoje ainda não treinou).
+    cursor = today if today in practiced else today - timedelta(days=1)
+    streak = 0
+    while cursor in practiced:
+        streak += 1
+        cursor -= timedelta(days=1)
+
+    return TrainingStats(
+        generation=generation,
+        today=today,
+        reviewed=reviewed,
+        correct=correct,
+        accuracy=round(correct / reviewed, 4) if reviewed else None,
+        streak_days=streak,
+        by_day=[DayStats(date=day, reviewed=v[0], correct=v[1]) for day, v in sorted(per_day.items())],
+        by_theme=[
+            ThemeStats(theme=theme, reviewed=v[0], correct=v[1], accuracy=round(v[1] / v[0], 4))
+            for theme, v in sorted(per_theme.items(), key=lambda item: (-item[1][0], item[0]))
+        ],
+    )

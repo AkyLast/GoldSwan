@@ -8,7 +8,7 @@ from fastapi import Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.schemas import Color, IndexStatus, TimeClass
+from app.schemas import Color, IndexStatus, PuzzleGeneration, TimeClass
 from app.services.aberturas import Theory, get_theory
 from app.services.estatisticas import Filters
 from app.services.fila_analise import AnalysisManager
@@ -101,3 +101,40 @@ ColorFiltersDep = Annotated[Filters, Depends(color_filters)]
 IndexStatusDep = Annotated[IndexStatus, Depends(index_status)]
 TheoryDep = Annotated[Theory, Depends(get_theory)]
 ClockDep = Annotated[Callable[[], datetime], Depends(get_clock)]
+
+
+# --- puzzles e treino (etapa 5) ---
+
+
+def puzzle_generation(request: Request, username: UsernameDep, session: SessionDep) -> PuzzleGeneration:
+    return request.app.state.puzzle_manager.status(session, username)
+
+
+TODAY_PATTERN = r"^\d{4}-\d{2}-\d{2}$"  # exatamente AAAA-MM-DD: "2026-12-09T00:00" é recusado
+TodayQuery = Annotated[str | None, Query(pattern=TODAY_PATTERN)]
+
+
+def resolve_today(clock_now: datetime, today: str | None) -> date:
+    """O "hoje" do treino: a data local que o front mandou, ou a data UTC do servidor.
+
+    Aceita no máximo 1 dia de diferença da data UTC (fusos vão de UTC-12 a UTC+14, mas o
+    app é de uso pessoal e uma data muito distante só pode ser erro).
+    """
+    utc_today = clock_now.date()
+    if today is None:
+        return utc_today
+    try:
+        chosen = date.fromisoformat(today)
+    except ValueError:  # ex.: mês 13
+        raise invalid_parameter("today não é uma data válida") from None
+    if abs((chosen - utc_today).days) > 1:
+        raise invalid_parameter("today está a mais de 1 dia da data do servidor")
+    return chosen
+
+
+def today_param(clock: ClockDep, today: TodayQuery = None) -> date:
+    return resolve_today(clock(), today)
+
+
+GenerationDep = Annotated[PuzzleGeneration, Depends(puzzle_generation)]
+TodayDep = Annotated[date, Depends(today_param)]

@@ -68,7 +68,9 @@ class AnalysisManager:
         depth: int,
         workers: int,
         clock: Callable[[], datetime] = utcnow,
+        on_game_analyzed: Callable[[], None] | None = None,
     ):
+        self._on_game_analyzed = on_game_analyzed  # chamado depois do commit de cada partida `done`
         self._session_factory = session_factory
         self._engine_factory = engine_factory
         self._depth = depth
@@ -357,6 +359,7 @@ class AnalysisManager:
                 self._save(game_id, engine.name, moves)
                 with self._lock:
                     self._crashes = 0
+                self._notify_analyzed()
                 return "done"
         return None
 
@@ -372,9 +375,18 @@ class AnalysisManager:
                     engine_version=version,
                     depth=self._depth,
                     analyzed_at=self._clock().replace(tzinfo=None),
+                    puzzle_version="",  # análise nova: os puzzles da partida precisam ser refeitos
                 )
             )
             session.add_all(moves)
+
+    def _notify_analyzed(self) -> None:
+        if self._on_game_analyzed is None:
+            return
+        try:
+            self._on_game_analyzed()
+        except Exception:  # o aviso nunca pode derrubar a análise
+            logger.exception("Falha ao avisar que a partida foi analisada")
 
     def _count_crash(self) -> None:
         with self._lock:

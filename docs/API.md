@@ -1,4 +1,4 @@
-# API — Etapas 1 a 4
+# API — Etapas 1 a 5
 
 Contrato entre front e back.
 
@@ -9,6 +9,8 @@ Contrato entre front e back.
   Só acrescenta, sem mudar as rotas anteriores.
 - **Etapa 4** (árvore de aberturas): aprovada e implementada em `backend/`. Está no fim do documento.
   Rotas novas; nas antigas o formato não muda, mas os nomes de abertura mudam.
+- **Etapa 5** (puzzles dos próprios erros e treino): aprovada e implementada em `backend/`. Está no fim do
+  documento. Só acrescenta rotas e tabelas.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -1180,3 +1182,529 @@ Informação para quem implementa; o front não depende disto.
 - Agregação na consulta (sem tabela de totais), para os filtros funcionarem. Com 10 mil partidas sintéticas
   todas analisadas, `/position` na posição inicial (com média de avaliação e saídas da teoria) levou cerca
   de 0,2 s com 5 mil partidas da cor e 0,35 s com as 10 mil na mesma cor.
+
+---
+
+# Etapa 5 — Puzzles dos próprios erros e treino
+
+**Situação: aprovada e implementada.** Só acrescenta rotas e tabelas; nada da etapa 1 a 4 muda
+(o único ajuste interno é descrito em "Geração em segundo plano").
+Fora do escopo: puzzles do Lichess (base externa) e dicas por LLM (etapa 6). Nenhum dos dois inviabiliza este
+desenho: puzzle externo pede `game_id` nulo e uma coluna `source` (migração simples), e as dicas só leem
+`theme`, `phase` e `loss` desta tabela.
+
+## Tipos de puzzle (`kind`)
+
+Todo puzzle tem `kind`. Hoje só existe **`own_mistake`** (erro do próprio usuário, o que esta etapa
+descreve). Outros tipos (ex.: base do Lichess) entram depois **sem migração destrutiva**: a tabela já aceita
+puzzle sem partida (`game_id`, `ply`, `loss` e os campos do erro original são opcionais) e o campo `kind`
+aparece na listagem e no detalhe. Em puzzle sem partida, `game` e `opening` vêm `null` e `loss`,
+`classification` e `last_move` podem vir `null`. Mapa, fila e estatísticas hoje agregam todos os tipos
+(só há um); quando entrar o segundo, decide-se se ganham `?kind=`.
+
+## Ideia em uma frase
+
+Cada erro grave do usuário vira, **se houver um único lance melhor**, um puzzle: a posição antes do erro, o
+lance certo e a linha que o motor previu. O usuário treina esses puzzles com repetição espaçada (caixas de
+Leitner) e uma trilha por fase e tema libera puzzles aos poucos.
+
+## Regras da etapa 5
+
+### Quais erros viram puzzle
+
+**Os critérios não são fixos no código: vêm do `.env`** (ver "Parâmetros configuráveis" abaixo). Os padrões:
+
+Candidato = lance **do usuário**, em partida com análise `done`, cuja classe (calculada pela perda de chance
+de vitória, como na etapa 2) seja **`PUZZLE_MIN_CLASS` ou pior** (padrão `mistake`: perda ≥ 10 pontos, ou
+seja, `mistake` e `blunder`; o limite vem de `THRESHOLDS`, não é número novo) e com `best_uci` diferente do
+lance jogado.
+
+- **`inaccuracy` fica de fora por padrão.** Com perda de 5 a 10 pontos costuma haver vários lances
+  parecidos, o "único lance" quase nunca se sustenta, e o volume cresceria muito sem ensinar mais.
+  `PUZZLE_MIN_CLASS=inaccuracy` inclui (e `blunder` deixa só as capivaradas).
+- **No máximo `PUZZLE_MAX_PER_GAME` candidatos por partida (padrão 3)**, os de maior perda. Depois de uma
+  capivarada a partida costuma desabar e os "erros" seguintes são ruído; o teto também limita o custo do motor.
+
+### Reanálise e lance único
+
+Cada candidato é reanalisado **só nessa posição** (`fen_before`) em **dois passos**.
+
+**Passo 1, filtro rápido:** **MultiPV 2**, profundidade `PUZZLE_DEPTH` (padrão **14**; a análise normal usa
+12). Seja `melhor` e `segundo` as duas primeiras linhas, e `chance(x)` a chance de vitória de quem joga
+(a mesma fórmula da etapa 2, com o tratamento de mate: a favor 100, contra 0):
+
+| Ordem | Condição | Resultado |
+|---|---|---|
+| 1 | só existe uma linha (um único lance legal) | descartado: `single_legal_move` |
+| 2 | o melhor da reanálise é o lance que o usuário jogou | descartado: `played_is_best` (a reanálise não confirma o erro) |
+| 3 | `chance(melhor) − chance(segundo) < PUZZLE_MARGIN` pontos (padrão 10) | descartado: `not_unique` |
+| 4 | nenhuma acima | vai para o passo 2 |
+
+**Passo 2, confirmação:** com MultiPV 2 a segunda linha sai **subavaliada** (medido: um lance que vale ~83% em
+profundidade 18 aparecia com 68% em MultiPV 2 na 14), e isso inflava a margem. Quem passou no passo 1 é
+reavaliado na profundidade `PUZZLE_VERIFY_DEPTH` (padrão **18**) com duas buscas de uma linha só: o
+`melhor` sozinho e **todos os outros lances juntos** (a melhor alternativa de verdade, mesmo que não fosse
+a 2ª do passo 1). Vale a mesma regra de margem, agora entre essas duas:
+
+| Ordem | Condição | Resultado |
+|---|---|---|
+| 5 | `chance(melhor) − chance(melhor alternativa) < PUZZLE_MARGIN` na profundidade de confirmação | descartado: `not_unique_deep` |
+| 6 | nenhuma acima | **puzzle `ready`** |
+
+Num puzzle `ready` ficam gravados as avaliações, a linha de solução e a profundidade **da confirmação**
+(`depth` = `PUZZLE_VERIFY_DEPTH`); num descartado, os do passo em que caiu. Se o motor não devolver linha
+nenhuma para o candidato, ele não é julgado: nada é gravado para ele e um puzzle antigo da mesma posição continua
+como está. Só um lance legal na posição é `single_legal_move`; uma resposta incompleta do motor **não** conta
+como isso.
+
+**Regra do lance único:** o segundo melhor lance precisa ser pior que o melhor por pelo menos `PUZZLE_MARGIN`
+pontos de chance de vitória (padrão 10 = o limite de `mistake`: jogá-lo já seria um erro). O lance mais lento num mate (mate em 3 contra mate em 5: os dois valem 100) tem margem 0 e o
+puzzle é descartado, o que é certo: quem joga o mate mais lento não errou. Os dois valores de avaliação
+(`cp` ou `mate`, **sempre do ponto de vista das brancas**, como em `moves`) ficam gravados para auditar a margem.
+**`PUZZLE_VERIFY_DEPTH` precisa ser igual ou maior que `PUZZLE_DEPTH`.**
+
+A resposta aceita é **só o melhor lance** (`solution`). Como só há um lance que passa na regra, não existe
+"outro lance equivalente" a aceitar. Uma partida **sem análise `done` não gera puzzle**.
+
+A **linha de solução** é a variação principal do motor a partir do lance certo (até 12 meios-lances; em mate
+vai até o mate). Serve de explicação depois da tentativa; o usuário responde **um lance só**.
+
+### Fase, abertura e tema
+
+- `phase`: a do lance (`moves.phase`, regra da etapa 2, posição antes do lance).
+- `opening`: abertura da partida (`eco`, `name`, `family`, como em `GET /api/games`), mais
+  `in_theory` (a posição está na base de teoria, por EPD) e `line` (os lances UCI até a posição, para abrir
+  `GET /api/openings/position`). `opening` é `null` quando o lance passa do meio-lance 40 (fora do índice).
+  `epd` = os quatro primeiros campos do FEN; o front pode filtrar por ele.
+- `theme`: um só, o primeiro que casar nesta ordem. Todas as regras olham o **primeiro lance da solução**
+  (`move`), a posição antes (`before`) e depois (`after`), com `me` = quem joga e `opp` = o adversário.
+  Valores: P=1, C=3, B=3, T=5, D=9; o rei só entra onde dito.
+
+| Ordem | `theme` | Regra verificável (python-chess) |
+|---|---|---|
+| 1 | `mate` | (a) a melhor linha é mate forçado a favor de `me`; **ou** (b) há **ameaça de mate**: `before` sem xeque, depois de um lance nulo `opp` tem um lance legal que dá mate, e depois de `move` ele não tem mais nenhum |
+| 2 | `fork` (garfo) | a peça que moveu (não é o rei) ataca (`after.attacks(to)`) **2 ou mais alvos**; alvo = o rei (em xeque pela peça movida), ou peça de `opp` mais valiosa que a movida, ou peça de valor ≥ 3 sem defesa (`not after.is_attacked_by(opp, casa)`) |
+| 3 | `skewer` (raio-x) | peça deslizante movida (B, T ou D) ataca uma peça `A` de `opp` e, na mesma linha logo atrás de `A`, há outra peça `B` de `opp` (não o rei), com `A` sendo o rei **ou** mais valiosa que `B`, e capturar `B` não perde material (`B` sem defesa **ou** valor de `B` ≥ valor da peça movida) |
+| 4 | `pin` (cravada) | `move` cria uma cravada absoluta nova: existe peça de `opp` (valor ≥ 3) com `after.is_pinned(opp, casa)` que não estava cravada em `before`, e a casa da peça movida está na linha da cravada (`to in after.pin(opp, casa)`) |
+| 5 | `hanging` (peça pendurada) | **(a)** `move` captura peça de `opp` de valor ≥ 3 e, depois da captura, `opp` não ataca a casa de destino (`not after.is_attacked_by(opp, to)`: ninguém recaptura, e isso vê também a linha que a própria captura abre); **ou (b)** uma peça de `me` de valor ≥ 3 está atacada e sem defesa (ou atacada por peça de menos valor) em `before`, e `move` a tira dali ou captura um dos atacantes |
+| 6 | `other` (outro) | nada acima casou |
+
+`other` é um tema normal: o puzzle vale e entra na trilha "outro". É esperado que seja uma fatia grande,
+porque as regras são conservadoras. Quando uma regra for ampliada, aumente `PUZZLE_GEN_VERSION` e os temas
+são refeitos. **É heurística**: rotula o tipo de tática, não a prova; o motor é quem garante o lance.
+
+### Geração em segundo plano
+
+Mesmo padrão do preenchimento do índice (etapa 4, ADR-013):
+
+- `PuzzleManager`, uma thread (um Stockfish, `Threads 1`), iniciada no `lifespan` **sem atrasar a subida**, e
+  de novo (idempotente, volta na hora se já roda) **cada vez que a fila de análise termina uma partida**.
+  A sincronização sozinha não gera puzzle: partida nova ainda não tem análise, e hoje a análise
+  só começa quando o usuário pede (`POST /api/analysis`). O puzzle sai quando a análise da partida termina.
+- A fila é `game_analyses` com `status = 'done'` e `puzzle_version` diferente da versão atual, **da partida
+  mais recente para a mais antiga**, uma partida por transação: puzzles dela (`INSERT ... ON CONFLICT DO
+  UPDATE` por `(kind, game_id, ply)`) e `puzzle_version` na **mesma** transação. Interrompeu, recomeça do que
+  falta. Partida sem candidato também é marcada como processada.
+- **Versão de geração** (`game_analyses.puzzle_version`, texto) = `PUZZLE_GEN_VERSION` do código (muda quando
+  a regra de tema ou de descarte muda) + os cinco parâmetros, no formato
+  `código:classe=perda mínima:teto:margem:profundidade:confirmação`, ex.: `1:mistake=10:3:10:14:18`. **Mudar qualquer
+  parâmetro do `.env` (e reiniciar) ou a versão do código faz toda partida voltar a ser pendente** e os
+  puzzles são refeitos, sem baixar nada do Chess.com (custo de CPU como na estimativa abaixo).
+  Partida nunca processada tem `puzzle_version` vazio.
+- **Regerar:** o `id` do puzzle é estável (chave `(kind, game_id, ply)`). Um puzzle que deixa de valer vira
+  `discarded` (`no_longer_candidate` ou o motivo novo), sem apagar nada. **O progresso é mantido, exceto se
+  `solution_uci` mudou**: aí a linha de `training_progress` daquele puzzle é apagada (começa de novo).
+- **Partida cuja análise deixou de ser `done`** (reanálise que falhou): seus puzzles somem das rotas de puzzle
+  e do treino (`404 puzzle_not_found`, fora de lista, fila e mapa) e **voltam sozinhos** quando a análise voltar
+  a `done`; o histórico de tentativas continua nas estatísticas.
+- **Reanálise de partida** (`POST /api/games/{id}/analysis`) passa a zerar `game_analyses.puzzle_version`
+  (vazio); os puzzles da partida são refeitos.
+- **Corrida com a reanálise:** a partida é lida com o instante da análise (`analyzed_at`); ao gravar, só vale se
+  esse instante ainda é o da análise atual. Se a partida foi reanalisada enquanto o motor trabalhava, nada é
+  gravado e ela volta a pendente.
+- Motor que cai: tenta de novo uma vez; cai outra vez, a partida é **pulada** (ver `games_skipped`); 3 partidas
+  seguidas assim encerram a execução (`failed`, `engine_crashed`). Stockfish ausente: `failed` com `error: "engine_not_found"`. `failed` é retomado
+  no próximo início do app ou da próxima partida analisada.
+- Depois de `stop()` (desligamento) a geração não liga mais. Só abre o motor se houver pendência e o fecha ao terminar. Quem decide "acabou" faz isso sob o mesmo `_lock`
+  que o `start()` usa (regra anticorrida da fila de análise), senão uma partida analisada no instante errado
+  ficaria esquecida.
+- **Custo (medido aqui: Stockfish 16, 1 thread, 8 posições variadas; ainda sem banco real):**
+  MultiPV 2 leva ≈ 0,17 s por posição na profundidade 12, ≈ **0,47 s na 14** e ≈ 1,2 s na 16.
+  Com o teto de 3 por partida, são até ≈ 1,5 s por partida: **1.000 partidas ≈ 25 min e 10.000 ≈ 4 h** no pior
+  caso (a conta real fica abaixo, nem toda partida tem 3 candidatos). Como vai das mais novas para as mais
+  antigas, o treino fica utilizável nos primeiros minutos. Na profundidade 12 o custo cai para ≈ 1/3.
+
+### Resposta durante a geração: `generation`
+
+Todas as respostas `GET` desta etapa trazem:
+
+```json
+{ "state": "running", "total": 420, "pending": 310, "error": null, "skipped": 0 }
+```
+
+| Campo | Significado |
+|---|---|
+| `total` | partidas do usuário com análise `done` |
+| `pending` | dessas, as ainda sem puzzles na versão atual |
+| `state` | `running` (gerando; avisar e consultar de novo em alguns segundos), `idle` (nada rodando; com `pending: 0` está completo), `failed` (parou; ver `error`) |
+| `error` | `null`, `engine_not_found`, `engine_crashed` (3 partidas seguidas derrubaram o motor), `games_skipped` (ver abaixo) ou `internal_error` (falha inesperada; ver o log) |
+| `skipped` | partidas que falharam nesta execução e foram **puladas**; `0` quando nenhuma. Só é maior que 0 com `error: "games_skipped"` |
+
+**Partidas puladas:** se uma partida falha de um jeito que não derruba o motor três vezes seguidas (o motor
+cai duas vezes nela, ou um erro inesperado só nela), ela é **pulada** para não travar as outras. Quando
+não resta mais nada além das puladas, a geração termina com `state: "failed"`, `error: "games_skipped"` e
+`skipped: N`; essas N continuam contadas em `pending`. **Então `idle` com `pending > 0` nunca é permanente**:
+é só o instante entre uma partida ser analisada e a thread ligar. As puladas são tentadas de novo no próximo
+início do app ou na próxima partida analisada. O front pode mostrar "N partidas não puderam virar puzzle
+(veja o log do servidor)" e continuar usando o que já existe.
+
+As rotas respondem `200` com o que já existe (**números parciais**). `total: 0` quer dizer que o usuário não
+tem partida analisada: o front deve mandar para a análise (`POST /api/analysis`). `idle` com `pending > 0`
+também é possível (acabou de analisar e a thread ainda vai ligar); consulte de novo.
+
+### Repetição espaçada (caixas de Leitner)
+
+Cinco caixas. Puzzle sem linha em `training_progress` é **novo**.
+
+| Caixa | Estado na API | Próxima revisão |
+|---|---|---|
+| 1 | `learning` | 1 dia |
+| 2 | `reviewing` | 3 dias |
+| 3 | `reviewing` | 7 dias |
+| 4 | `reviewing` | 14 dias |
+| 5 | `mastered` | 30 dias |
+
+- **Acerto** = o lance certo na primeira tentativa. Caixa nova = `min(caixa + 1, 5)`; um puzzle novo conta
+  como caixa 1 (acertar de primeira leva à 2).
+- **Erro** = lance errado na primeira tentativa **ou** "ver solução" (`give_up`). Caixa nova = 1.
+- `due_on` = dia da tentativa + intervalo da **nova** caixa.
+- **Só a primeira tentativa do dia de cada puzzle conta** (`counted: true`); as demais ficam gravadas, sem
+  mexer em caixa nem em contadores. Assim, recarregar a página, voltar ou tentar de novo depois de errar não
+  vira "acerto de primeira". O servidor decide sozinho: conta se o puzzle é novo ou se `today` é **depois** do último dia contado
+  (`today > last_counted_on`; um `today` que volta no tempo nunca conta), e a gravação é atômica, então duas abas
+  mandando a primeira tentativa ao mesmo tempo contam **uma só vez**. O front não precisa saber qual é a "primeira".
+- **Fila "devidos hoje"**: puzzles `ready` com `due_on <= hoje`, mais **novos** (sem progresso) até a cota
+  de **5 novos por dia** (conta os que tiveram a primeira tentativa hoje) e só entre os **desbloqueados**.
+- **Ordem da fila:** primeiro os vencidos, depois os novos. Dentro de cada grupo, por **tema em que o usuário
+  mais erra** (mais puzzles no tema = mais erros reais; `other` sempre por último). Desempate dos **vencidos**:
+  o mais atrasado (`due_on` menor), caixa menor e `id`. Dos **novos**: maior perda primeiro (a ordem da trilha) e `id`.
+
+### Data: como o front manda "hoje"
+
+Datas de agendamento (`due_on`, "hoje") são **datas** `AAAA-MM-DD`; instantes (`attempted_at`) são UTC.
+O servidor calcula o dia em **UTC**, mas o usuário (ex.: UTC−3) não quer que o dia vire às 21h. Por isso toda
+rota que agenda ou lê "hoje" aceita **`today`** opcional (query nos `GET`, campo no corpo do `POST`):
+a data do calendário **local** do usuário. Sem `today`, vale a data UTC do servidor. O formato é **exatamente** `AAAA-MM-DD` (datas com hora, como `2026-12-09T00:00`, são recusadas). Aceita-se no máximo
+**1 dia de diferença** da data UTC; fora disso, `422 invalid_parameter` (impede datas absurdas que
+quebrariam o agendamento). As respostas devolvem o `today` usado.
+
+### Trilhas e desbloqueio
+
+Uma **trilha** é um par `(phase, theme)`: só existem as que têm puzzle. Todas estão sempre abertas;
+o que se desbloqueia são os **puzzles dentro** da trilha, que vão numa ordem fixa (maior perda primeiro,
+depois `id`):
+
+```
+desbloqueados = min(total, 5 + 5 × (resolvidos ÷ 3, arredondado para baixo))
+```
+
+`resolvidos` = puzzles da trilha com pelo menos um acerto contado (`hits > 0`); só cresce, então nada
+volta a ser trancado. Começa com 5; a cada 3 resolvidos libera mais 5. Isso só afeta a **fila** (puzzle novo
+só entra desbloqueado) e a marca `locked`; **qualquer puzzle pode ser aberto e tentado a qualquer hora**
+(ex.: pela lista da trilha) e a tentativa conta normalmente.
+
+**"Onde você mais erra"** é a própria lista de trilhas, ordenada por `errors` (quantos erros viraram puzzle
+na célula tema × fase) e `avg_loss` (perda média de chance de vitória, em pontos). Só entra quem virou
+puzzle; `coverage` diz quantos erros graves existem no total.
+
+### Parâmetros configuráveis
+
+Os cinco primeiros são do `.env` da raiz (valor inválido impede o app de subir, como `ANALYSIS_DEPTH`) e
+entram na versão de geração (ver "Geração em segundo plano"). Os demais estão no código.
+
+| Constante | Valor | Onde |
+|---|---|---|
+| classe mínima | `mistake` | `.env` `PUZZLE_MIN_CLASS` (`inaccuracy`, `mistake` ou `blunder`) |
+| teto por partida | 3 | `.env` `PUZZLE_MAX_PER_GAME` (1 a 50) |
+| margem do lance único | 10 pontos de chance de vitória | `.env` `PUZZLE_MARGIN` (0,1 a 100; aceita vírgula decimal) |
+| profundidade | 14 | `.env` `PUZZLE_DEPTH` (1 a 24) |
+| profundidade da confirmação | 18 | `.env` `PUZZLE_VERIFY_DEPTH` (`PUZZLE_DEPTH` a 26) |
+| intervalos (caixas 1 a 5) | 1, 3, 7, 14, 30 dias | `treino.py` |
+| novos por dia | 5 | `treino.py` |
+| desbloqueio | 5 iniciais, +5 a cada 3 resolvidos | `treino.py` |
+| linha de solução | até 12 meios-lances | `puzzles.py` |
+| `PUZZLE_GEN_VERSION` | 1 | `puzzles.py` (sobe quando a regra de tema ou de descarte muda) |
+
+## Formato comum
+
+### Item de puzzle (lista e fila)
+
+**Nunca traz a solução.** Decisão: a solução só sai na resposta de uma tentativa (certa ou `give_up`); o
+servidor valida o lance, o que mantém o "primeira tentativa" confiável e a regra em um lugar só.
+
+```json
+{
+  "id": 17,
+  "kind": "own_mistake",
+  "game_id": 481,
+  "ply": 6,
+  "move_number": 3,
+  "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+  "epd": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq -",
+  "color": "black",
+  "last_move": { "uci": "d1h5", "san": "Qh5" },
+  "phase": "opening",
+  "theme": "mate",
+  "loss": 52.7,
+  "classification": "blunder",
+  "opening": {
+    "eco": "C20", "name": "Kings Pawn Opening Wayward Queen Attack", "family": "Kings Pawn Opening",
+    "in_theory": true, "line": "e2e4,e7e5,f1c4,b8c6,d1h5"
+  },
+  "locked": false,
+  "progress": null
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `kind` | tipo do puzzle; hoje sempre `own_mistake` |
+| `fen`, `color` | posição antes do erro; `color` é quem joga (o usuário): orienta o tabuleiro |
+| `last_move` | lance do adversário que levou à posição, para destacar; `null` se não houver (usuário de brancas no lance 1) |
+| `phase` | `opening`, `middlegame` ou `endgame` |
+| `theme` | `mate`, `fork`, `skewer`, `pin`, `hanging` ou `other` |
+| `loss`, `classification` | perda do erro original, em pontos, e a classe **calculada na consulta** (pode ser `null` se os limites mudaram depois) |
+| `opening` | ver "Fase, abertura e tema"; `null` fora dos 40 primeiros meios-lances |
+| `locked` | `true` se ainda não está desbloqueado na trilha (não impede tentar) |
+| `progress` | `null` = novo; senão o objeto abaixo |
+
+`progress`:
+
+```json
+{ "state": "reviewing", "box": 3, "due_on": "2026-12-16", "attempts": 4, "hits": 3, "last_on": "2026-12-09" }
+```
+
+`state`: `learning`, `reviewing` ou `mastered` (tabela das caixas). `attempts`/`hits`: só tentativas
+**contadas** e acertos entre elas. Puzzle novo aparece com `progress: null` e, nos filtros, `state=new`.
+
+## GET /api/puzzles
+
+Lista e filtra puzzles `ready` do usuário (estado `generation` incluso).
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `phase` | `opening`, `middlegame`, `endgame` | todas |
+| `theme` | `mate`, `fork`, `skewer`, `pin`, `hanging`, `other` | todos |
+| `state` | `new`, `learning`, `reviewing`, `mastered` | todos |
+| `due` | `true`: só os vencidos (`due_on <= today`) | — |
+| `locked` | `true` ou `false` | todos |
+| `game_id` | número | todas |
+| `kind` | `own_mistake` (único por enquanto) | todos |
+| `family` | família da abertura (texto exato) | todas |
+| `epd` | EPD (4 campos do FEN) da posição | todas |
+| `sort` | `loss` (maior primeiro), `recent` (partida mais nova), `due` (vencimento mais antigo; novos no fim) | `loss` |
+| `limit`, `offset` | 1 a 100; 0 ou mais | 20, 0 |
+| `today` | `AAAA-MM-DD` | data UTC do servidor |
+
+```json
+{
+  "generation": { "state": "running", "total": 420, "pending": 310, "error": null, "skipped": 0 },
+  "today": "2026-12-09",
+  "thresholds": { "inaccuracy": 5, "mistake": 10, "blunder": 20 },
+  "total": 57,
+  "items": [ { "id": 17, "...": "item de puzzle, como acima" } ]
+}
+```
+
+`total` é o número de puzzles que passam nos filtros (para paginar). Desempate estável por `id`.
+**Erros:** `409 user_not_configured`; `422 invalid_parameter` (valor fora da lista, `limit` fora de 1–100,
+`today` inválido ou a mais de 1 dia do UTC).
+**Vazio:** `200`, `total: 0`, `items: []` (com `generation.total: 0` = sem partida analisada).
+
+## GET /api/puzzles/{id}
+
+Um puzzle para resolver. **Sem solução.** Aceita `today`.
+
+```json
+{
+  "generation": { "state": "idle", "total": 420, "pending": 0, "error": null, "skipped": 0 },
+  "today": "2026-12-09",
+  "thresholds": { "inaccuracy": 5, "mistake": 10, "blunder": 20 },
+  "puzzle": { "id": 17, "...": "item de puzzle" },
+  "game": {
+    "id": 481, "url": "https://www.chess.com/game/live/123456789",
+    "end_time": "2026-12-02T20:15:00Z", "opponent": "adversario", "result": "loss", "time_class": "rapid"
+  },
+  "engine": { "version": "Stockfish 16", "depth": 14 }
+}
+```
+
+`game` e o `ply` do puzzle permitem abrir a partida no lance do erro (`GET /api/games/{id}`). Puzzle `discarded` **não existe**
+para a API (`404`).
+**Erros:** `404 puzzle_not_found` (inexistente, descartado ou de partida de outro usuário), `409 user_not_configured`,
+`422 invalid_parameter` (`id` que não é número, `today` inválido).
+
+## POST /api/puzzles/{id}/attempts
+
+Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opcional.
+
+```json
+{ "move": "g7g6", "today": "2026-12-09" }
+```
+
+```json
+{ "give_up": true }
+```
+
+- `move`: lance em UCI (`e2e4`; promoção com a letra, `e7e8q`; roque como `e1g1`; maiúsculas são aceitas). Validado no servidor contra
+  o FEN do puzzle. Lance ilegal **não é tentativa**: `422 illegal_move`, nada é gravado.
+- `give_up: true` ("ver solução"): conta como erro (se for a primeira do dia) e devolve a solução.
+- Mandar os dois, nenhum, ou `give_up: false` sem `move`: `422 invalid_parameter`.
+
+Resposta, **acerto** (`correct: true`):
+
+```json
+{
+  "puzzle_id": 17,
+  "correct": true,
+  "gave_up": false,
+  "counted": true,
+  "move": { "uci": "g7g6", "san": "g6" },
+  "solution": { "uci": "g7g6", "san": "g6" },
+  "line": [ { "uci": "g7g6", "san": "g6" }, { "uci": "h5f3", "san": "Qf3" }, { "uci": "g8f6", "san": "Nf6" } ],
+  "mistake": { "uci": "g8f6", "san": "Nf6" },
+  "progress": { "state": "reviewing", "box": 2, "due_on": "2026-12-12", "attempts": 1, "hits": 1, "last_on": "2026-12-09" },
+  "today": "2026-12-09"
+}
+```
+
+Resposta, **erro** (`correct: false`, lance legal mas não é a solução): `solution`, `line` e `mistake` vêm
+`null`, para o usuário **poder tentar de novo**; `counted` diz se este erro foi o que valeu no dia.
+Quem desiste (`give_up`) recebe a solução, `correct: false`, `gave_up: true`, `move: null`.
+
+| Campo | Significado |
+|---|---|
+| `correct` | `move` é igual a `solution` |
+| `counted` | `true` se esta foi a primeira tentativa do dia do puzzle e mexeu na caixa |
+| `solution`, `line` | só em acerto ou `give_up`; `line` começa pela solução (variação principal do motor) |
+| `mistake` | o lance que o usuário jogou na partida (só junto da solução) |
+| `progress` | estado **depois** desta tentativa (o novo, se contou) |
+
+**Erros:** `404 puzzle_not_found`, `409 user_not_configured`, `422 illegal_move` (lance ilegal na posição),
+`422 invalid_parameter` (UCI malformado, corpo errado, `today` inválido).
+
+## GET /api/training/queue
+
+A fila "devidos hoje". Query: `limit` (1 a 100, padrão 20) e `today`.
+
+```json
+{
+  "generation": { "state": "idle", "total": 420, "pending": 0, "error": null, "skipped": 0 },
+  "today": "2026-12-09",
+  "counts": { "due": 12, "new_available": 5, "new_today": 0, "new_per_day": 5 },
+  "items": [ { "id": 17, "...": "item de puzzle, sem solução" } ]
+}
+```
+
+`counts.due`: vencidos no total (não só os da página). `new_available`: novos que ainda cabem hoje
+(`min(cota restante, desbloqueados sem progresso)`). `new_today`: novos já iniciados hoje.
+`items`: vencidos primeiro, depois novos, na ordem das regras; no máximo `limit`.
+**Fila vazia** (`items: []`, tudo zero) com `generation.total: 0` = sem partida analisada; com
+`total > 0` e `pending: 0` = nada para hoje (volte amanhã ou abra as trilhas). **Erros:** `409 user_not_configured`,
+`422 invalid_parameter`.
+
+## GET /api/training/map
+
+Mapa de treino: as trilhas e "onde você mais erra". Query: `today`.
+
+```json
+{
+  "generation": { "state": "running", "total": 420, "pending": 310, "error": null, "skipped": 0 },
+  "today": "2026-12-09",
+  "totals": { "puzzles": 57, "new": 40, "learning": 6, "reviewing": 9, "mastered": 2, "due": 12 },
+  "coverage": { "errors": 190, "puzzles": 57, "discarded": 61 },
+  "unlock": { "initial": 5, "step": 5, "per_solved": 3, "new_per_day": 5 },
+  "trails": [
+    {
+      "phase": "middlegame", "theme": "hanging",
+      "errors": 18, "avg_loss": 27.4,
+      "total": 18, "unlocked": 10, "solved": 4,
+      "states": { "new": 13, "learning": 2, "reviewing": 2, "mastered": 1 },
+      "due": 3
+    }
+  ]
+}
+```
+
+- `trails`: uma por `(phase, theme)` com puzzle, ordenadas por `errors` (maior primeiro), depois `avg_loss`.
+  `errors` = `total` = puzzles `ready` da célula; `avg_loss` com uma casa.
+- `solved`: puzzles da trilha com acerto contado; `unlocked` pela fórmula acima (ex.: 4 resolvidos →
+  `5 + 5·⌊4/3⌋ = 10`).
+- `coverage.errors`: erros do usuário nas partidas analisadas que atendem à classe mínima configurada
+  (`PUZZLE_MIN_CLASS`; por padrão `mistake` + `blunder`); `puzzles` os que viraram
+  puzzle; `discarded` os candidatos descartados (sem lance único etc.). O resto é o que passou do teto por
+  partida ou ainda está pendente.
+- Mapa vazio: `trails: []` e zeros. **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+## GET /api/training/stats
+
+Estatísticas simples de treino. Query: `days` (1 a 90, padrão 30) e `today`. Só tentativas **contadas**, de **todos** os puzzles, inclusive os que depois foram descartados numa regeração (o histórico de treino não some); o tema é o gravado no puzzle.
+
+```json
+{
+  "generation": { "state": "idle", "total": 420, "pending": 0, "error": null, "skipped": 0 },
+  "today": "2026-12-09",
+  "reviewed": 48,
+  "correct": 33,
+  "accuracy": 0.6875,
+  "streak_days": 4,
+  "by_day": [ { "date": "2026-12-08", "reviewed": 10, "correct": 7 }, { "date": "2026-12-09", "reviewed": 6, "correct": 5 } ],
+  "by_theme": [ { "theme": "hanging", "reviewed": 20, "correct": 11, "accuracy": 0.55 } ]
+}
+```
+
+`reviewed`/`correct`: tentativas contadas na janela; `accuracy` = `correct / reviewed` (`null` sem
+tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, terminando em `today`
+(ou em ontem, se hoje ainda não treinou). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
+`by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
+(`by_theme: []`).
+
+## Erros novos desta etapa
+
+| HTTP | `code` | Quando |
+|---|---|---|
+| 404 | `puzzle_not_found` | `id` inexistente, descartado ou de outro usuário |
+| 422 | `illegal_move` | `move` válido em UCI mas ilegal na posição do puzzle (nada é gravado) |
+
+Os demais (`user_not_configured`, `invalid_parameter`) são os de sempre. Banco vazio, geração em andamento
+e usuário sem partida analisada **não são erro**: `200` com zeros e `generation` explicando.
+
+## Banco (migração `0004`)
+
+Informação para quem implementa; o front não depende disto. Segue as convenções de nomes do `models.py`.
+
+| Mudança | Conteúdo |
+|---|---|
+| `game_analyses.puzzle_version` | texto, `server_default ''`: versão de geração aplicada à partida (vazio = pendente; ver "Geração em segundo plano") |
+| tabela `puzzles` | `id`; `kind` (texto, padrão `own_mistake`); `game_id` (FK, `ON DELETE CASCADE`, **nulo** para tipos sem partida); `ply` (nulo idem); único `(kind, game_id, ply)`; `status` (`ready`\|`discarded`); `discard_reason` (nulo se `ready`); `fen`, `epd`, `color`, `phase`, `theme`; `loss` (cópia de `moves.win_chance_loss`, nulo se não houver); `mistake_uci`, `mistake_san`; `last_move_uci`, `last_move_san` (nulos se não há); `solution_uci`; `line_uci` (UCI separados por espaço); `eval_best_cp`/`eval_best_mate`, `eval_second_cp`/`eval_second_mate` (**brancas**, um dos dois, como em `moves`); `opening_line` (UCI com vírgulas, nulo se `ply` > 40); `engine_version`, `depth` (nulos se não houve motor), `generation` (versão de geração do puzzle), `generated_at` |
+| índices de `puzzles` | `(status, phase, theme)`; `(epd)`; `(game_id)` |
+| tabela `training_progress` | `puzzle_id` (PK e FK, `CASCADE`); `box` (1 a 5); `due_on` (data); `attempts`, `hits` (só contadas); `first_seen_on`, `last_counted_on` (datas); `updated_at` |
+| índice de `training_progress` | `(due_on)` |
+| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`); `counted` (bool) |
+| índices de `puzzle_attempts` | `(puzzle_id)`; `(attempted_on)` |
+
+- **Colunas de `phase`/`theme`/`status` como texto**, sem enum no banco (mesmo padrão de `moves.phase`);
+  a validação fica no código.
+- Descartados ficam gravados (`status = 'discarded'`) para a contagem em `coverage` e para o app não refazer
+  o trabalho; `GET` nunca os devolve.
+- `puzzles.solution_uci` mudou ao regerar: apagar a linha de `training_progress` desse puzzle. Tentativas
+  antigas ficam (histórico).
+- Posição "desbloqueada": função de janela (`row_number() over (partition by phase, theme order by loss desc, id)`)
+  comparada com `desbloqueados` da trilha; o SQLite do projeto já a suporta.
+- A migração só acrescenta; a coluna nova entra com `ADD COLUMN` (rápida). **Downgrade da `0004` apaga o
+  progresso e o histórico de treino do usuário** (como a `0003` com o repertório).
+- Código novo previsto (não escrito nesta rodada): `services/puzzles.py` (candidatos, regras de lance único),
+  `services/temas.py` (funções puras do tema, testáveis com FENs), `services/treino.py` (caixas, fila, trilhas),
+  `services/geracao_puzzles.py` (`PuzzleManager`), `api/puzzles.py`, `api/training.py`; método
+  `evaluate_lines(board, count)` no motor (os fakes dos testes também implementam); `PUZZLE_DEPTH` em
+  `config.py` (mais `PUZZLE_MIN_CLASS`, `PUZZLE_MAX_PER_GAME`, `PUZZLE_MARGIN`); `puzzle_engine_factory` opcional em `create_app`.
