@@ -70,10 +70,18 @@ export function Pagination({
 }: {
   page: number
   pages: number
-  onPage: (page: number) => void
+  /** `replace`: troca a entrada do histórico (correção do endereço, não uma navegação). */
+  onPage: (page: number, replace?: boolean) => void
   label: string
 }) {
+  // Página além da última (endereço antigo ou digitado): vai para a última, sem empilhar histórico.
+  const beyond = page > pages
+  useEffect(() => {
+    if (beyond) onPage(pages, true)
+    // `onPage` muda a cada render da tela; o que importa é a página sair do intervalo.
+  }, [beyond, pages])
   if (pages <= 1 && page === 1) return null
+  page = Math.min(page, pages)
   return (
     <nav className="pagination" aria-label={label}>
       <button

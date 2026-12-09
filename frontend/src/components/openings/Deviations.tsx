@@ -19,7 +19,7 @@ interface DeviationsProps extends IndexProps {
   color: Color
   filters: PeriodFilters
   page: number
-  onPage: (page: number) => void
+  onPage: (page: number, replace?: boolean) => void
 }
 
 export function Deviations({ color, filters, page, onPage, version, observe }: DeviationsProps) {

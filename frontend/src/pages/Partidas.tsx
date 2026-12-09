@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { useEffect, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getGames, getOpenings } from '../api/client'
 import type { GameAnalysisStatus, GameFilters, GameItem } from '../api/types'
@@ -14,9 +14,11 @@ import { HealthNotices } from '../components/HealthNotices'
 import { InvalidPeriod } from '../components/InvalidPeriod'
 import { useLayoutContext } from '../components/Layout'
 import { Notice } from '../components/Notice'
+import { IndexNotice } from '../components/openings/IndexNotice'
 import { PageHeader } from '../components/PageHeader'
 import { formatCount, formatDateTime, formatNumber } from '../format'
 import { isPeriodInverted, readGameFilters } from '../gameFilters'
+import { useIndexStatus } from '../hooks/useIndexStatus'
 import { useResource } from '../hooks/useResource'
 
 export const PAGE_SIZE = 20
@@ -39,7 +41,11 @@ export function Partidas() {
 
   const query: GameFilters = { ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }
   const inverted = isPeriodInverted(filters)
-  const games = useResource(enabled && !inverted, JSON.stringify(query), () => getGames(query))
+  // O nome das aberturas só fica completo depois do preenchimento do índice: recarrega ao fim.
+  const { index, version } = useIndexStatus(enabled)
+  const games = useResource(enabled && !inverted, JSON.stringify([query, version]), () =>
+    getGames(query),
+  )
 
   /** Muda um filtro e volta para a primeira página. */
   function setFilter(name: string, value: string) {
@@ -56,19 +62,28 @@ export function Partidas() {
     }, { replace })
   }
 
-  function goToPage(target: number) {
-    setParams((current) => {
-      const next = new URLSearchParams(current)
-      if (target > 1) next.set('page', String(target))
-      else next.delete('page')
-      return next
-    })
+  function goToPage(target: number, replace = false) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (target > 1) next.set('page', String(target))
+        else next.delete('page')
+        return next
+      },
+      { replace },
+    )
   }
 
   const filtered = Object.keys(filters).length > 0
   const data = games.data
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
   const search = params.toString()
+
+  // Página além da última (endereço antigo ou digitado): leva para a última, sem empilhar histórico.
+  const outOfRange = data !== null && data.total > 0 && page > pages
+  useEffect(() => {
+    if (outOfRange) goToPage(pages, true)
+  }, [outOfRange, pages])
 
   return (
     <>
@@ -78,7 +93,8 @@ export function Partidas() {
 
       {enabled && (
         <>
-          <GameFilterBar filters={filters} onChange={setFilter} />
+          <IndexNotice index={index} />
+          <GameFilterBar filters={filters} onChange={setFilter} version={version} />
           {filtered && (
             <div>
               <button type="button" className="button button-secondary" onClick={() => setParams({})}>
@@ -96,7 +112,7 @@ export function Partidas() {
                 Tentar de novo
               </button>
             </Notice>
-          ) : !data ? (
+          ) : !data || outOfRange ? (
             <Notice title="Carregando partidas…" />
           ) : data.total === 0 ? (
             <Notice title={filtered ? 'Nenhuma partida com esses filtros' : 'Nenhuma partida ainda'}>
@@ -209,13 +225,15 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
 function GameFilterBar({
   filters,
   onChange,
+  version,
 }: {
   filters: GameFilters
   onChange: (name: string, value: string) => void
+  version: number
 }) {
   const group = filters.opening_group ?? 'family'
   // Opções com o nome exato que o filtro compara.
-  const openings = useResource(true, group, () => getOpenings({ group_by: group, limit: 500 }))
+  const openings = useResource(true, `${group}:${version}`, () => getOpenings({ group_by: group, limit: 500 }))
   const names = [...new Set(openings.data?.openings.map((o) => o.name) ?? [])]
   if (filters.opening && !names.includes(filters.opening)) names.push(filters.opening)
   names.sort((a, b) => a.localeCompare(b))

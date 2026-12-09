@@ -20,25 +20,30 @@ interface OpeningsTableProps {
   emptyMessage?: string
   /** Observação abaixo da tabela. */
   footnote?: string
+  /** Link para a lista completa, abaixo da tabela. */
+  moreHref?: string
 }
 
 export function OpeningsTable({
   openings,
   emptyMessage = 'Ainda não há aberturas para mostrar.',
   footnote,
+  moreHref,
 }: OpeningsTableProps) {
   return (
     <Card title="Suas aberturas">
       {openings.length === 0 ? (
         <p className="empty">{emptyMessage}</p>
       ) : (
-        // Rola na horizontal em telas estreitas; tabIndex permite rolar pelo teclado.
+        // Rola na horizontal só se faltar espaço; tabIndex permite rolar pelo teclado.
         <div className="table-scroll" role="region" aria-label="Tabela de aberturas" tabIndex={0}>
-          <table className="data-table">
+          <table className="data-table openings-table">
             <thead>
               <tr>
                 <th scope="col">Abertura</th>
-                <th scope="col">Cor</th>
+                <th scope="col" className="col-color">
+                  Cor
+                </th>
                 <th scope="col">Partidas</th>
                 <th scope="col">Aproveitamento</th>
               </tr>
@@ -46,7 +51,8 @@ export function OpeningsTable({
             <tbody>
               {openings.map((opening) => (
                 <tr key={opening.id}>
-                  <th scope="row">
+                  {/* Em tela estreita a coluna Cor some e a cor aparece sob o nome (data-color). */}
+                  <th scope="row" data-color={opening.color}>
                     {opening.href ? (
                       <Link className="cell-link" to={opening.href}>
                         {opening.name}
@@ -55,7 +61,7 @@ export function OpeningsTable({
                       opening.name
                     )}
                   </th>
-                  <td className="muted">{opening.color}</td>
+                  <td className="muted col-color">{opening.color}</td>
                   <td>{opening.games.toLocaleString('pt-BR')}</td>
                   <td>
                     <ScoreBar score={opening.score} tone={opening.tone} />
@@ -67,6 +73,13 @@ export function OpeningsTable({
         </div>
       )}
       {footnote && openings.length > 0 && <p className="support">{footnote}</p>}
+      {moreHref && openings.length > 0 && (
+        <p>
+          <Link className="text-link" to={moreHref}>
+            Ver todas as aberturas
+          </Link>
+        </p>
+      )}
     </Card>
   )
 }

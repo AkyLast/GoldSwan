@@ -72,13 +72,16 @@ export function Aberturas() {
                 <Deviations
                   {...shared}
                   page={page}
-                  onPage={(target) =>
-                    setParams((current) => {
-                      const next = new URLSearchParams(current)
-                      if (target > 1) next.set('page', String(target))
-                      else next.delete('page')
-                      return next
-                    })
+                  onPage={(target, replace = false) =>
+                    setParams(
+                      (current) => {
+                        const next = new URLSearchParams(current)
+                        if (target > 1) next.set('page', String(target))
+                        else next.delete('page')
+                        return next
+                      },
+                      { replace },
+                    )
                   }
                 />
               )}

@@ -27,8 +27,26 @@ const SHORTCUT_AREAS = '.game-board, .chart, .move-list'
 
 export function Partida() {
   const { id = '' } = useParams()
+  // O id é um inteiro positivo: qualquer outra coisa nem chega à API (evita 422 à toa).
+  if (!/^[1-9]\d{0,14}$/.test(id)) return <GameNotFound />
   // key: trocar de partida zera todo o estado.
   return <GamePage key={id} id={id} />
+}
+
+function GameNotFound() {
+  return (
+    <>
+      <title>Partida · Treinador</title>
+      <Link className="text-link" to="/partidas">
+        ← Voltar para as partidas
+      </Link>
+      <PageHeader title="Partida" />
+      <HealthNotices />
+      <Notice title="Partida não encontrada">
+        <p>Confira o endereço ou escolha uma partida na lista.</p>
+      </Notice>
+    </>
+  )
 }
 
 function GamePage({ id }: { id: string }) {
@@ -105,6 +123,22 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const wanted = Number(params.get('ply'))
   const ply = Number.isInteger(wanted) ? Math.min(last, Math.max(0, wanted)) : 0
   const move: GameMove | undefined = moves[ply - 1]
+
+  // ?ply= fora do intervalo ou inválido: corrige o endereço, sem empilhar histórico.
+  const rawPly = params.get('ply')
+  const plyIsClean = rawPly === null ? ply === 0 : rawPly === String(ply) && ply > 0
+  useEffect(() => {
+    if (plyIsClean) return
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (ply) next.set('ply', String(ply))
+        else next.delete('ply')
+        return next
+      },
+      { replace: true, state: location.state },
+    )
+  }, [plyIsClean, ply, setParams, location.state])
 
   const goTo = useCallback(
     (target: number) => {

@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import type { Color } from '../api/types'
@@ -45,6 +45,47 @@ function legalFrom(fen: string, square: string) {
   }
 }
 
+const PIECE_NAME: Record<string, string> = {
+  P: 'peão',
+  N: 'cavalo',
+  B: 'bispo',
+  R: 'torre',
+  Q: 'dama',
+  K: 'rei',
+}
+
+/**
+ * A biblioteca não deixa configurar o dnd-kit: cada peça vira parada de Tab, sem nome, e os
+ * avisos de arrastar saem em inglês. Aqui o teclado fica com o seletor de lances (fora do
+ * tabuleiro): as peças saem da ordem de Tab, ganham nome em português e os avisos são silenciados.
+ */
+export function tidyBoardDom(root: HTMLElement) {
+  const set = (element: Element, name: string, value: string) => {
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+  }
+  // O div da peça fica dentro do que a biblioteca torna arrastável (e parada de Tab).
+  for (const pieceElement of root.querySelectorAll('[data-piece]')) {
+    const element = pieceElement.parentElement
+    if (!element || element === root) continue
+    for (const name of ['aria-roledescription', 'aria-describedby', 'aria-pressed', 'aria-disabled']) {
+      element.removeAttribute(name)
+    }
+    set(element, 'tabindex', '-1')
+    set(element, 'role', 'img')
+    const piece = pieceElement.id.match(/-piece-([wb])([PNBRQK])-([a-h][1-8])$/)
+    if (piece) {
+      const [, color, type, square] = piece
+      const feminine = type === 'R' || type === 'Q'
+      const tone = color === 'w' ? (feminine ? 'branca' : 'branco') : feminine ? 'preta' : 'preto'
+      set(element, 'aria-label', `${PIECE_NAME[type]} ${tone} em ${square}`)
+    }
+  }
+  for (const element of root.querySelectorAll('[id^="DndDescribedBy"], [id^="DndLiveRegion"]')) {
+    set(element, 'aria-hidden', 'true')
+    if (element.hasAttribute('aria-live')) set(element, 'aria-live', 'off')
+  }
+}
+
 const HIGHLIGHT: Record<SquareHighlight['tone'], CSSProperties> = {
   move: tint('--color-warning', 45),
   error: { ...tint('--color-danger', 35), boxShadow: 'inset 0 0 0 3px var(--color-danger)' },
@@ -54,6 +95,7 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
   // O id entra em seletores da biblioteca: só letras e números.
   const id = `board${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  const surface = useRef<HTMLDivElement>(null)
   const arrowText = arrow ? ` Seta do melhor lance: de ${arrow.from} para ${arrow.to}.` : ''
 
   // A seleção vale só para a posição em que foi feita.
@@ -75,6 +117,16 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
     setPicked(canPick ? { fen, square } : null)
   }
 
+  const interactive = Boolean(onMove)
+  useEffect(() => {
+    const root = surface.current
+    if (!root || !interactive) return
+    tidyBoardDom(root)
+    const observer = new MutationObserver(() => tidyBoardDom(root))
+    observer.observe(root, { childList: true, subtree: true, attributes: true })
+    return () => observer.disconnect()
+  }, [interactive])
+
   const squareStyles: Record<string, CSSProperties> = Object.fromEntries(
     highlights.map((h) => [h.square, HIGHLIGHT[h.tone]]),
   )
@@ -88,7 +140,7 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
       aria-label={`${label}.${arrowText} ${describePosition(fen)}`}
     >
       {/* Só leitura: inert, porque a biblioteca cria elementos focáveis para arrastar peças. */}
-      <div inert={!onMove}>
+      <div ref={surface} inert={!onMove}>
         <Chessboard
           options={{
             id,

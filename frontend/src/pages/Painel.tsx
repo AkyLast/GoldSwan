@@ -1,8 +1,16 @@
 import { useCallback, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { AnalysisPanel } from '../components/AnalysisPanel'
 import { CriticalPosition } from '../components/CriticalPosition'
-import { Filters, NO_FILTERS, periodStart, type FilterValues } from '../components/Filters'
+import {
+  Filters,
+  filterValuesToParams,
+  periodStart,
+  readFilterValues,
+  type FilterValues,
+} from '../components/Filters'
 import { HealthNotices } from '../components/HealthNotices'
+import { IndexNotice } from '../components/openings/IndexNotice'
 import { KpiGrid } from '../components/KpiGrid'
 import { useLayoutContext } from '../components/Layout'
 import { Notice } from '../components/Notice'
@@ -14,15 +22,21 @@ import { SyncPanel } from '../components/SyncPanel'
 import { EMPTY_KPIS, formatDateTime, toBlunderKpi, toKpis, toOpeningRows } from '../format'
 import { useAnalysis } from '../hooks/useAnalysis'
 import { useErrorStats } from '../hooks/useErrorStats'
+import { useIndexStatus } from '../hooks/useIndexStatus'
 import { OPENINGS_LIMIT, useStats } from '../hooks/useStats'
 import { useSync } from '../hooks/useSync'
+import { openingsLink } from '../openingParams'
 
 export function Painel() {
   const { health } = useLayoutContext()
   const username = health.kind === 'ok' ? health.username : null
   const enabled = Boolean(username)
 
-  const [filters, setFilters] = useState<FilterValues>(NO_FILTERS)
+  // Os filtros ficam na URL (ADR-009): recarregar e Voltar os restauram.
+  const [params, setParams] = useSearchParams()
+  const filters = readFilterValues(params)
+  const setFilters = (values: FilterValues) => setParams(filterValuesToParams(values))
+  const { index, version: indexVersion } = useIndexStatus(enabled)
   const [reloadKey, setReloadKey] = useState(0)
   const reload = useCallback(() => setReloadKey((n) => n + 1), [])
 
@@ -38,7 +52,7 @@ export function Painel() {
   const color = filters.color || undefined
   const from = periodStart(filters.period)
   const time_class = filters.timeClass || undefined
-  const stats = useStats(enabled, { color, from, time_class }, reloadKey)
+  const stats = useStats(enabled, { color, from, time_class }, `${reloadKey}:${indexVersion}`)
   const errors = useErrorStats(enabled, { from, time_class }, `${reloadKey}:${analysisVersion}`)
   const sync = useSync({ enabled, reloadKey, onFinished: reload })
   const analysis = useAnalysis({ enabled, reloadKey, onProgress: onAnalysisProgress })
@@ -73,10 +87,12 @@ export function Painel() {
               <p>
                 {lastSuccess
                   ? 'A sincronização não encontrou partidas de xadrez padrão para este usuário.'
-                  : 'Clique em "Sincronizar partidas" para baixar o seu histórico do Chess.com.'}
+                  : 'Clique em “Sincronizar partidas” para baixar o seu histórico do Chess.com.'}
               </p>
             </Notice>
           )}
+
+          <IndexNotice index={index} />
 
           <AnalysisPanel
             status={analysis.status}
@@ -128,6 +144,10 @@ export function Painel() {
                         ? `Mostrando as ${OPENINGS_LIMIT} aberturas mais jogadas.`
                         : undefined
                     }
+                    moreHref={openingsLink({
+                      color: color ?? 'white',
+                      filters: { from, time_class },
+                    })}
                   />
                 </div>
                 <div className="dashboard-side">

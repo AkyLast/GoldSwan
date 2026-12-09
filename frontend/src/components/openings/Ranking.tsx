@@ -88,8 +88,13 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
                 <td>
                   <span className="cell-count">{formatNumber(opening.games)}</span>
                   <span className="visually-hidden">{resultsText(opening)}</span>
-                  <span className="support" aria-hidden="true">
-                    {opening.wins} V · {opening.draws} E · {opening.losses} D
+                  {/* Em tela estreita cada resultado ocupa uma linha, sem quebrar no meio. */}
+                  <span className="support record" aria-hidden="true">
+                    <span>{opening.wins} V</span>
+                    <span className="sep"> · </span>
+                    <span>{opening.draws} E</span>
+                    <span className="sep"> · </span>
+                    <span>{opening.losses} D</span>
                   </span>
                 </td>
                 <td>

@@ -63,14 +63,17 @@ export function Study({ color, filters, position, move, page, version, observe }
   }
   const advance = (uci: string) => canAdvance && goTo([...ucis, uci])
 
-  function setGamesParam(name: 'move' | 'page', value: string) {
-    setParams((current) => {
-      const next = new URLSearchParams(current)
-      if (value) next.set(name, value)
-      else next.delete(name)
-      if (name === 'move') next.delete('page')
-      return next
-    })
+  function setGamesParam(name: 'move' | 'page', value: string, replace = false) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        if (value) next.set(name, value)
+        else next.delete(name)
+        if (name === 'move') next.delete('page')
+        return next
+      },
+      { replace },
+    )
   }
 
   // Ao mudar de posição, o foco vai para o título dela (o botão clicado deixa de existir).
@@ -220,7 +223,7 @@ export function Study({ color, filters, position, move, page, version, observe }
         version={version}
         observe={observe}
         onMove={(uci) => setGamesParam('move', uci)}
-        onPage={(target) => setGamesParam('page', target > 1 ? String(target) : '')}
+        onPage={(target, replace) => setGamesParam('page', target > 1 ? String(target) : '', replace)}
       />
     </>
   )

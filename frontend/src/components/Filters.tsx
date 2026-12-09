@@ -17,6 +17,30 @@ export const TIME_CLASSES: { value: TimeClass; label: string }[] = [
   { value: 'daily', label: 'Diária' },
 ]
 
+const PERIODS: readonly Period[] = ['30', '90', '365']
+const COLORS: readonly string[] = ['white', 'black']
+
+/** Lê os filtros do Painel da URL (`color`, `period`, `time_class`), ignorando valores inválidos. */
+export function readFilterValues(params: URLSearchParams): FilterValues {
+  const color = params.get('color') ?? ''
+  const period = params.get('period') as Period
+  const timeClass = params.get('time_class') ?? ''
+  return {
+    color: COLORS.includes(color) ? (color as Color) : '',
+    period: PERIODS.includes(period) ? period : 'all',
+    timeClass: TIME_CLASSES.some(({ value }) => value === timeClass) ? (timeClass as TimeClass) : '',
+  }
+}
+
+/** Só o que difere do padrão vai para a URL. */
+export function filterValuesToParams(values: FilterValues): URLSearchParams {
+  const params = new URLSearchParams()
+  if (values.color) params.set('color', values.color)
+  if (values.period !== 'all') params.set('period', values.period)
+  if (values.timeClass) params.set('time_class', values.timeClass)
+  return params
+}
+
 interface FiltersProps {
   values: FilterValues
   onChange: (values: FilterValues) => void

@@ -272,7 +272,7 @@ describe('App', () => {
     const view = renderApp()
     expect(await screen.findByText('Nenhuma partida por aqui ainda')).toBeInTheDocument()
     expect(
-      screen.getByText('Clique em "Sincronizar partidas" para baixar o seu histórico do Chess.com.'),
+      screen.getByText('Clique em “Sincronizar partidas” para baixar o seu histórico do Chess.com.'),
     ).toBeInTheDocument()
     expect(screen.getByText('Analise partidas para ver onde você mais erra.')).toBeInTheDocument()
 
@@ -511,7 +511,7 @@ describe('App', () => {
     expect(await screen.findByText('Nenhuma partida com esses filtros.')).toBeInTheDocument()
   })
 
-  it('navega pelas rotas de placeholders e redireciona rota desconhecida para o painel', async () => {
+  it('navega pelas rotas de placeholders e avisa quando a rota não existe', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: null })
@@ -524,7 +524,9 @@ describe('App', () => {
     expect(screen.getByText('Em breve')).toBeInTheDocument()
 
     const view = renderApp('/desconhecida')
-    expect(await screen.findByRole('heading', { name: 'Olá' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Página não encontrada' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ir para o Painel' })).toHaveAttribute('href', '/')
+    await waitFor(() => expect(document.title).toBe('Página não encontrada · Treinador'))
     view.unmount()
   })
 

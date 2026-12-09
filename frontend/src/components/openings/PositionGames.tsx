@@ -23,7 +23,7 @@ interface PositionGamesProps extends IndexProps {
   options: MoveRef[]
   page: number
   onMove: (uci: string) => void
-  onPage: (page: number) => void
+  onPage: (page: number, replace?: boolean) => void
 }
 
 export function PositionGames(props: PositionGamesProps) {

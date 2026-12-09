@@ -181,6 +181,12 @@ a:hover {
   flex-direction: column;
   gap: var(--space-gap);
   min-width: 0;
+  /* Em tela larga o conteúdo não se estica: fica com largura de leitura, centralizado.
+     width: 100% é necessário: abaixo de 900px o .app é uma coluna, e a margem automática no
+     eixo cruzado desliga o esticamento, deixando o main com a largura do conteúdo. */
+  width: 100%;
+  max-width: var(--size-content-max);
+  margin-inline: auto;
   padding: var(--space-page);
 }
 
@@ -197,6 +203,11 @@ a:hover {
 .page-subtitle {
   margin-top: 6px;
   color: var(--color-text-muted);
+}
+
+/* Botão solto num card tem o tamanho do texto, como os de erro dentro dos avisos. */
+.card > .button {
+  align-self: flex-start;
 }
 
 .button {
@@ -593,5 +604,61 @@ a:hover {
 
   .cell-rate {
     white-space: normal;
+  }
+
+  /* Abertura, Partidas e Aproveitamento precisam caber sem rolar: a cor sai da coluna e vai
+     para baixo do nome (data-color), e o aproveitamento encolhe. */
+  .openings-table,
+  .ranking-table {
+    min-width: 0;
+  }
+
+  .openings-table th,
+  .openings-table td,
+  .ranking-table th,
+  .ranking-table td {
+    padding-right: 8px;
+  }
+
+  .openings-table th:last-child,
+  .openings-table td:last-child,
+  .ranking-table th:last-child,
+  .ranking-table td:last-child {
+    padding-right: 0;
+  }
+
+  .openings-table .col-color {
+    display: none;
+  }
+
+  .openings-table tbody th::after {
+    content: attr(data-color);
+    display: block;
+    margin-top: 12px; /* o link do nome tem margem negativa (alvo de 44px) */
+    font-size: var(--font-size-support);
+    font-weight: 400;
+    color: var(--color-text-muted);
+  }
+
+  .score {
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .score-track {
+    min-width: 20px;
+  }
+
+  .score-value {
+    min-width: 36px;
+  }
+
+  .record {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .record .sep {
+    display: none;
   }
 }

@@ -8,7 +8,8 @@ export interface StatsQuery {
   time_class?: TimeClass
 }
 
-export const OPENINGS_LIMIT = 50
+/** O Painel mostra só as mais jogadas; a lista inteira fica em Aberturas. */
+export const OPENINGS_LIMIT = 10
 
 interface Stats {
   summary: Summary
@@ -22,7 +23,7 @@ interface StatsState {
   error: ApiError | null
 }
 
-export function useStats(enabled: boolean, query: StatsQuery, reloadKey: number) {
+export function useStats(enabled: boolean, query: StatsQuery, reloadKey: number | string) {
   const { color, from, time_class } = query
   const key = JSON.stringify([color, from, time_class, reloadKey])
   const [state, setState] = useState<StatsState>({ key: '', data: null, error: null })

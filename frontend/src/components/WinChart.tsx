@@ -3,7 +3,8 @@ import type { Classification, GameMove } from '../api/types'
 import { CLASSIFICATIONS, formatChance, notation } from '../chess'
 
 const HEIGHT = 140
-const PAD = { top: 8, right: 8, bottom: 8, left: 34 }
+// A margem esquerda deixa o marcador do ply 0 (raio 7) fora do rótulo "50%" do eixo.
+const PAD = { top: 8, right: 8, bottom: 8, left: 44 }
 
 interface WinChartProps {
   moves: GameMove[]
@@ -92,7 +93,7 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
               y2={y(value)}
               className={value === 50 ? 'chart-middle' : 'chart-grid'}
             />
-            <text x={PAD.left - 6} y={y(value) + 4} textAnchor="end" className="chart-axis">
+            <text x={PAD.left - 10} y={y(value) + 4} textAnchor="end" className="chart-axis">
               {value}%
             </text>
           </g>
