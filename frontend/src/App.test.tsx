@@ -519,8 +519,8 @@ describe('App', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    renderApp('/aberturas')
-    expect(await screen.findByRole('heading', { name: 'Aberturas' })).toBeInTheDocument()
+    renderApp('/treino')
+    expect(await screen.findByRole('heading', { name: 'Treino' })).toBeInTheDocument()
     expect(screen.getByText('Em breve')).toBeInTheDocument()
 
     const view = renderApp('/desconhecida')

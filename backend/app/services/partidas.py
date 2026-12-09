@@ -8,7 +8,7 @@ import chess
 import chess.pgn
 
 from app.db.models import Game
-from app.services.aberturas import UNKNOWN, opening_family, opening_name
+from app.services.aberturas import UNKNOWN
 
 # Códigos de resultado do Chess.com que significam empate.
 DRAW_CODES = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"}
@@ -54,9 +54,6 @@ def to_game(raw: dict, username: str) -> Game | None:
         raise UserNotInGame
     user, opponent = raw[color], raw[opponent_color]
 
-    eco_url = headers.get("ECOUrl")
-    name = opening_name(eco_url)
-
     return Game(
         username=username,
         uuid=raw.get("uuid") or raw["url"],  # identificador único
@@ -71,10 +68,11 @@ def to_game(raw: dict, username: str) -> Game | None:
         rated=bool(raw.get("rated")),
         time_class=raw["time_class"],
         time_control=raw.get("time_control", ""),
-        eco=headers.get("ECO") if name != UNKNOWN else None,
-        eco_url=eco_url,
-        opening_name=name,
-        opening_family=opening_family(name),
+        # Nome e família saem dos lances, em services/indice.py (apply_index).
+        eco=None,
+        eco_url=headers.get("ECOUrl"),
+        opening_name=UNKNOWN,
+        opening_family=UNKNOWN,
         pgn=pgn,
         raw_json=json.dumps({key: value for key, value in raw.items() if key != "pgn"}),
     )

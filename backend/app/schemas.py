@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Color = Literal["white", "black"]
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
@@ -276,3 +276,182 @@ class GameAnalysisRequest(BaseModel):
     game_id: int
     analysis_status: Literal["queued", "analyzing", "done"]
     analysis: AnalysisStatus
+
+
+# --- Etapa 4: árvore de aberturas e repertório ---
+
+
+class IndexStatus(BaseModel):
+    state: Literal["running", "idle", "failed"]
+    total_games: int
+    pending_games: int
+
+
+class IndexResponse(BaseModel):
+    index: IndexStatus
+
+
+class OpeningInfo(BaseModel):
+    eco: str
+    name: str
+    family: str
+
+
+class RankedOpening(BaseModel):
+    family: str
+    eco: str | None
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score: float
+    line: list[MoveRef]
+
+
+class Ranking(IndexResponse):
+    color: Color
+    openings: list[RankedOpening]
+
+
+class PositionStats(BaseModel):
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score: float | None
+    ended_here: int
+
+
+class TreeMove(BaseModel):
+    uci: str
+    san: str
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    score: float | None
+    avg_win_chance: float | None
+    analyzed_games: int
+    in_theory: bool
+    in_repertoire: bool
+    opening: OpeningInfo | None
+
+
+class TheoryExit(BaseModel):
+    ply: int
+    move_number: int
+    by_user: bool
+    uci: str
+    san: str
+
+
+class TheoryExitExample(BaseModel):
+    game_id: int
+    ply: int
+
+
+class TheoryExitRow(TheoryExit):
+    line: list[MoveRef]  # caminho, na partida de exemplo, até a posição de onde saiu
+    games: int
+    score: float
+    example: TheoryExitExample
+
+
+class TheoryExits(BaseModel):
+    by_user: int
+    by_opponent: int
+    none: int
+    top: list[TheoryExitRow]
+
+
+class PositionDetail(IndexResponse):
+    color: Color
+    line: list[MoveRef]
+    fen: str
+    user_to_move: bool
+    in_theory: bool
+    opening: OpeningInfo | None
+    stats: PositionStats
+    repertoire_move: MoveRef | None
+    moves: list[TreeMove]
+    theory_exits: TheoryExits
+
+
+class PositionGame(BaseModel):
+    id: int
+    end_time: datetime
+    opponent: str
+    opponent_rating: int | None
+    result: Result
+    time_class: str
+    opening_name: str
+    ply: int
+    move: MoveRef | None
+    theory_exit: TheoryExit | None
+
+
+class PositionGameList(IndexResponse):
+    total: int
+    limit: int
+    offset: int
+    games: list[PositionGame]
+
+
+class RepertoireRequest(BaseModel):
+    color: Color
+    line: list[str] = Field(max_length=39)
+    move: str
+
+
+class RepertoireSaved(BaseModel):
+    color: Color
+    line: list[MoveRef]
+    fen: str
+    move: MoveRef
+    updated_at: datetime
+
+
+class RepertoireEntry(BaseModel):
+    line: list[MoveRef]
+    fen: str
+    move: MoveRef
+    opening: OpeningInfo | None
+    followed: int
+    deviated: int
+    updated_at: datetime
+
+
+class Repertoire(IndexResponse):
+    color: Color
+    entries: list[RepertoireEntry]
+
+
+class RepertoireRemoved(BaseModel):
+    removed: bool
+
+
+class DeviationGame(BaseModel):
+    id: int
+    end_time: datetime
+    opponent: str
+    result: Result
+    time_class: str
+
+
+class Deviation(BaseModel):
+    game: DeviationGame
+    ply: int
+    move_number: int
+    line: list[MoveRef]
+    played: MoveRef
+    expected: MoveRef
+
+
+class DeviationList(IndexResponse):
+    color: Color
+    marked_positions: int
+    games_reached: int
+    total: int
+    limit: int
+    offset: int
+    deviations: list[Deviation]

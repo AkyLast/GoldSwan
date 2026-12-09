@@ -21,6 +21,7 @@ from app.services.chesscom import (
     RateLimited,
     UserNotFound,
 )
+from app.services.indice import apply_index
 from app.services.partidas import UserNotInGame, to_game
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,7 @@ class SyncManager:
                     if game is None:
                         ignored += 1
                     elif game.uuid not in known:  # já salvas não são duplicadas
+                        apply_index(game)  # nome da abertura e posições da árvore
                         session.add(game)
                         known.add(game.uuid)
                         added += 1

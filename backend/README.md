@@ -1,7 +1,8 @@
 # Back-end do GoldFish
 
 API FastAPI que baixa as partidas do Chess.com para um SQLite, calcula estatísticas de abertura,
-analisa os lances com o Stockfish e entrega as partidas lance a lance para o tabuleiro.
+analisa os lances com o Stockfish, entrega as partidas lance a lance para o tabuleiro e monta a árvore de
+aberturas com o repertório do usuário.
 O contrato com o front está em [`../docs/API.md`](../docs/API.md).
 
 ## Instalar e rodar
@@ -32,9 +33,15 @@ curl http://127.0.0.1:8000/api/stats/worst-moves
 curl "http://127.0.0.1:8000/api/games?limit=5"                # lista de partidas
 curl http://127.0.0.1:8000/api/games/1                        # lances de uma partida
 curl -X POST http://127.0.0.1:8000/api/games/1/analysis       # analisar só ela, já
+
+curl "http://127.0.0.1:8000/api/openings/ranking?color=white"                 # aberturas por família
+curl "http://127.0.0.1:8000/api/openings/position?color=white&line=d2d4,d7d5" # um nó da árvore
+curl -X PUT http://127.0.0.1:8000/api/repertoire -H 'Content-Type: application/json' \
+     -d '{"color":"white","line":["d2d4","d7d5"],"move":"c1f4"}'              # marcar um lance
+curl "http://127.0.0.1:8000/api/repertoire/deviations?color=white"            # onde você desviou
 ```
 
-Rode um único processo do servidor: o andamento da sincronização e da análise fica em memória.
+Rode um único processo do servidor: o andamento da sincronização, da análise e do preenchimento fica em memória.
 
 ## Onde cada coisa fica
 
@@ -43,10 +50,16 @@ Rode um único processo do servidor: o andamento da sincronização e da anális
 | `app/main.py` | `create_app`: liga configuração, banco, serviços e rotas |
 | `app/config.py` | leitura do `.env` da raiz |
 | `app/schemas.py` | formatos das respostas |
-| `app/api/` | rotas (`health`, `sync`, `analysis`, `stats`, `games`), dependências e erros |
+| `app/api/` | rotas (`health`, `sync`, `analysis`, `stats`, `games`, `openings`, `repertoire`), dependências e erros |
 | `app/services/chesscom.py` | cliente HTTP do Chess.com (User-Agent, espera em 429) |
 | `app/services/partidas.py` | JSON do Chess.com → linha de `games`; o que é ignorado |
-| `app/services/aberturas.py` | nome e família da abertura a partir do `ECOUrl` |
+| `app/services/aberturas.py` | base de teoria: posições, nomes e regra de família |
+| `app/services/indice.py` | uma partida: do PGN ao nome, às posições e à saída da teoria |
+| `app/services/preenchimento.py` | indexa em segundo plano as partidas já salvas |
+| `app/services/linha.py` | a "linha" (lances desde o início) que identifica uma posição |
+| `app/services/arvore.py` | ranking, uma posição da árvore e as partidas dela |
+| `app/services/repertorio.py` | marcas de repertório e desvios |
+| `app/aberturas_base/` | cópia versionada de `lichess-org/chess-openings` (CC0; ver `ORIGEM.md`) |
 | `app/services/sincronizacao.py` | download em background e controle de meses |
 | `app/services/estatisticas.py` | resumo e aberturas |
 | `app/services/classificador.py` | chance de vitória, perda, classificação e fase (funções puras) |
@@ -56,7 +69,7 @@ Rode um único processo do servidor: o andamento da sincronização e da anális
 | `app/services/estatisticas_erros.py` | resumo de erros e piores lances |
 | `app/services/consulta_partidas.py` | lista paginada e detalhe (lances e FENs saem do PGN) |
 | `app/reclassificar.py` | recalcula perdas e fases sem o motor |
-| `app/db/` | conexão e tabelas (`games`, `archive_months`, `sync_info`, `game_analyses`, `moves`) |
+| `app/db/` | conexão e tabelas (`games`, `game_positions`, `repertoire_moves`, `archive_months`, `sync_info`, `game_analyses`, `moves`) |
 | `app/db/migrations/` | migrações do Alembic (histórico do esquema) |
 | `data/treinador.db` | banco (criado ao subir; não vai para o git) |
 | `tests/` | testes (`uv run pytest`) |
@@ -160,4 +173,34 @@ corrida, a fila, as partidas nos motores, o número de threads e o estado só mu
 
 **Lista de partidas**: sempre três consultas (total, página e contagem de erros), sem uma consulta por partida.
 
-**Ainda fora**: tema tático, puzzles e reanálise em outra profundidade.
+## Árvore de aberturas e repertório
+
+O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md), seção "Etapa 4".
+
+**A ideia**: uma posição é a sua EPD (os 4 primeiros campos da FEN). Para cada partida, `game_positions`
+guarda uma linha por posição visitada (até 40 meios-lances) com o lance feito nela. A árvore é uma consulta
+"todas as linhas com esta EPD", somada na hora: não há tabela de totais, e por isso os filtros e as
+transposições saem de graça.
+
+**Tabelas (migração `0003`)**
+
+- `game_positions`: `game_id`, `ply`, `epd`, `uci`, `san`; índice por `epd`.
+- `repertoire_moves`: um lance por `(username, color, epd)`, com a linha usada ao marcar.
+- colunas novas em `games`: `index_version`, `family_line`, `theory_plies` e `theory_exit_*`.
+
+A migração só acrescenta colunas e tabelas (cerca de 1 s com 10 mil partidas). O preenchimento é separado.
+
+**Preenchimento** (`services/preenchimento.py`): uma thread iniciada quando o app sobe. Lê um lote de 100
+partidas, calcula sem transação aberta e grava numa transação curta, para a sincronização e a análise
+conseguirem escrever no meio. A partida só ganha `index_version` junto com as posições, então parar a
+qualquer momento é seguro. Desligar o servidor espera no máximo 2 s.
+
+**Mudou a base ou a regra de nome/posições?** Aumente `INDEX_VERSION` em `services/indice.py`: as partidas
+são reindexadas na próxima subida, sem baixar de novo.
+
+**Em testes**: o preenchimento começa com `with TestClient(app)`; espere com
+`app.state.index_manager.wait()`. Partidas inseridas à mão com nomes inventados precisam de
+`index_version=INDEX_VERSION`, senão são recalculadas a partir do PGN. Para criar partidas já indexadas,
+use `indice.apply_index(game)`.
+
+**Ainda fora**: tema tático, puzzles, reanálise em outra profundidade e o Explorador do Lichess.

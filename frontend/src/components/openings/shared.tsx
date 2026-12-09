@@ -1,0 +1,100 @@
+import { useEffect } from 'react'
+import type { Indexed, ResultCount } from '../../api/types'
+import type { ApiError } from '../../api/client'
+import { formatCount, formatScore } from '../../format'
+import { Notice } from '../Notice'
+
+export const OPENINGS_PAGE_SIZE = 20
+
+/** O que cada visão recebe para acompanhar o preenchimento. */
+export interface IndexProps {
+  version: number
+  observe: (index: Indexed['index']) => void
+}
+
+/** Repassa o `index` de uma resposta para o acompanhamento. */
+export function useObserveIndex(data: Indexed | null, observe: IndexProps['observe']) {
+  useEffect(() => {
+    if (data) observe(data.index)
+  }, [data, observe])
+}
+
+export function RequestError({
+  title,
+  error,
+  onRetry,
+}: {
+  title: string
+  error: ApiError
+  onRetry: () => void
+}) {
+  return (
+    <Notice title={title} tone="danger">
+      <p>{error.message}</p>
+      <button type="button" className="button button-secondary" onClick={onRetry}>
+        Tentar de novo
+      </button>
+    </Notice>
+  )
+}
+
+export function resultsText({ wins, draws, losses }: ResultCount): string {
+  return [
+    formatCount(wins, 'vitória', 'vitórias'),
+    formatCount(draws, 'empate', 'empates'),
+    formatCount(losses, 'derrota', 'derrotas'),
+  ].join(', ')
+}
+
+export function recordText(record: ResultCount & { score: number | null }): string {
+  return [
+    formatCount(record.games, 'partida', 'partidas'),
+    resultsText(record),
+    `aproveitamento ${formatScore(record.score)}`,
+  ].join(' · ')
+}
+
+export function TheoryBadge({ inTheory }: { inTheory: boolean }) {
+  return (
+    <span className={inTheory ? 'badge' : 'badge badge-neutral'}>
+      {inTheory ? 'Na base' : 'Fora da base'}
+    </span>
+  )
+}
+
+export function Pagination({
+  page,
+  pages,
+  onPage,
+  label,
+}: {
+  page: number
+  pages: number
+  onPage: (page: number) => void
+  label: string
+}) {
+  if (pages <= 1 && page === 1) return null
+  return (
+    <nav className="pagination" aria-label={label}>
+      <button
+        type="button"
+        className="button button-secondary"
+        onClick={() => onPage(Math.max(1, Math.min(page - 1, pages)))}
+        disabled={page <= 1}
+      >
+        Anterior
+      </button>
+      <span className="muted">
+        Página {page} de {pages}
+      </span>
+      <button
+        type="button"
+        className="button button-secondary"
+        onClick={() => onPage(page + 1)}
+        disabled={page >= pages}
+      >
+        Próxima
+      </button>
+    </nav>
+  )
+}

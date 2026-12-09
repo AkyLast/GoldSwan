@@ -11,11 +11,12 @@ import {
 } from '../chess'
 import { TIME_CLASSES } from '../components/Filters'
 import { HealthNotices } from '../components/HealthNotices'
+import { InvalidPeriod } from '../components/InvalidPeriod'
 import { useLayoutContext } from '../components/Layout'
 import { Notice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { formatCount, formatDateTime, formatNumber } from '../format'
-import { readGameFilters } from '../gameFilters'
+import { isPeriodInverted, readGameFilters } from '../gameFilters'
 import { useResource } from '../hooks/useResource'
 
 export const PAGE_SIZE = 20
@@ -37,7 +38,8 @@ export function Partidas() {
   const page = Number.isInteger(askedPage) && askedPage > 1 ? askedPage : 1
 
   const query: GameFilters = { ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }
-  const games = useResource(enabled, JSON.stringify(query), () => getGames(query))
+  const inverted = isPeriodInverted(filters)
+  const games = useResource(enabled && !inverted, JSON.stringify(query), () => getGames(query))
 
   /** Muda um filtro e volta para a primeira página. */
   function setFilter(name: string, value: string) {
@@ -85,7 +87,9 @@ export function Partidas() {
             </div>
           )}
 
-          {games.error ? (
+          {inverted ? (
+            <InvalidPeriod />
+          ) : games.error ? (
             <Notice title="Não foi possível carregar as partidas" tone="danger">
               <p>{games.error.message}</p>
               <button type="button" className="button button-secondary" onClick={games.reload}>

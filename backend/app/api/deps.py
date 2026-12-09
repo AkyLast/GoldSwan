@@ -1,14 +1,18 @@
 """Dependências compartilhadas pelas rotas."""
 
-from collections.abc import Iterator
-from datetime import date
+from collections.abc import Callable, Iterator
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
+from app.schemas import Color, IndexStatus, TimeClass
+from app.services.aberturas import Theory, get_theory
+from app.services.estatisticas import Filters
 from app.services.fila_analise import AnalysisManager
+from app.services.linha import InvalidLine, Line, replay, split_line
 from app.services.sincronizacao import SyncManager
 
 
@@ -57,3 +61,43 @@ def period(
 
 
 PeriodDep = Annotated[tuple[date | None, date | None], Depends(period)]
+
+
+# --- árvore de aberturas e repertório ---
+
+MAX_LINE = 40
+LineQuery = Annotated[str, Query(max_length=300)]  # lances UCI separados por vírgula
+
+
+def color_filters(
+    username: UsernameDep,
+    dates: PeriodDep,
+    color: Color,  # sem valor padrão: obrigatório
+    time_class: TimeClass | None = None,
+) -> Filters:
+    return Filters(username, *dates, time_class, color)
+
+
+def index_status(request: Request, username: UsernameDep, session: SessionDep) -> IndexStatus:
+    return request.app.state.index_manager.status(session, username)
+
+
+def get_clock(request: Request) -> Callable[[], datetime]:
+    return request.app.state.clock
+
+
+def invalid_parameter(reason: str) -> ApiError:
+    return ApiError(422, "invalid_parameter", f"Parâmetro inválido: {reason}.")
+
+
+def read_line(text: str, theory: Theory) -> Line:
+    try:
+        return replay(split_line(text), theory, MAX_LINE)
+    except InvalidLine as error:
+        raise invalid_parameter(str(error)) from None
+
+
+ColorFiltersDep = Annotated[Filters, Depends(color_filters)]
+IndexStatusDep = Annotated[IndexStatus, Depends(index_status)]
+TheoryDep = Annotated[Theory, Depends(get_theory)]
+ClockDep = Annotated[Callable[[], datetime], Depends(get_clock)]

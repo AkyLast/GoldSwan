@@ -31,6 +31,11 @@ export function readGameFilters(params: URLSearchParams): GameFilters {
   return filters as GameFilters
 }
 
+/** "De" depois de "Até": a API recusa. As datas são AAAA-MM-DD, então o texto já ordena. */
+export function isPeriodInverted({ from, to }: { from?: string; to?: string }): boolean {
+  return Boolean(from && to && from > to)
+}
+
 /** Link para a lista de partidas já filtrada. */
 export function gamesLink(filters: Partial<Record<keyof GameFilters, string>>): string {
   const query = new URLSearchParams()

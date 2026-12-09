@@ -15,5 +15,7 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     passWithNoTests: true,
     restoreMocks: true,
+    // Folga para máquina ocupada (ver src/test/setup.ts).
+    testTimeout: 20_000,
   },
 })

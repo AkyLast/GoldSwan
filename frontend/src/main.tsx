@@ -9,6 +9,7 @@ import { App } from './App'
 import './styles/tokens.css'
 import './styles/global.css'
 import './styles/games.css'
+import './styles/openings.css'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Elemento #root não encontrado em index.html')

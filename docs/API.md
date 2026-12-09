@@ -1,4 +1,4 @@
-# API — Etapas 1 a 3
+# API — Etapas 1 a 4
 
 Contrato entre front e back.
 
@@ -6,7 +6,9 @@ Contrato entre front e back.
 - **Etapa 2** (análise com Stockfish e classificação de erros): aprovada e implementada em `backend/`.
   Não altera nada da etapa 1.
 - **Etapa 3** (lista de partidas, tabuleiro e erros): aprovada e implementada em `backend/`.
-  Está no fim do documento; só acrescenta, sem mudar as rotas anteriores.
+  Só acrescenta, sem mudar as rotas anteriores.
+- **Etapa 4** (árvore de aberturas): aprovada e implementada em `backend/`. Está no fim do documento.
+  Rotas novas; nas antigas o formato não muda, mas os nomes de abertura mudam.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -242,18 +244,8 @@ Banco vazio (ou filtro sem partidas): `{ "openings": [] }`.
 
 ### Nome da abertura
 
-O PGN do Chess.com traz `ECO` (código, ex.: `B70`) e `ECOUrl`, mas **não** traz header com o nome
-(confirmado em dezembro de 2026 numa amostra de 119 partidas). Atenção: o campo `eco` do JSON do
-Chess.com é uma URL, não o código.
-
-- O nome sai do final do `ECOUrl`, sem a sequência de lances:
-  `.../openings/Scandinavian-Defense-Mieses-Kotrc-Main-Line-4.g3-Nf6` → "Scandinavian Defense Mieses Kotrc Main Line".
-- A família é o nome cortado no primeiro "Defense", "Game", "Opening", "Gambit", "Attack" ou "System".
-  É uma aproximação e **fragmenta** algumas aberturas: o London System, por exemplo, pode aparecer
-  espalhado em famílias como "London System", "Queens Pawn Opening" e "Indian Game". Fica assim até a
-  etapa 4 (árvore de aberturas).
-- Os nomes ficam em inglês e sem apóstrofos nem hífens originais (vêm assim da URL).
-- Sem abertura identificável: `name: "Desconhecida"`, `eco: null`.
+Desde a etapa 4, nome, família e ECO saem dos **lances**, pela base de teoria: ver "Nome e família" na
+seção da etapa 4. Os cabeçalhos `ECO` e `ECOUrl` do PGN não são mais usados para isso.
 
 ### Resultado
 
@@ -740,3 +732,451 @@ a pedido ou após falha fatal; `message`: "A análise está parando; tente de no
 O protótipo diz também *por que* o lance foi ruim ("o cavalo ficou sem defesa"): isso depende do tema
 tático e fica fora, assim como o botão "Treinar posições parecidas".
 `worst-moves` traz `game.opening_name`; a família vem no passo 2.
+
+---
+
+# Etapa 4 — Árvore de aberturas
+
+Tudo funciona offline: nenhuma chamada externa em execução e sem o Explorador do Lichess.
+
+## Regras da etapa 4
+
+### Base de teoria
+
+[`lichess-org/chess-openings`](https://github.com/lichess-org/chess-openings), commit `48a8c0e` (20/11/2026),
+arquivos `a.tsv` a `e.tsv`, domínio público (CC0, declarado no README de lá). Vai versionada em
+`backend/app/aberturas_base/`, com a origem anotada. São 3865 linhas nomeadas, 7983 posições no total,
+com até 36 meios-lances.
+
+- **Posição** = os 4 primeiros campos da FEN (EPD: peças, vez, roque e en passant só quando a captura é
+  legal). Duas ordens de lances que chegam à mesma EPD são a mesma posição (transposições contam).
+- **Na teoria** (`in_theory`): a posição está em **alguma** linha da base, nomeada ou intermediária.
+  Um lance está na teoria quando a posição **resultante** está, mesmo que a base não liste aquela ordem.
+- "Na teoria" quer dizer "consta na base de nomes", **não** "é um bom lance": há gambitos duvidosos nela, e
+  posições comuns podem faltar (ex.: depois de `1.d4 d5 2.Bf4 Nf6` a posição não consta, e com `3.Nf3`
+  volta a constar). Sugestão de texto na tela: "na base" / "fora da base".
+
+### Nome e família
+
+O nome de uma partida (e o de uma linha) é o da **posição nomeada mais profunda** por onde ela passou,
+nos primeiros 40 meios-lances. `eco` vem da mesma entrada. Substitui o nome tirado do `ECOUrl`.
+
+A família é o nome antes de `": "`, sem o sufixo `", with ..."`. Uma única exceção: quando esse começo é
+genérico (`Queen's Pawn Game` ou `Indian Defense`) e a primeira variação é um destes sistemas, a família é
+o sistema:
+
+| Primeira variação | Família |
+|---|---|
+| `London System`, `Accelerated London System` | `London System` |
+| `Colle System` | `Colle System` |
+| `Torre Attack` | `Torre Attack` |
+
+Conferido na base:
+
+| Lances | `opening_name` | `opening_family` |
+|---|---|---|
+| `1.d4 d5 2.Bf4` | Queen's Pawn Game: Accelerated London System | London System |
+| `1.d4 d5 2.Nf3 Nf6 3.Bf4` | Queen's Pawn Game: London System | London System |
+| `1.d4 Nf6 2.Bf4` | Indian Defense: Accelerated London System | London System |
+| `1.d4 Nf6 2.Nf3 g6 3.Bf4` | London System | London System |
+| `1.d4 d5 2.c4` | Queen's Gambit | Queen's Gambit |
+| `1.d4 d5 2.c4 dxc4` | Queen's Gambit Accepted | Queen's Gambit Accepted |
+| `1.d4 d5 2.c4 e6` | Queen's Gambit Declined | Queen's Gambit Declined |
+| `1.Nf3 Nf6 2.c4 e6 3.Nc3 d5 4.d4` (transposição) | Queen's Gambit Declined: Three Knights Variation | Queen's Gambit Declined |
+| `1.d4 d5 2.c4 c6` | Slav Defense | Slav Defense |
+| `1.e4 c5 2.c3` | Sicilian Defense: Alapin Variation | Sicilian Defense |
+| `1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6` | Sicilian Defense: Najdorf Variation | Sicilian Defense |
+
+- Aceito, recusado e Eslava ficam separados (a base já os separa).
+- Todo primeiro lance tem nome: `Desconhecida` (`eco: null`) fica só para partida sem lances.
+- Os nomes passam a ter apóstrofos, hífens, acentos e `:` (`Caro-Kann Defense`, `Réti Opening`).
+
+**Efeito nas rotas das etapas 1 a 3:** o formato não muda, mas os **valores** de `opening_name`,
+`opening_family`, `eco` e `most_played_opening` mudam. Um link salvo com `?opening=<nome antigo>` deixa de
+achar partidas. Partidas já salvas são recalculadas do PGN, sem baixar de novo (ver "Preenchimento").
+
+### O que entra na árvore
+
+- Todas as partidas do usuário, analisadas ou não, lidas do PGN.
+- Só as posições antes dos primeiros **40 meios-lances** (20 de cada lado).
+- Se uma partida repete uma posição, vale só a **primeira** passagem.
+- Partida que terminou numa posição (antes do limite) conta nela, sem lance seguinte.
+- PGN com trecho ilegível: entram os lances até onde foi possível ler.
+
+### Linha (`line`)
+
+As rotas identificam a posição pelo caminho até ela: lances em UCI separados por vírgula, a partir da
+posição inicial (`line=d2d4,d7d5`). Vazio = posição inicial. Máximo de 40 lances. Promoção: `e7e8q`.
+
+- Os **números** (partidas, lances, repertório) são da **posição**: somam todas as ordens de lances.
+- A `line` serve para o caminho mostrado na tela, o nome herdado e o link.
+
+### Estatísticas de um lance
+
+- `games`, `wins`, `draws`, `losses`, `score`: do ponto de vista do usuário, como nas outras rotas.
+  Em lance do adversário, é o resultado **do usuário** contra aquele lance.
+- `avg_win_chance`: média da chance de vitória **do usuário** (0 a 100, uma casa) logo **depois** do lance,
+  só nas partidas analisadas (`done`). Mesma fórmula da etapa 2, então mate vale 100 ou 0 sem distorcer.
+  Não se faz média de centipeões. `null` se nenhuma foi analisada.
+- `analyzed_games`: quantas partidas entraram nessa média.
+
+### Saída da teoria
+
+De cada partida, a saída é o lance jogado a partir da **última** posição dela que consta na base (se saiu e
+voltou por transposição, vale a última). Partida que terminou ainda na base não tem saída (`null`).
+
+**Saída desconhecida:** se a leitura parou ainda na base sem a partida ter terminado ali (lance ilegal no
+PGN, ou limite de 40 meios-lances), `theory_exit` é `null` e a partida não entra em `by_user`,
+`by_opponent` nem `none`. Por isso a soma dos três pode ser **menor** que `stats.games`.
+
+### Repertório e desvio
+
+- O usuário marca, por cor, **um** lance dele por posição (qualquer lance legal). Nada é inferido.
+- **Desvio:** partida daquela cor que passou por uma posição marcada, com o usuário na vez, e seguiu com
+  outro lance. Conta uma vez por partida: o **primeiro** desvio.
+- Vale para todo o histórico, inclusive partidas anteriores à marcação. É calculado na consulta: trocar ou
+  remover uma marca atualiza tudo na hora.
+- Partida que terminou na posição marcada, sem o usuário jogar, não segue nem desvia.
+
+## Preenchimento (índice de posições)
+
+- Partida nova é indexada (nome, família e posições) na própria sincronização.
+- Partidas já salvas são indexadas numa thread em segundo plano quando o app sobe, em lotes, sem atrasar a
+  subida. Se interrompida, continua de onde parou. Mudou a base ou a regra de família, tudo é refeito.
+- Estimativa para 10 mil partidas: de 2 a 6 minutos (medido nesta máquina, com HD).
+- Enquanto isso, as rotas desta etapa respondem `200` com **números parciais** (só as indexadas); as rotas
+  antigas mostram o nome antigo nas pendentes.
+
+Todas as respostas `GET` desta etapa trazem `index`:
+
+```json
+{ "state": "running", "total_games": 3200, "pending_games": 1400 }
+```
+
+| `state` | Significado |
+|---|---|
+| `running` | preenchendo; mostrar aviso e consultar de novo em alguns segundos |
+| `idle` | nada rodando (com `pending_games: 0`, está completo) |
+| `failed` | parou por erro (ver o log); é retomado quando o app reiniciar |
+
+Contagens só do usuário configurado. Uma partida que não puder ser lida é marcada como processada (com o
+que foi possível), para não travar o preenchimento.
+
+## Filtros e erros comuns
+
+`color` (`white` ou `black`, a cor do usuário) é **obrigatório** em todas as rotas desta etapa. Onde a
+tabela da rota disser "filtros", valem `time_class`, `from` e `to`, como em `/api/stats/summary`.
+
+**Erros de todas:** `409 user_not_configured`; `422 invalid_parameter` (falta `color`, filtro inválido,
+`line` com lance ilegal ou longa demais). Não há código de erro novo. Banco vazio não é erro.
+
+---
+
+## GET /api/openings/index
+
+Só o estado do preenchimento (sem parâmetros; não exige `color`).
+
+```json
+{ "index": { "state": "idle", "total_games": 3200, "pending_games": 0 } }
+```
+
+---
+
+## GET /api/openings/ranking
+
+Porta de entrada da árvore: uma linha por família, da mais jogada para a menos jogada (empate: nome).
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `color` (obrigatório) | `white`, `black` | — |
+| filtros | `time_class`, `from`, `to` | todos |
+| `min_games` | inteiro ≥ 1 | `1` |
+| `limit` | 1 a 500 | `50` |
+
+`GET /api/openings/ranking?color=white&time_class=rapid`
+
+```json
+{
+  "color": "white",
+  "openings": [
+    {
+      "family": "London System",
+      "eco": "D00",
+      "games": 84,
+      "wins": 45,
+      "draws": 6,
+      "losses": 33,
+      "score": 0.5714,
+      "line": [
+        { "uci": "d2d4", "san": "d4" },
+        { "uci": "d7d5", "san": "d5" },
+        { "uci": "c1f4", "san": "Bf4" }
+      ]
+    }
+  ],
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+}
+```
+
+- `line` é o caminho **mais frequente nas suas partidas** até entrar na família: abra a árvore nele.
+- `eco` é o código mais frequente do grupo. `Desconhecida` não entra.
+- Sem partidas: `"openings": []`.
+
+---
+
+## GET /api/openings/position
+
+A rota da árvore e da tela de estudo: uma posição e os lances a partir dela.
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `color` (obrigatório) | `white`, `black` | — |
+| `line` | lances UCI separados por vírgula | posição inicial |
+| filtros | `time_class`, `from`, `to` | todos |
+
+`GET /api/openings/position?color=white&line=d2d4,d7d5`
+
+```json
+{
+  "color": "white",
+  "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" } ],
+  "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+  "user_to_move": true,
+  "in_theory": true,
+  "opening": { "eco": "D00", "name": "Queen's Pawn Game", "family": "Queen's Pawn Game" },
+  "stats": { "games": 120, "wins": 62, "draws": 9, "losses": 49, "score": 0.5542, "ended_here": 1 },
+  "repertoire_move": { "uci": "c1f4", "san": "Bf4" },
+  "moves": [
+    {
+      "uci": "c1f4", "san": "Bf4",
+      "games": 84, "wins": 45, "draws": 6, "losses": 33, "score": 0.5714,
+      "avg_win_chance": 51.8, "analyzed_games": 30,
+      "in_theory": true,
+      "in_repertoire": true,
+      "opening": { "eco": "D00", "name": "Queen's Pawn Game: Accelerated London System", "family": "London System" }
+    },
+    {
+      "uci": "a2a3", "san": "a3",
+      "games": 35, "wins": 17, "draws": 3, "losses": 15, "score": 0.5286,
+      "avg_win_chance": null, "analyzed_games": 0,
+      "in_theory": false,
+      "in_repertoire": false,
+      "opening": { "eco": "D00", "name": "Queen's Pawn Game", "family": "Queen's Pawn Game" }
+    },
+    {
+      "uci": "c2c4", "san": "c4",
+      "games": 0, "wins": 0, "draws": 0, "losses": 0, "score": null,
+      "avg_win_chance": null, "analyzed_games": 0,
+      "in_theory": true,
+      "in_repertoire": false,
+      "opening": { "eco": "D06", "name": "Queen's Gambit", "family": "Queen's Gambit" }
+    }
+  ],
+  "theory_exits": {
+    "by_user": 41,
+    "by_opponent": 70,
+    "none": 9,
+    "top": [
+      {
+        "ply": 3, "move_number": 2, "by_user": true, "uci": "a2a3", "san": "a3",
+        "games": 35, "score": 0.5286,
+        "example": { "game_id": 481, "ply": 3 },
+        "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" } ]
+      }
+    ]
+  },
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+}
+```
+
+(O exemplo mostra só parte dos lances.)
+
+- `moves` junta o que foi **jogado** com as continuações da **teoria nunca jogadas** (`games: 0`).
+  Ordem: `games` decrescente, depois `san`.
+- `user_to_move` diz de quem são os lances da lista: seus (`true`) ou dos adversários (`false`).
+- A linha do filho é `line` + `uci` do lance.
+- `opening` de um lance é o nome da posição resultante; se ela não tem nome, herda o da linha.
+  Na posição inicial, o `opening` da posição é `null`.
+- `stats.games` = soma dos `games` dos lances + `ended_here`.
+- `repertoire_move` não depende dos filtros; `null` sem marca ou quando é a vez do adversário.
+- `theory_exits` considera as partidas que passaram por esta posição: quem saiu da teoria primeiro
+  (`none`: terminaram ainda na base) e os até 10 lances de saída mais comuns. `ply` e `move_number` do
+  lance de saída são os da partida de `example` (a mais recente).
+- Cada item de `top` é uma saída **de uma posição**: o mesmo lance jogado de posições diferentes gera itens
+  diferentes. `line` é o caminho, na partida de `example`, até a posição de onde saiu (sem o lance de saída).
+- Posição nunca jogada (ou banco vazio): `stats` zerado com `score: null`, `moves` só com a teoria,
+  `theory_exits` zerado com `"top": []`. Fora da base e nunca jogada: `"moves": []`.
+
+---
+
+## GET /api/openings/position/games
+
+Partidas reais que passaram pela posição, da mais recente para a mais antiga.
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `color` (obrigatório) | `white`, `black` | — |
+| `line` | como em `/position` | posição inicial |
+| filtros | `time_class`, `from`, `to` | todos |
+| `move` | UCI: só as que seguiram com este lance | todas |
+| `limit`, `offset` | 1 a 100; ≥ 0 | `20`, `0` |
+
+`GET /api/openings/position/games?color=white&line=d2d4,d7d5&move=a2a3&limit=20`
+
+```json
+{
+  "total": 35,
+  "limit": 20,
+  "offset": 0,
+  "games": [
+    {
+      "id": 481,
+      "end_time": "2026-12-02T20:15:00Z",
+      "opponent": "adversario",
+      "opponent_rating": 1265,
+      "result": "loss",
+      "time_class": "rapid",
+      "opening_name": "Queen's Pawn Game",
+      "ply": 3,
+      "move": { "uci": "a2a3", "san": "a3" },
+      "theory_exit": { "ply": 3, "move_number": 2, "by_user": true, "uci": "a2a3", "san": "a3" }
+    }
+  ],
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+}
+```
+
+- `ply` é o do lance jogado **a partir** desta posição (igual a `moves[].ply` de `/api/games/{id}`).
+  Link: `/partidas/{id}?ply={ply}`; para mostrar a própria posição, `ply - 1`.
+- Se a partida terminou ali: `move: null` e `ply` aponta para um lance depois do último
+  (o link deve usar `ply - 1`).
+
+---
+
+## Repertório
+
+### GET /api/repertoire
+
+Todas as marcas de uma cor (`?color=white`), ordenadas pela linha. Sem filtros.
+
+```json
+{
+  "color": "white",
+  "entries": [
+    {
+      "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" } ],
+      "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+      "move": { "uci": "c1f4", "san": "Bf4" },
+      "opening": { "eco": "D00", "name": "Queen's Pawn Game", "family": "Queen's Pawn Game" },
+      "followed": 84,
+      "deviated": 35,
+      "updated_at": "2026-12-08T14:30:00Z"
+    }
+  ],
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+}
+```
+
+`followed` e `deviated` contam, nesta posição, as partidas em que o lance foi ou não o marcado.
+Sem marcas: `"entries": []`.
+
+### PUT /api/repertoire
+
+Salva ou troca o lance de uma posição. Corpo:
+
+```json
+{ "color": "white", "line": ["d2d4", "d7d5"], "move": "c1f4" }
+```
+
+Resposta `200` (nova ou trocada):
+
+```json
+{
+  "color": "white",
+  "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" } ],
+  "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+  "move": { "uci": "c1f4", "san": "Bf4" },
+  "updated_at": "2026-12-08T14:30:00Z"
+}
+```
+
+- Uma marca por posição e cor: chegar por outra ordem de lances e salvar **troca** a mesma marca
+  (e passa a guardar a nova `line`).
+- `line` aqui é uma lista, com até 39 lances.
+- `422 invalid_parameter`: não é a sua vez na posição (`white`: quantidade par de lances na linha; `black`:
+  ímpar), lance ilegal ou corpo incompleto.
+
+### DELETE /api/repertoire
+
+`DELETE /api/repertoire?color=white&line=d2d4,d7d5` remove a marca da posição.
+
+```json
+{ "removed": true }
+```
+
+Sem marca ali: `200` com `"removed": false`.
+
+### GET /api/repertoire/deviations
+
+Partidas que saíram do repertório, da mais recente para a mais antiga.
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `color` (obrigatório) | `white`, `black` | — |
+| filtros | `time_class`, `from`, `to` | todos |
+| `limit`, `offset` | 1 a 100; ≥ 0 | `20`, `0` |
+
+```json
+{
+  "color": "white",
+  "marked_positions": 4,
+  "games_reached": 119,
+  "total": 35,
+  "limit": 20,
+  "offset": 0,
+  "deviations": [
+    {
+      "game": {
+        "id": 481,
+        "end_time": "2026-12-02T20:15:00Z",
+        "opponent": "adversario",
+        "result": "loss",
+        "time_class": "rapid"
+      },
+      "ply": 3,
+      "move_number": 2,
+      "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" } ],
+      "played": { "uci": "a2a3", "san": "a3" },
+      "expected": { "uci": "c1f4", "san": "Bf4" }
+    }
+  ],
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+}
+```
+
+- `games_reached`: partidas (nos filtros) em que o usuário jogou um lance em alguma posição marcada.
+  `total`: quantas delas desviaram.
+- `line` é o caminho **daquela partida** até a posição (para abrir o estudo); `ply` é o do lance desviado
+  (link `/partidas/{id}?ply={ply}`).
+- Sem marcas ou sem desvios: `"deviations": []` e `total: 0`.
+
+---
+
+## Banco (migração `0003`)
+
+Informação para quem implementa; o front não depende disto.
+
+| Mudança | Conteúdo |
+|---|---|
+| tabela `game_positions` | `game_id`, `ply`, `epd`, `uci` (nulo na posição final), `san`; chave `(game_id, ply)`; índice `(epd, game_id, uci)` |
+| índice em `games` | `(username, index_version)`, para contar as pendentes |
+| `games.index_version` | versão do índice aplicada à partida (`0` = pendente) |
+| `games.theory_plies` | meios-lances até a última posição na base |
+| `games.theory_exit_epd`, `theory_exit_uci`, `theory_exit_san` | posição e lance da saída da teoria (nulos se não saiu; posição sem lance = desconhecida) |
+| `games.family_line` | caminho até entrar na família (para o ranking) |
+| tabela `repertoire_moves` | `username`, `color`, `epd`, `uci`, `line`, `updated_at`; chave `(username, color, epd)` |
+
+- A teoria fica em memória (carregada dos TSV em segundo plano); não vira tabela.
+- Agregação na consulta (sem tabela de totais), para os filtros funcionarem. Com 10 mil partidas sintéticas
+  todas analisadas, `/position` na posição inicial (com média de avaliação e saídas da teoria) levou cerca
+  de 0,2 s com 5 mil partidas da cor e 0,35 s com as 10 mil na mesma cor.

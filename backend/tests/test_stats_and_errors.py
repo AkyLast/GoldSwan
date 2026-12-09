@@ -68,6 +68,7 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             pgn=make_pgn(
                 eco="C50",
                 eco_url="https://www.chess.com/openings/Italian-Game-Giuoco-Piano",
+                moves="1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0",
             ),
         ),
         # White, Italian Game (Two Knights), C55, rapid, draw, 2026-12-05 23:59:59
@@ -82,6 +83,7 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             pgn=make_pgn(
                 eco="C55",
                 eco_url="https://www.chess.com/openings/Italian-Game-Two-Knights-Defense",
+                moves="1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 1-0",
             ),
         ),
         # White, Italian Game (Giuoco Piano), C50, blitz, loss, 2026-11-30 23:59:59 (before from=2026-12-01)
@@ -96,6 +98,7 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             pgn=make_pgn(
                 eco="C50",
                 eco_url="https://www.chess.com/openings/Italian-Game-Giuoco-Piano",
+                moves="1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0",
             ),
         ),
         # Black, French Defense, no ECO header, rapid, win, 2026-12-02
@@ -110,9 +113,10 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             pgn=make_pgn(
                 eco=None,
                 eco_url="https://www.chess.com/openings/French-Defense-Advance-Variation",
+                moves="1. e4 e6 2. d4 d5 3. e5 1-0",
             ),
         ),
-        # Black, Caro Kann Defense, B12, bullet, loss, 2026-12-06 00:00:00 (after to=2026-12-05)
+        # Black, Caro-Kann Defense, B12, bullet, loss, 2026-12-06 00:00:00 (after to=2026-12-05)
         make_raw_game(
             uuid="g5",
             white="opp5",
@@ -124,9 +128,10 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             pgn=make_pgn(
                 eco="B12",
                 eco_url="https://www.chess.com/openings/Caro-Kann-Defense",
+                moves="1. e4 c6 2. d4 d5 1-0",
             ),
         ),
-        # Black, Desconhecida (no ECOUrl), rapid, draw, 2026-12-03
+        # Black, Desconhecida (sem lances), rapid, draw, 2026-12-03
         make_raw_game(
             uuid="g6",
             white="opp6",
@@ -135,7 +140,7 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             black_result="50move",
             time_class="rapid",
             end_time=_ts(2026, 12, 3, 10, 0, 0),
-            pgn=make_pgn(eco="A00", eco_url=None),
+            pgn=make_pgn(eco="A00", eco_url=None, moves=""),
         ),
     ]
 
@@ -168,14 +173,14 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             "score": 0.5,
             "most_played_opening": {"name": "Italian Game", "games": 3},
         }
-        # Pretas: 1V, 1E, 1D -> score 0.5; empate em aberturas (1 cada): ordem alfabética escolhe Caro Kann Defense
+        # Pretas: 1V, 1E, 1D -> score 0.5; empate em aberturas (1 cada): ordem alfabética escolhe Caro-Kann Defense
         assert summary["by_color"]["black"] == {
             "total": 3,
             "wins": 1,
             "draws": 1,
             "losses": 1,
             "score": 0.5,
-            "most_played_opening": {"name": "Caro Kann Defense", "games": 1},
+            "most_played_opening": {"name": "Caro-Kann Defense", "games": 1},
         }
         assert summary["total"] == summary["by_color"]["white"]["total"] + summary["by_color"]["black"]["total"]
 
@@ -211,7 +216,7 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
         ).json()["openings"]
         assert openings_var == [
             {
-                "name": "Italian Game Giuoco Piano",
+                "name": "Italian Game: Giuoco Piano",
                 "eco": "C50",
                 "color": "white",
                 "games": 2,
@@ -239,7 +244,7 @@ def test_unknown_opening_excluded_from_most_played_and_can_be_null_with_games(tm
             white_result="resigned",
             black_result="win",
             time_class="rapid",
-            pgn=make_pgn(eco="A00", eco_url=None),
+            pgn=make_pgn(eco="A00", eco_url=None, moves=""),
         ),
         make_raw_game(
             uuid="unk-2",
@@ -248,7 +253,7 @@ def test_unknown_opening_excluded_from_most_played_and_can_be_null_with_games(tm
             white_result="win",
             black_result="checkmated",
             time_class="rapid",
-            pgn=make_pgn(eco=None, eco_url="https://www.chess.com/openings/Undefined"),
+            pgn=make_pgn(eco=None, eco_url=None, moves=""),
         ),
         make_raw_game(
             uuid="sic-1",
@@ -267,7 +272,7 @@ def test_unknown_opening_excluded_from_most_played_and_can_be_null_with_games(tm
             white_result="win",
             black_result="timeout",
             time_class="blitz",
-            pgn=make_pgn(eco=None, eco_url=None),
+            pgn=make_pgn(eco=None, eco_url=None, moves=""),
         ),
     ]
 

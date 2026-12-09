@@ -336,7 +336,8 @@ a:hover {
 }
 
 .score-value {
-  width: 36px;
+  flex: none;
+  min-width: 40px; /* "100%" não cabe em 36px */
   font-weight: 600;
 }
 

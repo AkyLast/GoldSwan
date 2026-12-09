@@ -28,5 +28,13 @@ def create_db_engine(database_url: str) -> Engine:
     def enable_wal(connection, _record):
         # WAL deixa a API ler enquanto a sincronização grava.
         connection.execute("PRAGMA journal_mode=WAL")
+        # Descarrega o WAL no banco a cada ~40 MB (o padrão é ~4 MB). O índice de posições
+        # recebe inserções espalhadas e, descarregando a toda hora, as mesmas páginas eram
+        # regravadas muitas vezes: num HD o preenchimento ficava várias vezes mais lento.
+        connection.execute("PRAGMA wal_autocheckpoint=10000")
+        # Depois de descarregado, o arquivo -wal é reaproveitado sem encolher: ficaria para
+        # sempre do maior tamanho que já teve (uma sincronização grande, ou leituras que
+        # adiam a descarga, podem fazê-lo passar bem dos 40 MB). Isto corta para até 64 MB.
+        connection.execute("PRAGMA journal_size_limit=67108864")  # 64 MB, em bytes
 
     return engine

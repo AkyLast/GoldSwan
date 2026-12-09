@@ -7,7 +7,19 @@ import type {
   GameFilters,
   GamesPage,
   Health,
+  Color,
+  Deviations,
+  DeviationsQuery,
+  IndexStatus,
   OpeningFilters,
+  OpeningRanking,
+  Position,
+  PositionGames,
+  PositionGamesQuery,
+  PositionQuery,
+  RankingQuery,
+  RepertoireList,
+  RepertoireMark,
   Openings,
   PeriodFilters,
   Summary,
@@ -49,11 +61,22 @@ export function toApiError(error: unknown): ApiError {
   return error instanceof ApiError ? error : unreachable()
 }
 
-async function request<T>(path: string, method: 'GET' | 'POST' = 'GET'): Promise<T> {
+async function request<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
+  payload?: object,
+): Promise<T> {
   let response: Response
   let body: unknown
   try {
-    response = await fetch(path, { method, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    response = await fetch(path, {
+      method,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      ...(payload && {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    })
     body = await response.json()
   } catch {
     // Rede, timeout ou corpo que não é JSON (ex.: o proxy do Vite com o back desligado).
@@ -111,3 +134,26 @@ export const analyzeGame = (id: number) =>
 
 export const getWorstMoves = (filters: WorstMovesFilters = {}) =>
   request<WorstMoves>(withQuery('/api/stats/worst-moves', filters))
+
+export const getOpeningIndex = () => request<{ index: IndexStatus }>('/api/openings/index')
+
+export const getRanking = (query: RankingQuery) =>
+  request<OpeningRanking>(withQuery('/api/openings/ranking', query))
+
+export const getPosition = (query: PositionQuery) =>
+  request<Position>(withQuery('/api/openings/position', query))
+
+export const getPositionGames = (query: PositionGamesQuery) =>
+  request<PositionGames>(withQuery('/api/openings/position/games', query))
+
+export const getRepertoire = (color: Color) =>
+  request<RepertoireList>(withQuery('/api/repertoire', { color }))
+
+export const saveRepertoireMove = (color: Color, line: string[], move: string) =>
+  request<RepertoireMark>('/api/repertoire', 'PUT', { color, line, move })
+
+export const removeRepertoireMove = (color: Color, line: string) =>
+  request<{ removed: boolean }>(withQuery('/api/repertoire', { color, line }), 'DELETE')
+
+export const getDeviations = (query: DeviationsQuery) =>
+  request<Deviations>(withQuery('/api/repertoire/deviations', query))

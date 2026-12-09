@@ -244,3 +244,169 @@ export interface WorstMovesFilters extends PeriodFilters {
   classification?: Classification
   limit?: number
 }
+
+// Etapa 4: árvore de aberturas e repertório
+
+export interface IndexStatus {
+  state: 'running' | 'idle' | 'failed'
+  total_games: number
+  pending_games: number
+}
+
+/** Toda resposta GET da etapa 4 traz o estado do preenchimento. */
+export interface Indexed {
+  index: IndexStatus
+}
+
+export interface ResultCount {
+  games: number
+  wins: number
+  draws: number
+  losses: number
+}
+
+export interface OpeningRef {
+  eco: string | null
+  name: string
+  family: string
+}
+
+export interface OpeningQuery extends PeriodFilters {
+  color: Color
+}
+
+export interface RankedOpening extends ResultCount {
+  family: string
+  eco: string | null
+  score: number
+  line: MoveRef[]
+}
+
+export interface OpeningRanking extends Indexed {
+  color: Color
+  openings: RankedOpening[]
+}
+
+export interface RankingQuery extends OpeningQuery {
+  min_games?: number
+  limit?: number
+}
+
+export interface TreeMove extends MoveRef, ResultCount {
+  /** null quando games é 0. */
+  score: number | null
+  /** Chance de vitória do usuário depois do lance; null sem partida analisada. */
+  avg_win_chance: number | null
+  analyzed_games: number
+  in_theory: boolean
+  in_repertoire: boolean
+  opening: OpeningRef | null
+}
+
+export interface TheoryExit extends MoveRef {
+  ply: number
+  move_number: number
+  by_user: boolean
+}
+
+export interface TopExit extends TheoryExit {
+  /** Caminho até a posição de onde saiu, sem o lance de saída; vazio na posição inicial. */
+  line: MoveRef[]
+  games: number
+  score: number
+  example: { game_id: number; ply: number }
+}
+
+export interface Position extends Indexed {
+  color: Color
+  line: MoveRef[]
+  fen: string
+  user_to_move: boolean
+  in_theory: boolean
+  /** null na posição inicial. */
+  opening: OpeningRef | null
+  stats: ResultCount & { score: number | null; ended_here: number }
+  repertoire_move: MoveRef | null
+  moves: TreeMove[]
+  theory_exits: { by_user: number; by_opponent: number; none: number; top: TopExit[] }
+}
+
+export interface PositionQuery extends OpeningQuery {
+  /** UCI separados por vírgula. */
+  line?: string
+}
+
+export interface PositionGamesQuery extends PositionQuery {
+  move?: string
+  limit?: number
+  offset?: number
+}
+
+export interface PositionGame {
+  id: number
+  end_time: string
+  opponent: string
+  opponent_rating: number | null
+  result: Result
+  time_class: TimeClass
+  opening_name: string
+  /** Do lance jogado a partir da posição; se move é null, um depois do último. */
+  ply: number
+  move: MoveRef | null
+  theory_exit: TheoryExit | null
+}
+
+export interface PositionGames extends Indexed {
+  total: number
+  limit: number
+  offset: number
+  games: PositionGame[]
+}
+
+export interface RepertoireMark {
+  color: Color
+  line: MoveRef[]
+  fen: string
+  move: MoveRef
+  updated_at: string
+}
+
+export interface RepertoireEntry {
+  line: MoveRef[]
+  fen: string
+  move: MoveRef
+  opening: OpeningRef | null
+  /** Partidas, nesta posição, em que o lance foi ou não o marcado. */
+  followed: number
+  deviated: number
+  updated_at: string
+}
+
+export interface RepertoireList extends Indexed {
+  color: Color
+  entries: RepertoireEntry[]
+}
+
+export interface Deviation {
+  game: { id: number; end_time: string; opponent: string; result: Result; time_class: TimeClass }
+  ply: number
+  move_number: number
+  line: MoveRef[]
+  played: MoveRef
+  expected: MoveRef
+}
+
+export interface Deviations extends Indexed {
+  color: Color
+  marked_positions: number
+  games_reached: number
+  total: number
+  limit: number
+  offset: number
+  deviations: Deviation[]
+}
+
+export interface DeviationsQuery extends OpeningQuery {
+  limit?: number
+  offset?: number
+}

@@ -1,6 +1,7 @@
 import pytest
 
 from app.services.aberturas import UNKNOWN
+from app.services.indice import apply_index
 from app.services.partidas import DRAW_CODES, classify_result, to_game
 from tests.conftest import make_pgn, make_raw_game
 
@@ -73,9 +74,11 @@ def test_chess_edge_cases_castling_en_passant_promotion_mate_and_no_moves():
     )
     game_full = to_game(raw_full, "alice")
     assert game_full is not None
+    apply_index(game_full)  # o nome sai dos lances, não do ECOUrl
     assert game_full.result == "loss"
     assert game_full.result_detail == "checkmated"
-    assert game_full.opening_name == "Italian Game"
+    assert game_full.opening_name == "Italian Game: Giuoco Piano"
+    assert game_full.opening_family == "Italian Game"
     assert game_full.eco == "C50"
     assert "f8=Q+" in game_full.pgn
     assert "exf6" in game_full.pgn
@@ -93,6 +96,7 @@ def test_chess_edge_cases_castling_en_passant_promotion_mate_and_no_moves():
     )
     game_abandoned = to_game(raw_abandoned, "alice")
     assert game_abandoned is not None
+    apply_index(game_abandoned)
     assert game_abandoned.result == "loss"
     assert game_abandoned.result_detail == "abandoned"
     assert game_abandoned.opening_name == UNKNOWN
@@ -100,25 +104,15 @@ def test_chess_edge_cases_castling_en_passant_promotion_mate_and_no_moves():
     assert game_abandoned.eco is None
 
 
-def test_opening_without_eco_code_or_without_eco_url():
-    # PGN com ECOUrl mas sem header ECO
-    pgn_no_eco = make_pgn(
-        eco=None,
-        eco_url="https://www.chess.com/openings/French-Defense-Winawer-Variation-4.e5",
-    )
-    game_no_eco = to_game(make_raw_game(uuid="no-eco", pgn=pgn_no_eco), "alice")
-    assert game_no_eco is not None
-    assert game_no_eco.opening_name == "French Defense Winawer Variation"
-    assert game_no_eco.opening_family == "French Defense"
-    assert game_no_eco.eco is None
-
-    # PGN com ECO mas sem ECOUrl -> Desconhecida e eco=None conforme docs/API.md
-    pgn_only_eco = make_pgn(eco="B00", eco_url=None)
-    game_only_eco = to_game(make_raw_game(uuid="only-eco", pgn=pgn_only_eco), "alice")
-    assert game_only_eco is not None
-    assert game_only_eco.opening_name == UNKNOWN
-    assert game_only_eco.opening_family == UNKNOWN
-    assert game_only_eco.eco is None
+def test_opening_name_ignores_eco_headers():
+    # Cabeçalhos dizem Francesa; os lances (1. e4 c5 ...) dizem Siciliana.
+    pgn = make_pgn(eco=None, eco_url="https://www.chess.com/openings/French-Defense")
+    game = to_game(make_raw_game(uuid="no-eco", pgn=pgn), "alice")
+    assert game is not None
+    assert game.eco_url.endswith("French-Defense")  # continua guardado
+    apply_index(game)
+    assert game.opening_family == "Sicilian Defense"
+    assert game.eco.startswith("B")
 
 
 @pytest.mark.parametrize("rules", ["chess960", "bughouse", "threecheck", "crazyhouse", "oddschess"])

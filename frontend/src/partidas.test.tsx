@@ -117,6 +117,15 @@ function analyzedWhiteDetail(): GameDetail {
   }
 }
 
+/**
+ * Espera a partida aparecer e os atalhos serem ligados. Eles são ligados num efeito, que pode
+ * rodar depois de o texto já estar na tela: uma tecla apertada nesse intervalo se perde.
+ */
+async function keyboardReady() {
+  await screen.findByText('Posição inicial. Avance para ver os lances.')
+  await act(async () => {})
+}
+
 function renderApp(initialPath = '/') {
   return render(
     <MemoryRouter initialEntries={[initialPath]}>
@@ -331,7 +340,7 @@ describe('Partida (detalhe)', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     renderApp('/partidas/1')
-    await screen.findByText('Posição inicial. Avance para ver os lances.')
+    await keyboardReady()
     expect(screen.getByRole('button', { name: 'Primeiro lance' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Lance anterior' })).toBeDisabled()
 
@@ -359,7 +368,7 @@ describe('Partida (detalhe)', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     renderApp('/partidas/1')
-    await screen.findByText('Posição inicial. Avance para ver os lances.')
+    await keyboardReady()
 
     expect(screen.getByRole('button', { name: 'Meu erro anterior' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Meu próximo erro' })).toBeEnabled()
@@ -527,7 +536,7 @@ describe('Partida (detalhe)', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     renderApp('/partidas/1')
-    await screen.findByText('Posição inicial. Avance para ver os lances.')
+    await keyboardReady()
 
     const link = screen.getByRole('link', { name: /Ver no Chess.com/ })
     link.focus()

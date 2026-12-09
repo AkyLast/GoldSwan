@@ -56,7 +56,7 @@ export function OpeningsTable({
                     )}
                   </th>
                   <td className="muted">{opening.color}</td>
-                  <td>{opening.games}</td>
+                  <td>{opening.games.toLocaleString('pt-BR')}</td>
                   <td>
                     <ScoreBar score={opening.score} tone={opening.tone} />
                   </td>
@@ -71,7 +71,7 @@ export function OpeningsTable({
   )
 }
 
-function ScoreBar({ score, tone = 'success' }: Pick<OpeningRow, 'score' | 'tone'>) {
+export function ScoreBar({ score, tone = 'success' }: Pick<OpeningRow, 'score' | 'tone'>) {
   const width = Math.min(100, Math.max(0, score))
   return (
     <div className="score">

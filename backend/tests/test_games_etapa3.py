@@ -20,6 +20,7 @@ from app.db.models import Game, GameAnalysis, Move
 from app.main import create_app
 from app.services.chesscom import ChessComClient
 from app.services.classificador import Evaluation
+from app.services.indice import INDEX_VERSION
 from app.services.stockfish import PositionResult
 from tests.conftest import make_pgn
 
@@ -98,6 +99,7 @@ def _game(
         opening_family=opening_family,
         pgn=pgn or make_pgn(),
         raw_json="{}",
+        index_version=INDEX_VERSION,  # nomes semeados à mão: o preenchimento não os refaz
     )
 
 
