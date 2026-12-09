@@ -1,0 +1,32 @@
+{
+  "tips": [
+    {
+      "title": "Cuidado com peças soltas no meio-jogo",
+      "explanation": "Em 56% dos seus erros o lance foi no meio-jogo, e a trilha de peças penduradas é onde você mais perde chance de vitória (27,4 pontos por erro). Treine essa trilha todos os dias.",
+      "priority": "high",
+      "source_keys": ["phase.middlegame", "trail.middlegame.hanging"],
+      "action": { "type": "open_trail", "ref": "trail.middlegame.hanging" }
+    },
+    {
+      "title": "Revise o desvio no Sistema Londres",
+      "explanation": "Nas partidas com as brancas você saiu do repertório jogando a3 em vez de Bf4, 9 vezes.",
+      "priority": "medium",
+      "source_keys": ["deviation.white.1"],
+      "action": { "type": "open_opening", "ref": "deviation.white.1" }
+    },
+    {
+      "title": "Reveja o seu pior lance",
+      "explanation": "No lance 3 você jogou Nf6 quando g6 era bem melhor.",
+      "priority": "low",
+      "source_keys": ["kp.1"],
+      "action": { "type": "open_position", "ref": "kp.1" }
+    },
+    {
+      "title": "Você está melhorando",
+      "explanation": "Sem ação sugerida: só um incentivo.",
+      "priority": "low",
+      "source_keys": ["overall"],
+      "action": null
+    }
+  ]
+}

@@ -244,3 +244,44 @@ class PuzzleAttempt(Base):
     move_uci: Mapped[str | None] = mapped_column(String(5))  # None: "ver solução"
     result: Mapped[str] = mapped_column(String(8))  # correct | wrong | gave_up
     counted: Mapped[bool]
+
+
+class Tip(Base):
+    """Uma dica gerada pelo LLM. Dicas da mesma geração dividem o `batch`.
+
+    O resumo enviado NÃO é gravado (seria uma cópia por lote): ficam o hash e o retrato
+    dos itens que a dica cita (`source_json`). Ver docs/API.md, "Etapa 6".
+    """
+
+    __tablename__ = "tips"
+    __table_args__ = (
+        UniqueConstraint("batch", "position"),
+        Index("ix_tips_username_batch", "username", "batch"),
+        Index("ix_tips_created_at", "created_at"),
+        Index(
+            "ix_tips_username_summary_hash_prompt_version_provider_model",
+            "username", "summary_hash", "prompt_version", "provider", "model",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # De quem são as dicas (CHESSCOM_USERNAME na hora da geração): trocar de conta não mostra as dicas da outra.
+    username: Mapped[str] = mapped_column(String(50))
+    batch: Mapped[int]  # lote da geração: máximo + 1 (só roda uma geração por vez)
+    position: Mapped[int]  # ordem dentro do lote
+    created_at: Mapped[datetime]  # UTC
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[int]
+    summary_hash: Mapped[str] = mapped_column(String(64))
+    time_class: Mapped[str | None] = mapped_column(String(10))  # filtro do resumo; None: todos
+
+    title: Mapped[str] = mapped_column(String(80))
+    explanation: Mapped[str] = mapped_column(String(600))
+    priority: Mapped[str] = mapped_column(String(6))  # high | medium | low
+    source_keys: Mapped[str] = mapped_column(Text)  # JSON: lista de ids do resumo
+    source_json: Mapped[str] = mapped_column(Text)  # JSON: retrato dos itens citados
+    action_json: Mapped[str | None] = mapped_column(Text)  # JSON: {type, label, target}
+
+    feedback: Mapped[str | None] = mapped_column(String(9))  # useful | dismissed
+    feedback_at: Mapped[datetime | None]

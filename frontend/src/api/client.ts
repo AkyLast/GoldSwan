@@ -34,6 +34,15 @@ import type {
   TrainingMap,
   TrainingQueue,
   TrainingStats,
+  GenerateBody,
+  GenerateResult,
+  Tip,
+  TipFeedback,
+  TipsBatches,
+  TipsList,
+  TipsStatus,
+  TipsSummary,
+  TimeClass,
 } from './types'
 
 export type ApiErrorCode =
@@ -46,6 +55,13 @@ export type ApiErrorCode =
   | 'engine_not_found'
   | 'puzzle_not_found'
   | 'illegal_move'
+  | 'tip_not_found'
+  | 'batch_not_found'
+  | 'llm_not_configured'
+  | 'tips_in_progress'
+  | 'summary_empty'
+  | 'summary_changed'
+  | 'send_confirmation_required'
   | 'invalid_parameter'
   | 'internal_error'
   /** Não vem do back: sem resposta, ou resposta fora do contrato. */
@@ -73,7 +89,7 @@ export function toApiError(error: unknown): ApiError {
 
 async function request<T>(
   path: string,
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
   payload?: object,
 ): Promise<T> {
   let response: Response
@@ -185,3 +201,19 @@ export const getTrainingMap = (today?: string) =>
 
 export const getTrainingStats = (query: { days?: number; today?: string } = {}) =>
   request<TrainingStats>(withQuery('/api/training/stats', query))
+
+export const getTipsStatus = () => request<TipsStatus>('/api/tips/status')
+
+export const getTipsSummary = (timeClass?: TimeClass) =>
+  request<TipsSummary>(withQuery('/api/tips/summary', { time_class: timeClass }))
+
+export const generateTips = (body: GenerateBody = {}) =>
+  request<GenerateResult>('/api/tips/generate', 'POST', body)
+
+export const getTips = (batch?: number) => request<TipsList>(withQuery('/api/tips', { batch }))
+
+export const getTipBatches = (limit?: number) =>
+  request<TipsBatches>(withQuery('/api/tips/batches', { limit }))
+
+export const setTipFeedback = (id: number, feedback: TipFeedback | null) =>
+  request<Tip>(`/api/tips/${id}`, 'PATCH', { feedback })

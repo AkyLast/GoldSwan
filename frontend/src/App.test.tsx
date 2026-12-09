@@ -511,17 +511,13 @@ describe('App', () => {
     expect(await screen.findByText('Nenhuma partida com esses filtros.')).toBeInTheDocument()
   })
 
-  it('navega pelas rotas de placeholders e avisa quando a rota não existe', async () => {
+  it('avisa quando a rota não existe', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/api/health') return jsonResponse({ status: 'ok', username: null })
       throw new Error(`Unexpected request: ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
-
-    renderApp('/dicas')
-    expect(await screen.findByRole('heading', { name: 'Dicas' })).toBeInTheDocument()
-    expect(screen.getByText('Em breve')).toBeInTheDocument()
 
     const view = renderApp('/desconhecida')
     expect(await screen.findByRole('heading', { name: 'Página não encontrada' })).toBeInTheDocument()

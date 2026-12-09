@@ -551,7 +551,7 @@ describe('Treino: estatísticas', () => {
 describe('Treino: funções puras', () => {
   it('lê a URL ignorando valores inválidos e escreve só o que difere do padrão', () => {
     const t = readTrainingParams(new URLSearchParams('view=x&phase=opening&theme=zzz&state=new&page=-3&days=5&puzzle=7'))
-    expect(t).toMatchObject({ view: 'today', trail: null, state: 'new', page: 1, days: 30, puzzle: '7' })
+    expect(t).toMatchObject({ view: 'today', trail: { phase: 'opening', theme: null }, state: 'new', page: 1, days: 30, puzzle: '7' })
     expect(trainingLink({})).toBe('/treino')
     expect(trainingLink({ view: 'map', trail: { phase: 'endgame', theme: 'pin' }, page: 2, puzzle: 5 })).toBe(
       '/treino?view=map&phase=endgame&theme=pin&page=2&puzzle=5',

@@ -17,6 +17,8 @@ from app.schemas import (
 from app.services.estatisticas import Filters, get_openings, get_summary
 from app.services.estatisticas_erros import get_error_summary, get_worst_moves
 
+MAX_ID = 2**63 - 1  # maior inteiro que o SQLite aceita: acima disso a consulta estoura (OverflowError)
+
 router = APIRouter(prefix="/stats")
 
 
@@ -38,7 +40,7 @@ def openings(
     time_class: TimeClass | None = None,
     color: Color | None = None,
     group_by: GroupBy = "family",
-    min_games: Annotated[int, Query(ge=1)] = 1,
+    min_games: Annotated[int, Query(ge=1, le=MAX_ID)] = 1,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> OpeningList:
     filters = Filters(username, *dates, time_class, color)

@@ -267,3 +267,129 @@ na tabela, para outros tipos entrarem sem migração destrutiva. As rotas de agr
 `tests/puzzle_support.py`). Espere com `app.state.puzzle_manager.wait()`. O `with TestClient(app)` dispara a
 geração ao subir: partidas semeadas com puzzles à mão precisam de `puzzle_version` igual à versão atual
 (`PuzzleParams().version`), senão a geração as refaz. O tempo nas rotas vem do relógio injetado (`clock`).
+
+## Dicas com LLM (etapa 6)
+
+O contrato (rotas, resumo, regras de validação) está em [`../docs/API.md`](../docs/API.md), seção "Etapa 6".
+
+**A ideia em uma linha**: o LLM só *interpreta* números que o servidor já calculou; o servidor confere tudo o que o
+modelo devolve. Nada é enviado sem o clique em "Gerar dicas", e o texto exato do que seria enviado está em
+`GET /api/tips/summary`. Desligado por padrão (`LLM_PROVIDER=none`): o resto do app não muda.
+
+### Configurar (`.env`)
+
+| Variável | Para quê |
+|---|---|
+| `LLM_PROVIDER` | `none` (padrão), `openai_compat` (Ollama, LM Studio, vLLM, OpenAI...) ou `anthropic` |
+| `LLM_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY` | o que o provedor pede; veja os comentários no `.env.example` |
+| `LLM_TIMEOUT_SECONDS`, `LLM_MAX_OUTPUT_TOKENS` | espera máxima (1–600) e limite de tokens da resposta (200–21000, padrão 16000: o pensamento do modelo gasta o mesmo limite) |
+| `TIPS_MAX`, `TIPS_KEY_POSITIONS` | máximo de dicas (1–10) e posições-chave com FEN no resumo (0–20; 0 = nenhuma) |
+
+Exemplos: Ollama local `LLM_PROVIDER=openai_compat`, `LLM_BASE_URL=http://localhost:11434/v1`, `LLM_MODEL=llama3.1`
+(destino em `localhost`: não pede confirmação de envio). Anthropic: `LLM_PROVIDER=anthropic` e `LLM_API_KEY=...`
+(modelo padrão `claude-sonnet-5-5`). "Local" é **só loopback** (`localhost`, `127.0.0.0/8`, `::1`): um servidor na sua rede
+interna conta como remoto e pede `confirm_send`. `http://` com chave para fora da máquina é recusado
+(`problem: insecure_base_url`): use `https://`.
+
+### Onde cada coisa fica
+
+| Arquivo | O que faz |
+|---|---|
+| `services/dicas_resumo.py` | monta o resumo **determinístico** (JSON canônico, hash, estimativa de tokens, corte por orçamento) e o cache de leitura |
+| `prompts/dicas_v1.md` + `services/dicas.py` | prompt versionado em pt-BR; lote, reaproveitamento por hash, ações resolvidas pelo servidor, voto |
+| `services/dicas_validacao.py` | as regras anti-alucinação (abaixo) |
+| `services/llm.py` | configuração e os dois clientes HTTP (`httpx`, sem SDK), redação da chave |
+| `services/geracao_dicas.py` | `TipsManager`: geração em segundo plano, uma por vez, estado em memória |
+| `api/tips.py` | as rotas |
+
+### Por que o modelo só devolve ids
+
+Cada item citável do resumo tem um `id` (`phase.opening`, `trail.middlegame.fork`, `opening.white.london-system`, `kp.3`...).
+O modelo cita ids; **o servidor** monta o destino do botão (partida e lance, linha da abertura, trilha) e o texto fixo
+do botão. Assim o modelo não consegue mandar o usuário para uma partida ou posição que não existe, e FEN/UCI não
+precisam voltar na resposta.
+
+### Regras de descarte (cada uma tem teste em `tests/test_dicas_validacao.py`)
+
+A dica **inteira** é descartada (rigor alto, não se conserta texto): `malformed` (campos/tipos/tamanhos),
+`unknown_source` (id que não está no resumo), `unknown_action` (ação ou `ref` inexistente), `number_not_in_summary`
+(número no texto sem correspondente no resumo, tolerância 0,05; aceita arredondar para 0/1/2 casas, porcentagem e
+"1.200"/"27,4"; inteiros de 0 a 3 são livres), `move_not_in_summary` (lance em SAN de peça ou roque que não aparece
+nas strings do resumo, ou qualquer FEN) e `over_limit` (acima de `TIPS_MAX`, depois de ordenar por prioridade).
+Resposta que não é JSON válido, ou em que nenhuma dica sobrou, ganha **uma** nova tentativa (com um aviso no fim da
+mensagem); falhando de novo: `invalid_response` / `no_valid_tips`. Erro de rede, de chave ou tempo esgotado **não** é
+repetido (gastaria outra chamada para o mesmo erro).
+
+### Provedores (formato conferido na documentação de cada API)
+
+- `openai_compat`: `POST {base}/chat/completions`, `Authorization: Bearer` só se houver chave, `max_completion_tokens` em
+  `api.openai.com` e `max_tokens` nos outros (Ollama/LM Studio/vLLM); texto em `choices[0].message.content`.
+- `anthropic`: `POST {base}/v1/messages`, cabeçalhos `x-api-key` e `anthropic-version: 2026-10-21`; texto nos blocos
+  `type: "text"` de `content`.
+- Nenhum dos dois leva `temperature` (modelos novos rejeitam). Sem `response_format`/`tools`: o JSON é pedido no prompt
+  e conferido pelo servidor, o que funciona em qualquer servidor compatível.
+- Anthropic: `output_config: {effort: low}` só para os modelos que o aceitam (`supports_effort`: família 5, Opus 4.6–4.8,
+  Sonnet 4.6); Haiku 4.5 e anteriores recusam o campo. `stop_reason` `max_tokens` e `refusal` (OpenAI: `length`, `refusal`,
+  `content_filter`) viram `provider_truncated` e `provider_refused`, sem nova tentativa.
+- **Proxy:** destino local usa `httpx.Client(trust_env=False)` (um `HTTP_PROXY` não leva o resumo de `localhost` para fora);
+  destino externo respeita `HTTPS_PROXY`/`NO_PROXY` e o `/status` avisa em `destination.via_proxy`. Conexão 10 s, leitura
+  `LLM_TIMEOUT_SECONDS`. Redirecionamento nunca é seguido.
+- **O que pode ter saído:** `ConnectError`/`ConnectTimeout` = nada saiu (`data_may_have_been_sent: false`); qualquer falha depois de
+  aberta a conexão (`ReadError`, `RemoteProtocolError`, erro HTTP...) = pode ter saído.
+- **Logs:** uma linha INFO por chamada (`provider`, `model`, resultado, duração, bytes). Nada de corpo, FEN ou chave.
+
+### A chave nunca aparece
+
+`LLMConfig.api_key` e `Settings.llm_api_key` têm `repr=False`; a mensagem de erro do provedor passa por `redact` (troca a
+chave por `***` e corta em 200 caracteres); o erro do `httpx` é descartado (o `LLMError` é levantado **fora** do `except`,
+então `__cause__` e `__context__` ficam vazios e o traceback não carrega a URL/cabeçalhos); o log de erro inesperado passa
+por `scrub`; a chave não vai para o banco (só `provider` e `model`). `tests/test_dicas_chave.py` provoca cada falha com a
+chave dentro do corpo do erro e varre respostas, `caplog` em DEBUG, repr, traceback e os bytes do arquivo do banco.
+
+### Geração em segundo plano
+
+`POST /api/tips/generate` responde `202` e a thread faz o resto (ou `200` com `reused: true`, que **não** é uma geração: devolve
+`generation` neutro e esquece o `result` da anterior); o front consulta `generation` em `GET /api/tips/status`.
+Uma por vez (`start()` decide dentro do `_lock`, a rota só adianta o erro). **Nenhuma transação fica aberta durante a
+chamada ao provedor** (que pode levar minutos): lê o banco, fecha, chama, e grava o lote numa transação curta; por isso
+não há `database is locked` (há teste escrevendo no banco no meio da chamada). `stop()` marca `_closed` e a thread é
+`daemon`: desligar o app não espera o provedor. Falha não apaga as dicas antigas.
+
+### Custo do resumo e o cache de leitura
+
+Medido com 10 mil partidas analisadas sintéticas (600 mil lances, 10 mil puzzles): montar o resumo ~2,3 s, quase tudo
+nos `GROUP BY` sobre `moves`. Para `GET /summary` e `GET /tips` (`outdated`) há o `SummaryCache`: reaproveita enquanto a
+impressão digital do banco (`fingerprint`: contagens, **soma de `win_chance_loss`**, puzzles por status...) não muda; medido
+**~230 ms** quente (a soma sobre os lances é quase tudo disso). A **geração nunca lê o cache, mas grava nele** o que montou:
+uma mudança que a impressão digital não vê custa no máximo UM `409 summary_changed`, que já devolve o hash novo. Se um dia o banco for maior, a saída é uma tabela agregada
+mantida na análise; não valia a complexidade agora.
+
+### Testar sem rede
+
+Nenhum teste fala com provedor real. `tests/dicas_support.py` tem `FakeLLM` (devolve textos programados, grava as chamadas,
+pode levantar `LLMError`) e `build_tips_app`. Por padrão `build_app(...)` usa `ForbiddenLLM`, que **falha** se qualquer
+código chamar o provedor sem que o teste tenha pedido. Os clientes de verdade são testados com `httpx.MockTransport`
+(`tests/test_llm_clientes.py`: URL, cabeçalhos, corpo, parse e erros).
+
+```bash
+.venv/bin/python -m pytest tests/test_dicas_*.py tests/test_llm_clientes.py tests/test_migracao_0005.py tests/test_config_dicas.py -q
+```
+
+### Cuidados que já mordemos
+
+- **Nunca rode `alembic`, `python -m app...` ou o app sem `DATABASE_URL` apontando para fora de `backend/data/`**: o padrão
+  (`sqlite:///data/treinador.db`) cria `backend/data/treinador.db` no diretório atual. Para conferir migração use
+  `DATABASE_URL=sqlite:////tmp/x.db`. Nenhum teste usa o padrão: o `conftest.py` tem um fixture automático que falha, pelo nome do teste, se `backend/data/` for criado.
+- Lista `{"tips": []}` é sucesso sem lote, não `no_valid_tips`.
+- Dicas são por `username` (colunas e filtros); o número do lote é global.
+- **Booleano de corpo é `StrictBool`**: `bool` do pydantic aceita `"yes"`, `"on"`, `"true"` e `1` como verdadeiro. Em `confirm_send` isso
+  seria enviar dados sem o usuário ter dito sim. Todo campo booleano de corpo (`confirm_send`, `force`, `give_up`) é estrito.
+- **Todo inteiro de rota/consulta tem teto** (`2**63 - 1`): sem ele o SQLite levanta `OverflowError` e o usuário vê 500. O teste
+  `test_nenhum_parametro_inteiro_sem_teto_no_openapi` varre o OpenAPI e pega o próximo que esquecermos.
+- **O logger `app` precisa de nível INFO**: num `uvicorn` normal ele herda WARNING do raiz e o log por chamada do LLM sumia.
+  `app/logging_setup.py` põe INFO e só adiciona handler se ninguém tiver um (sem duplicar sob pytest/uvicorn).
+- **Redirecionamento (3xx) do provedor** não é seguido nem repetido, tem mensagem própria e nunca repete o `Location` (pode ter token).
+- **Linha adulterada em `tips`** é pulada na listagem com WARNING sem conteúdo (`dicas.readable_tip`), em vez de derrubar a tela com 500.
+- **`no_valid_tips` traz `result.discard_reasons`** (contagem por motivo) e a mensagem cita o motivo dominante.
+
+**Ainda fora**: chat livre, análise de posição pelo LLM, geração automática, streaming.

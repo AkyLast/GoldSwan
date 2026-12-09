@@ -1,4 +1,4 @@
-# API — Etapas 1 a 5
+# API — Etapas 1 a 6
 
 Contrato entre front e back.
 
@@ -11,6 +11,8 @@ Contrato entre front e back.
   Rotas novas; nas antigas o formato não muda, mas os nomes de abertura mudam.
 - **Etapa 5** (puzzles dos próprios erros e treino): aprovada e implementada em `backend/`. Está no fim do
   documento. Só acrescenta rotas e tabelas.
+- **Etapa 6** (dicas com LLM): aprovada e implementada em `backend/`. Está no fim do documento. Só acrescenta rotas, a
+  tabela `tips` e variáveis do `.env`.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -1708,3 +1710,621 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
   `services/geracao_puzzles.py` (`PuzzleManager`), `api/puzzles.py`, `api/training.py`; método
   `evaluate_lines(board, count)` no motor (os fakes dos testes também implementam); `PUZZLE_DEPTH` em
   `config.py` (mais `PUZZLE_MIN_CLASS`, `PUZZLE_MAX_PER_GAME`, `PUZZLE_MARGIN`); `puzzle_engine_factory` opcional em `create_app`.
+
+---
+
+# Etapa 6 — Dicas com LLM
+
+**Status: aprovada e implementada em `backend/`** (ajustes feitos na implementação estão nas seções "Verificado na documentação dos provedores" e "Cache de leitura"). Só acrescenta rotas, uma tabela
+(`tips`, migração `0005`) e variáveis do `.env`; nada das etapas 1 a 5 muda.
+
+## Ideia em uma frase
+
+O usuário clica em "Gerar dicas"; o back monta um **resumo JSON determinístico** com números que ele já calculou,
+manda ao modelo configurado (local ou com chave própria) e **valida** o que volta: só ficam dicas que citam
+estatísticas que existem no resumo, e os links para o app são montados pelo servidor, nunca pelo modelo.
+
+Princípios (do usuário) e como o desenho os cumpre:
+
+| Princípio | Como |
+|---|---|
+| O LLM só interpreta, nunca calcula | Todo número, ranking, diferença e proporção que uma dica possa precisar **já está no resumo** (ex.: `delta` entre períodos). O servidor descarta dica com número que não vem do resumo. |
+| Configurável | `.env`: `none`, qualquer API compatível com a da OpenAI (Ollama, LM Studio, vLLM, OpenAI) ou Anthropic. |
+| Útil e offline sem LLM | Padrão `LLM_PROVIDER=none`. Nada nas telas antigas depende disto; `/dicas` mostra o resumo mesmo sem LLM (é uma leitura dos seus números). |
+| Privacidade | Nada é enviado sem clique. Provedor fora desta máquina exige confirmação explícita (`confirm_send`). O resumo é auditável antes (`GET /api/tips/summary`) e a lista do que **nunca** sai está abaixo. |
+| Código aberto | Prompt em arquivo do repositório; cliente HTTP de ~100 linhas, sem SDK. |
+
+**Fora do escopo:** chat livre com o modelo; análise de posição pelo modelo (quem avalia é o Stockfish); qualquer envio
+a serviço "nosso"; geração automática (após sync, análise ou ao abrir a tela).
+
+## Rotas (visão geral)
+
+| Rota | Para que serve |
+|---|---|
+| `GET /api/tips/status` | LLM configurado? provedor, modelo, destino, estado da geração. Nunca devolve a chave. |
+| `GET /api/tips/summary` | **Exatamente** o que seria enviado (resumo + prompt), com hash e tamanho estimado. Não chama o LLM. |
+| `POST /api/tips/generate` | Pede a geração (manual). Segundo plano; reaproveita se o resumo não mudou. |
+| `GET /api/tips` | Dicas de um lote (padrão: o mais recente) e o estado da geração. |
+| `GET /api/tips/batches` | Histórico: um item por geração. |
+| `PATCH /api/tips/{id}` | Marcar `useful`, `dismissed` ou limpar. |
+
+Todas exigem `CHESSCOM_USERNAME` (`409 user_not_configured`). **Só `POST /api/tips/generate` pode falar com o provedor**;
+as outras rotas e a subida do app nunca abrem conexão externa (continua valendo a [ADR-008]: o front só chama `/api`,
+não há CORS, e o back só sai da máquina por ordem de um clique).
+
+## Configuração (`.env`)
+
+| Variável | Padrão | Significado |
+|---|---|---|
+| `LLM_PROVIDER` | `none` | `none`, `openai_compat` ou `anthropic`. Outro valor: o back não sobe, com mensagem clara (como `PUZZLE_MIN_CLASS`). |
+| `LLM_MODEL` | vazio | Nome do modelo. Anthropic: vazio = `claude-sonnet-5-5`. `openai_compat`: obrigatório. |
+| `LLM_BASE_URL` | vazio | `openai_compat`: obrigatório, **com o `/v1`** (ex.: `http://localhost:11434/v1` no Ollama, `http://localhost:1234/v1` no LM Studio, `https://api.openai.com/v1`). Anthropic: vazio = `https://api.anthropic.com`. Sem `/` no fim. |
+| `LLM_API_KEY` | vazio | Opcional em modelo local; obrigatória na Anthropic. |
+| `LLM_TIMEOUT_SECONDS` | `120` | Espera pela resposta (1 a 600). A conexão tem limite fixo de 10 s. Modelo local lento pode precisar de mais. |
+| `LLM_MAX_OUTPUT_TOKENS` | `16000` | Limite de resposta (200 a 21000). **Modelos que pensam (Claude 5, o-series) gastam este mesmo limite pensando antes de responder**: com valor baixo a resposta vem cortada (`provider_truncated`). Acima de ~21000 a Anthropic passa a exigir streaming. |
+| `TIPS_MAX` | `5` | Máximo de dicas por geração (1 a 10). |
+| `TIPS_KEY_POSITIONS` | `8` | Posições-chave no resumo (0 a 20). `0` = nenhuma FEN sai da máquina. |
+
+`LLM_PROVIDER=none` (ou vazio) **não é erro**: o recurso fica desligado. Configuração incompleta também não derruba o app:
+`GET /api/tips/status` devolve `configured: false` e `problem` (tabela adiante), e `POST /generate` responde `409 llm_not_configured`.
+
+- A chave só existe em memória do back. Nunca aparece em log, resposta, mensagem de erro, resumo ou banco (`status` só diz `api_key_set`).
+  Mensagens vindas do provedor são cortadas em 200 caracteres e, se a chave aparecer nelas, trocadas por `***`.
+- **Proxy (revisão de privacidade).** Destino **local** (`localhost`, `127.0.0.0/8`, `::1`): o cliente HTTP **ignora** o ambiente
+  (`trust_env=False`): `HTTP_PROXY`/`ALL_PROXY` nunca carregam o resumo de `http://localhost` para fora da máquina. Destino
+  **externo**: o proxy do ambiente (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`NO_PROXY`) continua valendo ([ADR-008]) e
+  `destination.via_proxy` (em `status` e `summary`) diz `true` quando ele carregaria a chamada; a tela de confirmação deve
+  mostrar isso. A URL do proxy nunca sai do back. Efeito colateral: destino local também ignora `SSL_CERT_FILE`/`SSL_CERT_DIR`.
+- **`http://` sem TLS com chave, para fora da máquina, é recusado:** `problem: "insecure_base_url"` (a chave e o resumo
+  viajariam em texto aberto). Vale para `http://` com `LLM_API_KEY` e host que não seja loopback (inclui 192.168.x.x).
+  `http://` sem chave para a rede interna é aceito (o `confirm_send` continua exigido); `https://` e `localhost` são livres.
+- O back loga (nível INFO, uma linha por chamada ao provedor, `app.services.llm`): provedor, modelo, resultado (código HTTP ou código do erro), duração e tamanhos em bytes enviados e recebidos. Nunca o prompt, o resumo, a FEN, a resposta ou a chave.
+
+## Provedores: interface mínima
+
+```python
+class LLMClient(Protocol):
+    provider: str   # "openai_compat" | "anthropic"
+    model: str
+    def complete(self, system: str, user: str) -> str:   # texto -> texto; levanta LLMError(code, message)
+        ...
+```
+
+Texto para texto, **sem** `response_format`, `tools` nem esquema do provedor: o formato JSON é pedido no prompt e conferido
+pelo servidor. É o que funciona em qualquer servidor compatível (nem todo Ollama/LM Studio aceita `json_object`).
+
+| Provedor | Chamada |
+|---|---|
+| `openai_compat` | `POST {LLM_BASE_URL}/chat/completions`, `{"model", "messages": [{"role":"system"},{"role":"user"}], "max_tokens"}` (em `api.openai.com` o campo é `max_completion_tokens`); cabeçalho `Authorization: Bearer` **só se** houver chave; texto em `choices[0].message.content`. Sem `temperature`. |
+| `anthropic` | `POST {LLM_BASE_URL}/v1/messages`, cabeçalhos `x-api-key`, `anthropic-version: 2026-10-21` e `content-type: application/json`, `{"model", "max_tokens", "system", "messages": [{"role":"user"}], "output_config": {"effort": "low"}}` (o `output_config` só vai para modelos que o aceitam, abaixo); texto: os blocos `type: "text"` de `content`, juntados. Sem `temperature`. |
+
+**Verificado na documentação dos provedores (mudou em relação à proposta):** (1) a Anthropic aceita `anthropic-version: 2026-10-21`
+(a que a documentação atual da Anthropic lista; a proposta citava `2023-06-01`, de memória); (2) alguns modelos novos **rejeitam `temperature`**
+(e os locais variam), então ela não é enviada: a estabilidade vem do prompt e da validação, não da temperatura; (3) a OpenAI pede
+`max_completion_tokens` (o `max_tokens` é legado e os modelos de raciocínio o recusam), mas Ollama, LM Studio e vLLM só conhecem
+`max_tokens`: o campo é escolhido pelo host (`api.openai.com` ou outro). Nada disso muda rotas, formatos de resposta ou `.env`.
+
+**Pensamento e `max_tokens` (revisão).** Nos modelos Claude novos (Sonnet 5.5 e família) o pensamento adaptativo conta no **mesmo**
+`max_tokens` da resposta, e o padrão de esforço é `high`/`medium`. Por isso: (1) o padrão de `LLM_MAX_OUTPUT_TOKENS` subiu para
+16000; (2) o back envia `output_config: {"effort": "low"}` (resumir estatísticas não pede raciocínio longo) **somente** a modelos
+que a documentação lista com `effort`: `claude-{fable,mythos,opus,sonnet,haiku}-5*`, `claude-opus-4-6/4-7/4-8` e `claude-sonnet-4-6`.
+Haiku 4.5, Sonnet 4.5, modelos anteriores e qualquer nome desconhecido **não** recebem o campo (eles o recusam com 400, e
+sem ele só se gasta mais). Na OpenAI/compatíveis nada de effort (`reasoning_effort` não é enviado: servidores locais o rejeitam).
+
+Cliente: `httpx` (já é dependência, usado no Chess.com). Dois endpoints não justificam SDKs: menos dependências, timeouts
+e redação da chave sob nosso controle e o código inteiro cabe numa leitura (o usuário quer aprender com ele).
+
+Erros do cliente (`LLMError.code`), todos viram o `error` da geração em segundo plano:
+
+| `code` | Quando |
+|---|---|
+| `provider_unreachable` | recusou a conexão, DNS, TLS, proxy (**nada saiu**), ou a conexão caiu depois de aberta (`ReadError`, `WriteError`, `RemoteProtocolError`: **pode ter saído**) |
+| `provider_timeout` | passou de `LLM_TIMEOUT_SECONDS` na leitura/escrita (**pode ter saído**) ou a conexão nem abriu em 10 s (**nada saiu**) |
+| `provider_auth` | `401` ou `403` (chave errada ou ausente) |
+| `provider_error` | outro status `>= 400` (inclui `429`, modelo inexistente) ou corpo sem o texto esperado; a mensagem traz o status. **Redirecionamento `3xx`:** não é seguido (levaria a chave e o resumo a outro endereço) nem repetido; a mensagem é "O provedor respondeu com um redirecionamento (HTTP 307); confira LLM_BASE_URL." e **nunca** repete o destino do `Location` |
+| `provider_truncated` | a resposta bateu no limite de tokens (Anthropic `stop_reason: "max_tokens"`; OpenAI `finish_reason: "length"`). Sem nova tentativa; a mensagem manda aumentar `LLM_MAX_OUTPUT_TOKENS`. O texto cortado é descartado |
+| `provider_refused` | o provedor recusou responder (Anthropic `stop_reason: "refusal"`; OpenAI `refusal` ou `finish_reason: "content_filter"`). Sem nova tentativa; sem a explicação do provedor na mensagem |
+
+**`data_may_have_been_sent`** (em `generation`, quando `state: "failed"`): `false` só quando a conexão **nem abriu** (`ConnectError`,
+`ConnectTimeout`, fila de conexões, proxy recusando, protocolo inválido): nada do resumo saiu. `true` em todo o resto: depois de
+aberta a conexão o corpo pode ter chegado ao provedor, mesmo que a resposta tenha falhado (inclui erro HTTP, resposta cortada,
+recusa, resposta inválida e erro interno, em que se supõe o pior). `null` quando não há erro. As mensagens dizem "Nada foi
+enviado." ou "O resumo pode ter chegado ao provedor."
+
+## O resumo determinístico
+
+`GET /api/tips/summary` (query opcional: `time_class` = `bullet|blitz|rapid|daily`, igual às outras rotas).
+
+> **Como o `time_class` vale:** filtra `scope`, `overall`, `colors`, `phases`, `openings`, `repertoire`, `periods` e `key_positions`.
+> **Não** filtra `themes`, `trails` nem `puzzles`: os puzzles e o treino não guardam o ritmo da partida de origem no
+> contrato da etapa 5, então esses três blocos sempre cobrem tudo. O resumo mostra isso por inteiro (é auditável).
+
+**Regras:**
+
+1. É função **só do banco e dos parâmetros**: o relógio não entra (nada de "hoje", "últimos N dias contados de hoje", sequências ou "vencem hoje").
+   Mesmo banco, mesmo resumo, mesmo `hash`. Os períodos usam como âncora a data da última partida do escopo.
+2. JSON canônico para o hash: chaves em ordem alfabética, sem espaços, UTF-8, `separators=(",", ":")`; arredondamento fixo
+   (perdas e chances com 1 casa, `score` e proporções com 4). `hash` = SHA-256 em hexadecimal desse texto.
+3. Todo item citável tem um `id` (`^[a-z0-9_.-]+$`). **Só ids do resumo podem ser citados por uma dica.** O LLM nunca vê nem devolve
+   id de banco, FEN, UCI ou número de partida como referência: o servidor resolve o link a partir do `id`.
+4. Todo valor derivado que uma dica pode querer (diferença entre períodos, participação de cada fase nos erros, taxas por partida)
+   vem pronto. Se falta um número, falta uma chave no resumo, nunca é o modelo que calcula.
+5. Listas têm teto fixo (abaixo) e ordem definida; empate decide por `id`.
+6. Termos: **erro** = lance `mistake` ou `blunder` pelos limites atuais; `inaccuracies` é contado à parte. `avg_loss_per_move`
+   = média da perda (pontos de chance de vitória, 0 nos lances sem perda) sobre **todos** os lances do usuário analisados;
+   `avg_loss_per_error` = média só entre os erros. `errors_per_game` = erros ÷ partidas analisadas do grupo.
+7. Só partidas com análise `done` entram em tudo que depende de análise. Partidas sem análise entram apenas nas contagens e
+   aproveitamento (`games`, `score`) e aparecem em `scope.games_without_analysis`.
+
+**Exemplo** (valores ilustrativos; um item por lista):
+
+```json
+{
+  "schema_version": 1,
+  "scope": {
+    "time_class": null, "games": 3200, "analyzed_games": 100, "games_without_analysis": 3100,
+    "small_sample": false, "first_game": "2025-01-03", "last_game": "2026-12-02"
+  },
+  "thresholds": { "inaccuracy": 5, "mistake": 10, "blunder": 20 },
+  "overall": {
+    "id": "overall", "games": 3200, "score": 0.515, "analyzed_games": 100, "user_moves": 3400,
+    "inaccuracies": 310, "mistakes": 180, "blunders": 150, "errors": 330,
+    "errors_per_game": 3.3, "avg_loss_per_move": 4.2
+  },
+  "phases": [
+    { "id": "phase.middlegame", "phase": "middlegame", "user_moves": 1600, "errors": 185, "errors_per_game": 1.85,
+      "share_of_errors": 0.5606, "avg_loss_per_move": 5.4 }
+  ],
+  "colors": [
+    { "id": "color.black", "color": "black", "games": 1590, "score": 0.4747, "analyzed_games": 48,
+      "errors": 168, "errors_per_game": 3.5, "avg_loss_per_move": 4.5 }
+  ],
+  "themes": [
+    { "id": "theme.hanging", "theme": "hanging", "puzzles": 22, "share_of_puzzles": 0.3860,
+      "avg_loss_per_error": 27.4, "attempts": 20, "correct": 11, "accuracy": 0.55 }
+  ],
+  "trails": [
+    { "id": "trail.middlegame.hanging", "phase": "middlegame", "theme": "hanging",
+      "puzzles": 18, "avg_loss_per_error": 27.4, "unlocked": 10, "solved": 4 }
+  ],
+  "openings": [
+    { "id": "opening.black.sicilian-defense", "color": "black", "family": "Sicilian Defense", "eco": "B70",
+      "reasons": ["most_played", "weakest"], "games": 38, "score": 0.4868, "analyzed_games": 12,
+      "errors_per_game": 4.1, "avg_loss_per_move": 5.0,
+      "theory": { "left_by_user": 21, "left_by_opponent": 11, "unknown": 6, "avg_theory_plies": 9.4 } }
+  ],
+  "repertoire": [
+    { "id": "repertoire.white", "color": "white", "marked_positions": 4, "games_reached": 119, "deviations": 35,
+      "deviation_rate": 0.2941,
+      "top_deviations": [
+        { "id": "deviation.white.1", "games": 9, "expected": "Bf4", "played": "a3", "move_number": 2 }
+      ] }
+  ],
+  "periods": [
+    { "id": "period.recent", "from": "2026-11-03", "to": "2026-12-02", "games": 41, "score": 0.5122,
+      "analyzed_games": 20, "errors_per_game": 2.9, "avg_loss_per_move": 3.8,
+      "delta": { "score": 0.0344, "errors_per_game": -0.6, "avg_loss_per_move": -0.5 } },
+    { "id": "period.previous", "from": "2026-10-04", "to": "2026-11-02", "games": 38, "score": 0.4778,
+      "analyzed_games": 18, "errors_per_game": 3.5, "avg_loss_per_move": 4.3, "delta": null }
+  ],
+  "puzzles": {
+    "id": "puzzles", "errors_in_scope": 190, "became_puzzles": 57, "discarded": 61,
+    "attempts": 48, "correct": 33, "accuracy": 0.6875
+  },
+  "key_positions": [
+    { "id": "kp.1", "color": "black", "phase": "opening", "move_number": 3, "classification": "blunder",
+      "fen": "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3",
+      "played": { "san": "Nf6", "uci": "g8f6" }, "best": { "san": "g6", "uci": "g7g6" },
+      "win_chance_before": 51.8, "win_chance_after": 0.0, "loss": 51.8,
+      "theme": "mate", "opening_family": "Kings Pawn Opening" }
+  ]
+}
+```
+
+**Origem de cada bloco e limites** (tudo vem de consultas que o back já tem; só `top_deviations`, `theory` por família e o
+`period.*` são agregações novas):
+
+| Bloco | Como sai | Teto |
+|---|---|---|
+| `scope` | contagens de `games` e `game_analyses`; `small_sample` = `analyzed_games < 20` | — |
+| `overall`, `phases`, `colors` | como `/api/stats/summary` e `/api/stats/errors`, mais `share_of_errors` e `avg_loss_per_move` | 1 + 3 + 2 |
+| `themes` | `puzzles` `ready` por `theme` + tentativas **contadas** (histórico inteiro). **Só erros que viraram puzzle têm tema**: os demais não aparecem aqui | até 6 (maior `puzzles` primeiro; `other` por último) |
+| `trails` | como `/api/training/map`, sem `due` (depende de "hoje") | até 8 (maior `puzzles`, depois `avg_loss_per_error`) |
+| `openings` | por cor: as 3 **mais jogadas** e as 5 de **pior aproveitamento** com `games >= 5` (a união, sem repetir; `reasons` diz por quê). `theory` vem de `games.theory_plies` e de quem fez o lance de saída (cor e paridade) | até 8 por cor |
+| `repertoire` | como `/api/repertoire/deviations`; `top_deviations` agrupa por (posição, lance jogado) e conta partidas. Cor sem marcas: `marked_positions: 0`, `top_deviations: []` | até 3 desvios por cor |
+| `periods` | os 30 dias que terminam em `scope.last_game` e os 30 anteriores; `delta` = recente − anterior (`null` se um dos dois não tem partida analisada) | 2 |
+| `puzzles` | como `coverage` do mapa + `attempts`/`correct`/`accuracy` do histórico | 1 |
+| `key_positions` | os lances de maior perda (`mistake` ou pior) de partidas analisadas, no máximo 2 por partida, até `TIPS_KEY_POSITIONS`; `theme` só se o erro virou puzzle | `TIPS_KEY_POSITIONS` |
+
+**Tamanho.** `estimated_tokens = ceil(caracteres do JSON canônico ÷ 3)` (estimativa conservadora, não é contagem do modelo).
+Orçamento fixo: **6000** tokens estimados para o resumo. Se passar, o servidor corta, nesta ordem, até caber: posições-chave
+(de trás para frente), `openings` (as de menos partidas), `trails`, `themes`; e marca `scope.trimmed: true`. Um resumo típico
+fica em 2 mil a 4 mil. Os cortes entram no hash (o hash é do que é enviado).
+
+**Datas: a lista exata do que sai.** Só **dia** (`AAAA-MM-DD`, sem hora) e só em quatro lugares: `scope.first_game` e `scope.last_game`
+(a partida mais antiga e a mais nova do escopo) e `from`/`to` de `period.recent` e `period.previous` (as fronteiras das duas
+janelas de 30 dias, calculadas a partir de `last_game`). Nenhuma partida individual tem data no resumo. Um teste varre o JSON atrás de
+qualquer data e falha se ela aparecer fora desses quatro campos.
+
+**O que NUNCA vai no resumo:** PGN (inteiro ou parcial), `raw_json`, URLs e `uuid` do Chess.com, o nome de usuário do
+Chess.com (nem como "você"/"eu"), nomes ou ratings de adversários, ratings do usuário, data e hora de cada partida (só as datas acima),
+ids do banco, o caminho do banco, a chave e qualquer texto livre de terceiros (os nomes de abertura vêm só da base de teoria
+empacotada, [ADR-011]; isso também reduz o risco de injeção de instruções no prompt). Sai por posição-chave: FEN, lances,
+perdas e a fase. É o item de maior sensibilidade: `TIPS_KEY_POSITIONS=0` as elimina.
+Um teste de contrato percorre o JSON inteiro procurando o usuário, o adversário, `[Event`, `http` e `uuid` (ver "Testes").
+
+### GET /api/tips/summary
+
+```json
+{
+  "hash": "9f2c...e41a",
+  "estimated_tokens": 3120,
+  "empty": false,
+  "reason": null,
+  "summary": { "...": "como acima" },
+  "prompt": {
+    "version": 1,
+    "system": "Você é um treinador de xadrez...",
+    "user_prefix": "Resumo das estatísticas do jogador (JSON). Gere no máximo 5 dicas.",
+    "max_tips": 5
+  },
+  "destination": { "provider": "anthropic", "model": "claude-sonnet-5-5", "host": "api.anthropic.com", "local": false, "via_proxy": false }
+}
+```
+
+- O que o provedor recebe é `system` = `prompt.system` e `user` = `prompt.user_prefix` + `"\n"` + JSON canônico do `summary`.
+  Nada mais é enviado (nem os ids de partida usados para montar os links).
+- `destination` é `null` se o LLM não estiver configurado; o resumo continua disponível (serve de auditoria e de relatório).
+- `empty: true` quando não há **nenhuma partida analisada** no escopo: `reason: "no_analyzed_games"`, `summary` traz só `scope`
+  e `thresholds` (e `hash` calculado do mesmo jeito). Banco vazio é o mesmo caso. Nunca é erro.
+- `422 invalid_parameter` para `time_class` inválido.
+
+## Estado do LLM
+
+### GET /api/tips/status
+
+```json
+{
+  "configured": true,
+  "problem": null,
+  "provider": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "api_key_set": true,
+  "problem_message": null,
+  "destination": { "host": "api.anthropic.com", "local": false, "via_proxy": false },
+  "limits": { "max_tips": 5, "key_positions": 8, "timeout_seconds": 120 },
+  "prompt_version": 1,
+  "generation": {
+    "state": "idle", "step": null, "started_at": null, "finished_at": null,
+    "error": null, "message": null, "data_may_have_been_sent": null, "result": null
+  }
+}
+```
+
+- `configured: false` com `provider: "none"` e `problem: "disabled"` é o estado normal sem LLM.
+- `local` é `true` só para `localhost`, `127.0.0.0/8` e `::1`. Endereço de rede interna (192.168.x.x etc.) conta como **fora desta máquina**.
+- `problem` (quando `configured` é `false`) e `problem_message` (texto em português para exibir):
+
+| `problem` | Mensagem (campo `problem_message`) |
+|---|---|
+| `disabled` | "O recurso de dicas está desligado. Defina LLM_PROVIDER no .env para ligá-lo." |
+| `missing_model` | "Defina LLM_MODEL no .env." |
+| `missing_base_url` | "Defina LLM_BASE_URL no .env (ex.: http://localhost:11434/v1)." |
+| `invalid_base_url` | "LLM_BASE_URL precisa começar com http:// ou https://." |
+| `missing_api_key` | "Defina LLM_API_KEY no .env." |
+| `insecure_base_url` | "LLM_BASE_URL usa http:// (sem criptografia) com uma chave e um servidor fora desta máquina: a chave e o resumo viajariam em texto aberto. Use https:// (ou um servidor em localhost)." |
+
+`problem` e `problem_message` são `null` quando `configured` é `true`.
+
+`generation` (também devolvido por `GET /api/tips`; fica só em memória, some ao reiniciar o back):
+
+| Campo | Valores |
+|---|---|
+| `state` | `idle` (nunca rodou ou terminou bem), `running`, `failed` (a última tentativa falhou; **não** apaga as dicas já salvas) |
+| `step` | `null` fora do `running`; senão `waiting_provider`, `retrying` (resposta mal formada, segunda tentativa) ou `saving` |
+| `started_at`, `finished_at` | UTC, ou `null` |
+| `error`, `message` | em `failed`: código da tabela de erros e texto em português. Em sucesso sem dicas (`outcome: "no_tips"`), `message` traz o aviso "Os dados ainda não sustentam dicas; analise mais partidas." |
+| `data_may_have_been_sent` | em `failed`: `false` = nada saiu da máquina; `true` = o resumo pode ter chegado ao provedor; `null` sem erro |
+| `result` | após uma geração que terminou: `{ "outcome": "saved", "batch": 3, "tips": 4, "discarded": [ { "reason": "unknown_source", "title": "..." } ], "discard_reasons": { "unknown_source": 1 }, "retried": false }` (`discard_reasons` = contagem de descartes por motivo, do mais frequente ao menos; `{}` sem descartes). **Sucesso sem dicas:** `{ "outcome": "no_tips", "batch": null, "tips": 0, "discarded": [], "discard_reasons": {}, "retried": false }` (o modelo respondeu `{"tips": []}`: não é falha, **não** repete a chamada e **não** grava lote vazio; a tela mostra o aviso de `message`) |
+
+**`no_valid_tips` também traz `result`** (única falha que traz): `{ "outcome": "no_valid_tips", "batch": null, "tips": 0, "retried": true, "discarded": [ { "reason", "title" } ], "discard_reasons": { "unknown_source": 3, "malformed": 1 } }`, com o que o modelo mandou na **última** tentativa e foi derrubado. O front usa `discard_reasons` para explicar (o primeiro motivo é o dominante); a `message` do back já cita o dominante ("a maioria citavam fontes que não existem no resumo", "...usavam números que não estão no resumo", etc.). Nas outras falhas (`invalid_response`, erros do provedor) `result` continua `null`.
+
+**O `generation` descreve só a última geração que rodou neste processo.** Quem recarrega a tela vê o `result` dela de novo: o front
+deve anunciar "dicas geradas" apenas para a execução que ele mesmo iniciou (compare `started_at`) e, no resto, só usar o estado.
+**Reaproveitar não é gerar:** o `POST` que reaproveita um lote (`reused: true`) devolve `generation` **neutro** (`idle`, tudo
+`null`) e esquece o `result` da execução anterior em `GET /status`; o `batch` reaproveitado vai só na resposta do `POST`.
+
+Quem acompanha faz polling de `GET /api/tips/status` (ou de `GET /api/tips`) como já faz com sync e análise.
+
+## Geração
+
+### POST /api/tips/generate
+
+**Decisão: em segundo plano** (thread, uma por vez, como sync/análise/puzzles), não síncrona. Modelo local leva dezenas de
+segundos a minutos, com tentativa extra pode dobrar; uma requisição presa por esse tempo estoura timeouts de proxy/navegador
+e não dá como mostrar progresso. O custo é o polling, que o front já sabe fazer.
+
+Corpo (todos opcionais):
+
+```json
+{ "confirm_send": true, "summary_hash": "9f2c...e41a", "time_class": "rapid", "force": false }
+```
+
+| Campo | Significado |
+|---|---|
+| `confirm_send` | **só o JSON `true`/`false`** (booleano estrito: `"yes"`, `"true"` entre aspas, `1`, `"on"`, `null` etc. dão `422 invalid_parameter` e nada é enviado). Obrigatório (`true`) se `destination.local` for `false`: o front mostra "isto enviará o resumo X para `api.anthropic.com`" com o link para a auditoria. Sem ele: `409 send_confirmation_required` (nada é enviado) |
+| `summary_hash` | o `hash` que o usuário auditou. Se o resumo atual for outro: `409 summary_changed` (o front mostra o novo e pede de novo). Omitido: sem checagem |
+| `time_class` | mesmo filtro do resumo |
+| `force` | booleano estrito como `confirm_send`. `true` ignora o reaproveitamento e gera um lote novo mesmo com o mesmo resumo |
+
+O que o servidor faz, na ordem (os três primeiros no próprio pedido, o resto na thread):
+
+1. Não configurado: `409 llm_not_configured` (a mensagem diz o `problem`). Geração rodando: `409 tips_in_progress`.
+2. Monta o resumo e calcula o `hash`. Resumo vazio: `409 summary_empty`. `summary_hash` diferente: `409 summary_changed`, com o hash de agora em
+   `error.summary_hash` (o front reconfere o resumo e envia de novo com ele; o POST já deixou esse resumo no cache de leitura).
+3. **Reaproveitamento:** existe lote com o mesmo `summary_hash`, `prompt_version`, provedor e modelo e `force` não é `true`
+   → `200` com `reused: true` e o `batch`, **sem chamar o provedor**. Trocar de modelo ou de versão do prompt gera lote novo.
+4. Destino fora da máquina sem `confirm_send`: `409 send_confirmation_required`.
+5. Dispara a thread: `202`. Ela envia, valida (próxima seção), grava o lote numa transação curta (sem transação aberta
+   durante a chamada ao provedor, para não travar o SQLite) e volta a `idle`.
+
+`202` (começou):
+
+```json
+{ "reused": false, "batch": null, "generation": { "state": "running", "step": "waiting_provider", "started_at": "2026-12-09T14:30:00Z", "finished_at": null, "error": null, "message": null, "data_may_have_been_sent": null, "result": null } }
+```
+
+`200` (reaproveitado):
+
+```json
+{ "reused": true, "batch": 3, "generation": { "state": "idle", "step": null, "started_at": null, "finished_at": null, "error": null, "message": null, "data_may_have_been_sent": null, "result": null } }
+```
+
+### Validação da resposta (anti-alucinação)
+
+O modelo deve devolver **somente** este JSON (o prompt pede; cercas ```` ```json ```` são toleradas e removidas):
+
+```json
+{
+  "tips": [
+    {
+      "title": "Cuidado com peças soltas no meio-jogo",
+      "explanation": "Em 56% dos seus erros o lance foi no meio-jogo, e a trilha de peças penduradas é onde você mais perde chance de vitória (27,4 pontos por erro). ...",
+      "priority": "high",
+      "source_keys": ["phase.middlegame", "trail.middlegame.hanging"],
+      "action": { "type": "open_trail", "ref": "trail.middlegame.hanging" }
+    }
+  ]
+}
+```
+
+| Campo | Regra |
+|---|---|
+| `title` | texto, 1 a 80 caracteres |
+| `explanation` | texto em português, 1 a 600 caracteres |
+| `priority` | `high`, `medium` ou `low` |
+| `source_keys` | de 1 a 3 `id`s **do resumo enviado** |
+| `action` | `null` ou `{ "type", "ref" }`; qualquer outro campo é ignorado (nunca usado) |
+
+O modelo **não escreve** FEN, UCI, número de partida, URL nem id de puzzle: só `ref` (um `id` do resumo). O servidor transforma o
+`ref` no destino. Isso elimina por construção o link inventado; o que sobra é checado abaixo.
+
+**Checagens por dica** (a que falhar é descartada com o motivo em `generation.result.discarded`; as outras continuam):
+
+| `reason` | Descarta quando |
+|---|---|
+| `malformed` | campo faltando, tipo errado, `priority` desconhecida, `title`/`explanation` vazios ou acima do limite, `source_keys` vazio ou com mais de 3 |
+| `unknown_source` | algum `source_keys` não é `id` do resumo enviado |
+| `unknown_action` | `type` fora de `open_trail`/`open_opening`/`open_position`, ou `ref` que não é `id` do tipo certo (tabela abaixo) |
+| `number_not_in_summary` | número no `title`/`explanation` que o resumo não contém (regra abaixo) |
+| `move_not_in_summary` | lance em notação algébrica, **inglesa ou portuguesa** (`Nf3`/`Cf3`, `Qh5#`/`Dh5#`, `Rd1`/`Td1`, `Bxf7+`, `O-O`/`0-0`; C = cavalo, D = dama, T = torre, R = rei, B = bispo; o `R` vale como torre e como rei), no texto que não esteja nos `played`/`best` das posições-chave nem no `top_deviations` do resumo; ou uma FEN no texto |
+| `over_limit` | passou de `TIPS_MAX` (ficam as primeiras depois de ordenar por prioridade `high` > `medium` > `low`, mantida a ordem do modelo) |
+
+Ação → `id` aceito → destino montado pelo servidor (guardado na dica, em `action.target`):
+
+| `type` | `ref` aceito | `action.target` | Tela |
+|---|---|---|---|
+| `open_trail` | `trail.*`, `phase.*` ou `theme.*` | `{ "phase": "middlegame"\|null, "theme": "hanging"\|null }` | `/treino` com os filtros |
+| `open_opening` | `opening.*` ou `deviation.*` | `{ "color": "white", "line": [ { "uci": "d2d4", "san": "d4" } ] }` (a linha mais frequente da família, ou o caminho do desvio) | `/aberturas` na árvore |
+| `open_position` | `kp.*` | `{ "game_id": 481, "ply": 6 }` | `/partidas/481?ply=6` |
+
+`action.label` é um texto fixo em português montado pelo servidor ("Treinar: meio-jogo · peça pendurada", "Ver na árvore: Sicilian
+Defense", "Ver o lance 3 da partida"), nunca texto do modelo.
+
+**Regra dos números.** Um número no texto passa se for igual (com tolerância de `0,05`) a algum valor numérico **do resumo
+inteiro**, nas formas: o valor; arredondado a 0, 1 ou 2 casas; `valor × 100` (proporções como porcentagem); e o **módulo** de cada uma
+("a perda caiu 0,6" cita o delta `-0.6`; o sinal é lido do contexto, não do número). Aceita-se
+`27,4`, `27.4`, `1.200`, `56%`. Inteiros de 0 a 3 sempre passam ("3 erros", "primeiro"). É deliberadamente conservadora:
+prefere descartar a deixar passar um número inventado (o prompt pede para usar só números do resumo).
+
+**Extração do JSON:** o primeiro `{` do texto que abre um objeto JSON com a lista `tips` (tenta até 50 chaves; uma chave solta antes do JSON, como
+"use {chaves} assim: {...}", não derruba a resposta).
+
+**Lista vazia:** `{"tips": []}` (e nenhuma dica descartada) é **sucesso sem dicas**, sem nova tentativa (ver `generation.result.outcome`).
+
+**Resposta mal formada:** não é JSON, não tem `tips`, ou dicas existiram mas **nenhuma** sobrou depois das checagens → uma segunda tentativa
+(`step: "retrying"`), a mesma chamada com este aviso no fim da mensagem do usuário: "Sua resposta anterior não seguiu o
+formato. Responda apenas com o JSON pedido, usando somente ids do resumo." Continuando inválida: `failed` com
+`invalid_response` (resposta sem JSON utilizável) ou `no_valid_tips` (JSON bom, mas tudo descartado). Falhas de rede, tempo ou
+autenticação **não** são repetidas sozinhas (o usuário clica de novo; evita dobrar a espera).
+
+Um lote com algumas dicas boas e outras descartadas é gravado e conta como sucesso; os descartes ficam em `result.discarded`.
+
+## Dicas salvas
+
+### GET /api/tips
+
+Query: `batch` (inteiro, padrão: o mais recente).
+
+```json
+{
+  "batch": {
+    "id": 3, "created_at": "2026-12-09T14:31:12Z", "provider": "anthropic", "model": "claude-sonnet-5-5",
+    "prompt_version": 1, "summary_hash": "9f2c...e41a", "time_class": null, "outdated": false
+  },
+  "tips": [
+    {
+      "id": 21, "position": 1,
+      "title": "Cuidado com peças soltas no meio-jogo",
+      "explanation": "Em 56% dos seus erros...",
+      "priority": "high",
+      "feedback": null,
+      "sources": [
+        { "key": "phase.middlegame", "stat": { "id": "phase.middlegame", "phase": "middlegame", "errors": 185, "share_of_errors": 0.5606 } },
+        { "key": "trail.middlegame.hanging", "stat": { "id": "trail.middlegame.hanging", "puzzles": 18, "avg_loss_per_error": 27.4 } }
+      ],
+      "action": { "type": "open_trail", "label": "Treinar: meio-jogo · peça pendurada", "target": { "phase": "middlegame", "theme": "hanging" } }
+    }
+  ],
+  "generation": { "state": "idle", "step": null, "started_at": null, "finished_at": null, "error": null, "message": null, "result": null }
+}
+```
+
+- `sources[].stat` é o **retrato do item do resumo na hora da geração**: o texto e os números que o sustentam ficam
+  juntos, mesmo que as partidas mudem depois.
+- `outdated: true` quando o resumo de hoje (mesmo `time_class`) tem `hash` diferente do lote: "há partidas ou análises novas desde estas dicas".
+  O front só avisa; gerar de novo é sempre decisão do usuário. (O cálculo do resumo roda a cada `GET`: medir na implementação;
+  se passar de ~300 ms com milhares de partidas, `outdated` passa a ser calculado só em `/status`.)
+- Sem nenhuma geração ainda: `"batch": null, "tips": []`. `404 batch_not_found` se `batch` não existir.
+- Ordem das dicas: `position` (prioridade, depois a ordem do modelo). Dica `dismissed` continua na lista com `feedback: "dismissed"`;
+  esconder é com o front.
+
+### GET /api/tips/batches
+
+Histórico, do mais novo ao mais antigo. Query: `limit` (1 a 100, padrão `20`).
+
+```json
+{
+  "batches": [
+    { "id": 3, "created_at": "2026-12-09T14:31:12Z", "provider": "anthropic", "model": "claude-sonnet-5-5",
+      "prompt_version": 1, "summary_hash": "9f2c...e41a", "time_class": null, "tips": 4, "useful": 1, "dismissed": 0 }
+  ]
+}
+```
+
+Sem histórico: `{ "batches": [] }`.
+
+### PATCH /api/tips/{id}
+
+Corpo: `{ "feedback": "useful" }`, `"dismissed"` ou `null` (limpa). Devolve a dica no formato de `GET /api/tips`. O voto é por dica e
+**permanece** quando um lote é reaproveitado. `404 tip_not_found` (inclui uma dica cuja linha no banco foi adulterada: ela é tratada como inexistente e nada é alterado); `422 invalid_parameter` para outro valor ou para corpo que não é JSON ("O corpo da requisição não é um JSON válido."), que não é um objeto ("...precisa ser um objeto JSON.") ou que falta ("...é obrigatório.").
+
+## Erros novos desta etapa
+
+Em HTTP (formato de sempre):
+
+| HTTP | `code` | Quando |
+|---|---|---|
+| 404 | `tip_not_found` | `id` de dica inexistente |
+| 404 | `batch_not_found` | `batch` inexistente |
+| 409 | `llm_not_configured` | `POST /generate` sem LLM utilizável (a mensagem cita o `problem`) |
+| 409 | `tips_in_progress` | já existe uma geração rodando |
+| 409 | `summary_empty` | nenhuma partida analisada no escopo (analise partidas antes) |
+| 409 | `summary_changed` | `summary_hash` enviado não é mais o do resumo atual (o corpo do erro traz `summary_hash` com o atual) |
+| 409 | `send_confirmation_required` | destino fora da máquina sem `confirm_send: true` |
+| 422 | `invalid_parameter` | `time_class` ou `feedback` inválido, booleano que não é `true`/`false` de verdade, `batch`/`id` fora de `1..2^63-1`, corpo inválido (a mensagem diz qual caso) |
+
+Falhas do provedor acontecem na thread e aparecem em `generation.error` (como as do Chess.com em `GET /api/sync`):
+`provider_unreachable`, `provider_timeout`, `provider_auth`, `provider_error`, `provider_truncated`, `provider_refused`, `invalid_response`, `no_valid_tips`, `internal_error`.
+Mensagens em português, sem a chave e sem trechos do prompt.
+
+**Não são erro (`200`):** banco vazio; usuário sem partida analisada em `GET /summary` (`empty: true`) e `GET /tips`
+(`batch: null`); LLM desligado em `GET /status`, `/summary`, `/tips` e `/batches`.
+
+## Banco (migração `0005`)
+
+| Mudança | Conteúdo |
+|---|---|
+| tabela `tips` | `id`; `username` (de quem são; CHESSCOM_USERNAME na geração); `batch` (inteiro, lote da geração: `máx + 1` **global**, uma geração por vez, então os números de um usuário podem pular); `position` (ordem no lote); único `(batch, position)`; `created_at` (UTC); `provider`, `model`; `prompt_version` (inteiro); `summary_hash` (64 caracteres); `time_class` (nulo = todos); `title`, `explanation`, `priority` (`high`\|`medium`\|`low`); `source_keys` (JSON, lista de ids); `source_json` (JSON, retrato dos itens citados); `action_json` (JSON ou nulo, com `type`, `label` e `target`); `feedback` (`useful`\|`dismissed`\|nulo); `feedback_at` |
+| índices | `(username, batch)`, `(created_at)`, `(username, summary_hash, prompt_version, provider, model)` |
+
+- Colunas de texto sem enum no banco; a validação é do código (padrão do projeto).
+- **O resumo inteiro não é gravado** (duplicaria dezenas de KB por lote); ficam o `hash` e o retrato dos itens citados.
+- Nada se apaga sozinho. O downgrade da `0005` **apaga o histórico de dicas** (e os votos).
+- `down_revision = "0004"`; teste de migração sobre banco da `0004` com dados, como nas anteriores.
+
+## Prompt (versionado no repositório)
+
+Arquivo: `backend/app/prompts/dicas_v1.md`; a constante `PROMPT_VERSION = 1` aponta para ele e vai na tabela. **Mudou o texto =
+novo arquivo `dicas_v2.md` e nova versão** (o histórico guarda com qual versão cada dica nasceu; versões antigas ficam no git).
+O `system` é o arquivo com `{max_tips}` substituído; `user_prefix` é a linha fixa mostrada no `/summary`.
+
+Texto-base (v1):
+
+```text
+Você é um treinador de xadrez que conversa em português do Brasil com um jogador amador.
+Vou lhe entregar um resumo em JSON com estatísticas das partidas dele, já calculadas por um programa. Sua tarefa é
+interpretar esses números e transformá-los em, no máximo {max_tips} dicas de estudo, da mais importante para a menos importante.
+
+Regras:
+1. Use SOMENTE números que estão no resumo. Não calcule, não some, não estime, não compare por conta própria:
+   se precisar de uma diferença ou proporção, use o campo pronto (ex.: delta, share_of_errors). Se não houver, não cite.
+2. Cada dica deve se apoiar em 1 a 3 itens do resumo e citá-los em "source_keys" pelo campo "id" exato.
+3. Não invente lances, linhas, posições, nomes de abertura nem partidas. Só mencione lances que aparecem no resumo
+   (campos played, best, expected). Nunca escreva FEN.
+4. "action" é opcional. Se usar, "ref" tem de ser um "id" do resumo:
+   open_trail -> ids que começam com trail., phase. ou theme.; open_opening -> opening. ou deviation.; open_position -> kp.
+5. Tom de treinador: direto, encorajador, sem julgar. Explique o porquê em 2 a 4 frases curtas, com no máximo 600 caracteres.
+   Evite jargão; se usar "chance de vitória" ou "perda", explique de forma simples.
+6. Lembretes sobre os dados: "erro" é um lance bem pior que o melhor; "avg_loss_per_move" é quanto, em média, cada lance
+   reduz a chance de vitória (em pontos percentuais); tema (theme) só existe para os erros que viraram puzzles
+   (compare puzzles.became_puzzles com puzzles.errors_in_scope); se scope.small_sample for verdadeiro ou houver poucas partidas
+   analisadas, diga que a amostra é pequena e dê menos dicas.
+7. Se os dados não sustentarem uma dica útil, devolva menos dicas (ou uma lista vazia). Não encha linguiça.
+8. Priorize o que mais custa chance de vitória e o que dá para treinar no app (trilhas de puzzles, aberturas, partidas).
+
+Responda APENAS com um objeto JSON, sem texto antes ou depois, neste formato:
+{"tips":[{"title":"até 80 caracteres","explanation":"até 600 caracteres","priority":"high|medium|low",
+"source_keys":["id","id"],"action":{"type":"open_trail|open_opening|open_position","ref":"id"}}]}
+"action" pode ser null.
+```
+
+## Cache de leitura
+
+Montar o resumo agrupa os lances do banco: **com 10 mil partidas analisadas (600 mil lances) leva cerca de 2,3 s**. Por isso
+`GET /api/tips/summary` e `GET /api/tips` (que o refaz para calcular `outdated`) reaproveitam o resumo enquanto uma impressão
+digital do banco não muda. A impressão digital é: contagens e máximos de partidas, lances (com a **soma de `win_chance_loss`**,
+que pega reclassificação e reanálise sem mudar contagem), análises e puzzles **por status** (pega puzzle descartado depois),
+progresso, tentativas e repertório. Medido: **~230 ms** por leitura com o cache quente (a impressão digital sozinha custa
+~215 ms, quase tudo na soma sobre 600 mil lances) e **~2,3 s** na primeira leitura depois de qualquer mudança nos dados.
+`outdated` **continua em `GET /api/tips`** (não foi para `/status`, que o front consulta em laço).
+
+`POST /api/tips/generate` **nunca lê o cache**: reconstrói o resumo na hora (`~2,3 s` com 10 mil partidas), então o que vai ao
+provedor e o `summary_hash` conferido são sempre do dado atual. E **grava** no cache o resumo que acabou de montar. Por isso o
+pior caso de uma mudança que a impressão digital não enxerga é **um** `409 summary_changed` (que já devolve o hash novo em
+`error.summary_hash`, e `GET /summary` passa a mostrar o mesmo resumo): o POST seguinte, com o hash novo, passa. Um cache velho
+nunca causa um envio errado. Sem mudança de rota ou de formato.
+
+**Tempo do `POST /api/tips/generate`:** a resposta `202` (ou `200` do reaproveitamento) só sai depois de montar o resumo, então com
+10 mil partidas ela leva **~2,1 a 2,3 s** (medido). O front deve manter o botão em "Preparando..." até a resposta e não tratar
+isso como travamento. A chamada ao provedor depois disso é na thread, acompanhada por `GET /status`.
+
+**Dados adulterados:** uma dica cuja linha no banco esteja corrompida (JSON quebrado, valor fora do contrato) é **pulada** em
+`GET /api/tips` (200 com as demais, nunca 500) e registrada num log WARNING com o id e o tipo do erro,
+sem o conteúdo. `GET /api/tips/batches` só conta linhas (não lê o JSON), então o `tips` de um lote pode ser maior que as dicas listadas.
+
+**Ids e números inteiros:** todo parâmetro inteiro de rota ou de consulta tem teto `2^63-1` (o maior inteiro do SQLite); acima
+disso a resposta é `422 invalid_parameter` (antes `GET /api/tips?batch=<20 dígitos>` dava 500). Vale para `batch`, `{tip_id}`,
+`min_games` (em `/stats/openings` e `/openings/ranking`) e os que já tinham.
+
+**Booleanos de corpo** (`confirm_send`, `force`, `give_up`): só o JSON `true`/`false`. `"yes"`, `"on"`, `"true"` (texto), `1`, `0`,
+`null` ou `""` dão `422 invalid_parameter` e **nada é enviado** (a decisão de privacidade nunca é inferida).
+
+**Logs:** cada chamada ao provedor gera uma linha INFO (`app.services.llm`) com provedor, modelo, status, duração e bytes
+enviados/recebidos; nunca a chave, o prompt, o resumo nem a resposta. Sai no stderr do uvicorn.
+
+## Testes (sem rede)
+
+- `create_app(..., llm_client_factory=...)`: cliente falso injetável (`FakeLLM` devolve textos programados, guarda as chamadas
+  e pode levantar `LLMError`). **Nenhum teste chama provedor real**; o cliente de verdade é testado com `httpx.MockTransport`
+  (URL, cabeçalhos, corpo e leitura da resposta de cada provedor; `Authorization` ausente sem chave).
+- **Teste de contrato do formato:** `tests/fixtures/dicas_resposta_v1.json` (resposta válida) passa no validador e usa só ids
+  de um resumo-fixture; o arquivo do prompt contém o mesmo esquema e as mesmas chaves que o validador exige (se um mudar sem o outro, falha).
+- Resumo: forma e tipos de todos os blocos (golden); teto de cada lista; mesmo banco = mesmo hash; **hash não muda com o relógio**;
+  corte por orçamento de tokens; banco vazio e partidas sem análise; nada proibido no JSON (usuário, adversário, `[Event`, `http`, `uuid`).
+- Validação: um teste por `reason`; ação com campos extras (`fen`, `uci`) ignorados; número com vírgula, ponto e porcentagem; ordenação por prioridade.
+- Geração: reaproveitamento sem chamar o cliente; `force`; modelo ou versão diferentes geram lote novo; tentativa extra
+  uma única vez; `invalid_response`/`no_valid_tips`; `confirm_send` e `summary_hash`; só uma geração por vez; falha não apaga
+  dicas antigas; nenhuma chamada ao cliente fora do `POST /generate`.
+- **Chave:** com `LLM_API_KEY=sk-teste-SEGREDO`, forçar cada erro e conferir que o texto não aparece em respostas, em `caplog` e no banco.
+- Config: `none`, incompleta (cada `problem`), `LLM_PROVIDER` inválido, limites. Migração `0005` sobre banco da `0004` com dados, e downgrade.

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { getPuzzles } from '../../api/client'
-import type { Phase, PuzzleState, PuzzleTheme } from '../../api/types'
+import type { PuzzleState } from '../../api/types'
 import { formatCount } from '../../format'
 import { useTrainingData } from '../../hooks/useTrainingData'
 import {
@@ -11,6 +11,7 @@ import {
   THEME_LABEL,
   TRAIL_PAGE_SIZE,
   trainingLink,
+  type TrailFilter,
 } from '../../training'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
@@ -20,7 +21,7 @@ import { PuzzleRow, TrainingNotices } from './shared'
 interface TrailViewProps {
   enabled: boolean
   today: string
-  trail: { phase: Phase; theme: PuzzleTheme }
+  trail: TrailFilter
   state: PuzzleState | null
   page: number
   onState: (state: PuzzleState | null) => void
@@ -31,8 +32,8 @@ interface TrailViewProps {
 /** Os puzzles de uma trilha, na ordem em que são liberados (maior perda primeiro). */
 export function TrailView({ enabled, today, trail, state, page, onState, onPage, puzzleHref }: TrailViewProps) {
   const query = {
-    phase: trail.phase,
-    theme: trail.theme,
+    ...(trail.phase && { phase: trail.phase }),
+    ...(trail.theme && { theme: trail.theme }),
     ...(state && { state }),
     sort: 'loss' as const,
     limit: TRAIL_PAGE_SIZE,
@@ -48,8 +49,12 @@ export function TrailView({ enabled, today, trail, state, page, onState, onPage,
       <Link className="text-link" to={trainingLink({ view: 'map' })}>
         ← Voltar ao mapa de treino
       </Link>
-      <Card title={`${THEME_LABEL[trail.theme]} · ${PHASE_LABEL[trail.phase]}`}>
-        <p className="muted">{THEME_HINT[trail.theme]}</p>
+      <Card
+        title={[trail.theme && THEME_LABEL[trail.theme], trail.phase && PHASE_LABEL[trail.phase]]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {trail.theme && <p className="muted">{THEME_HINT[trail.theme]}</p>}
         <label className="field">
           Mostrar
           <select value={state ?? ''} onChange={(e) => onState((e.target.value || null) as PuzzleState | null)}>

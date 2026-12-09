@@ -568,3 +568,160 @@ export interface TrainingStats extends WithGeneration {
   by_day: { date: string; reviewed: number; correct: number }[]
   by_theme: { theme: PuzzleTheme; reviewed: number; correct: number; accuracy: number | null }[]
 }
+
+
+// ---- Etapa 6: dicas com LLM (docs/API.md, "Etapa 6")
+
+export type LlmProvider = 'none' | 'openai_compat' | 'anthropic'
+export type LlmProblem =
+  | 'disabled'
+  | 'missing_model'
+  | 'missing_base_url'
+  | 'invalid_base_url'
+  | 'missing_api_key'
+  | 'insecure_base_url'
+export type TipsErrorCode =
+  | 'provider_unreachable'
+  | 'provider_timeout'
+  | 'provider_auth'
+  | 'provider_error'
+  | 'provider_truncated'
+  | 'provider_refused'
+  | 'invalid_response'
+  | 'no_valid_tips'
+  | 'internal_error'
+export type DiscardReason =
+  | 'malformed'
+  | 'unknown_source'
+  | 'unknown_action'
+  | 'number_not_in_summary'
+  | 'move_not_in_summary'
+  | 'over_limit'
+export type TipPriority = 'high' | 'medium' | 'low'
+export type TipFeedback = 'useful' | 'dismissed'
+
+export interface TipsGeneration {
+  state: 'idle' | 'running' | 'failed'
+  step: 'waiting_provider' | 'retrying' | 'saving' | null
+  started_at: string | null
+  finished_at: string | null
+  error: TipsErrorCode | null
+  message: string | null
+  /** Em `failed`: false = nada saiu da máquina; true = o resumo pode ter chegado ao provedor; null = sem erro. */
+  data_may_have_been_sent: boolean | null
+  result: {
+    /** `no_tips`: o modelo respondeu sem dicas (não é falha e não grava lote). */
+    outcome: 'saved' | 'no_tips'
+    batch: number | null
+    tips: number
+    discarded: { reason: DiscardReason; title: string }[]
+    /** Em `no_valid_tips`: quantos descartes por motivo (campo aditivo; pode faltar). */
+    discard_reasons?: Partial<Record<DiscardReason, number>> | DiscardReason[]
+    retried: boolean
+  } | null
+}
+
+export interface TipsDestination {
+  host: string
+  local: boolean
+  /** A chamada passaria por um proxy do ambiente do servidor (a URL dele nunca sai do back). */
+  via_proxy: boolean
+}
+
+export interface TipsStatus {
+  configured: boolean
+  problem: LlmProblem | null
+  provider: LlmProvider
+  model: string | null
+  /** Só diz se há chave; ela nunca vem do servidor. */
+  api_key_set: boolean
+  problem_message: string | null
+  destination: TipsDestination | null
+  limits: { max_tips: number; key_positions: number; timeout_seconds: number }
+  prompt_version: number
+  generation: TipsGeneration
+}
+
+export interface TipsSummary {
+  hash: string
+  estimated_tokens: number
+  empty: boolean
+  reason: 'no_analyzed_games' | null
+  /** Blocos do resumo (ver o contrato); a tela só lê `scope` e conta os itens de cada lista. */
+  summary: {
+    scope?: {
+      games?: number
+      analyzed_games?: number
+      games_without_analysis?: number
+      small_sample?: boolean
+      trimmed?: boolean
+      first_game?: string | null
+      last_game?: string | null
+    }
+    [block: string]: unknown
+  }
+  prompt: { version: number; system: string; user_prefix: string; max_tips: number }
+  destination: (TipsDestination & { provider: LlmProvider; model: string }) | null
+}
+
+export type TipAction =
+  | { type: 'open_trail'; label: string; target: { phase: Phase | null; theme: PuzzleTheme | null } }
+  | { type: 'open_opening'; label: string; target: { color: Color; line: MoveRef[] } }
+  | { type: 'open_position'; label: string; target: { game_id: number; ply: number } }
+
+export interface TipSource {
+  key: string
+  /** Retrato do item do resumo no momento da geração. */
+  stat: Record<string, unknown> & { id?: string }
+}
+
+export interface Tip {
+  id: number
+  position: number
+  title: string
+  explanation: string
+  priority: TipPriority
+  feedback: TipFeedback | null
+  sources: TipSource[]
+  action: TipAction | null
+}
+
+export interface TipBatch {
+  id: number
+  created_at: string
+  provider: string
+  model: string
+  prompt_version: number
+  summary_hash: string
+  time_class: TimeClass | null
+  outdated: boolean
+}
+
+export interface TipsList {
+  batch: TipBatch | null
+  tips: Tip[]
+  generation: TipsGeneration
+}
+
+export interface TipBatchItem extends Omit<TipBatch, 'outdated'> {
+  tips: number
+  useful: number
+  dismissed: number
+}
+
+export interface TipsBatches {
+  batches: TipBatchItem[]
+}
+
+export interface GenerateBody {
+  confirm_send?: boolean
+  summary_hash?: string
+  time_class?: TimeClass
+  force?: boolean
+}
+
+export interface GenerateResult {
+  reused: boolean
+  batch: number | null
+  generation: TipsGeneration
+}

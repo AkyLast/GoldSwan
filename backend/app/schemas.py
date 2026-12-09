@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 Color = Literal["white", "black"]
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
@@ -538,7 +538,7 @@ class PuzzleDetail(BaseModel):
 
 class AttemptRequest(BaseModel):
     move: str | None = Field(default=None, max_length=10)
-    give_up: bool = False
+    give_up: StrictBool = False  # só o JSON true/false: "yes", "on", 1 e "true" (texto) são 422
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -637,3 +637,143 @@ class TrainingStats(BaseModel):
     streak_days: int
     by_day: list[DayStats]
     by_theme: list[ThemeStats]
+
+
+# --- etapa 6: dicas com LLM ---
+
+TipsErrorCode = Literal[
+    "provider_unreachable", "provider_timeout", "provider_auth", "provider_error",
+    "provider_truncated", "provider_refused", "invalid_response", "no_valid_tips", "internal_error",
+]
+
+
+class TipsGeneration(BaseModel):
+    state: Literal["idle", "running", "failed"] = "idle"
+    step: Literal["waiting_provider", "retrying", "saving"] | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: TipsErrorCode | None = None
+    message: str | None = None
+    # False: a conexão nem abriu, nada saiu da máquina. True: o resumo pode ter chegado ao provedor (inclui o erro
+    # interno, em que não dá para saber: supõe-se o pior). null: sem erro.
+    data_may_have_been_sent: bool | None = None
+    # {batch, tips, retried, discarded: [{reason, title}]}; `batch` é null (e `tips` 0, `outcome` "no_tips")
+    # quando o modelo respondeu bem, mas os dados não sustentam dicas.
+    result: dict | None = None
+
+
+class Destination(BaseModel):
+    host: str | None
+    local: bool
+    via_proxy: bool  # o proxy do ambiente (HTTP(S)_PROXY) carregaria a chamada; nunca é local
+
+
+class TipsLimits(BaseModel):
+    max_tips: int
+    key_positions: int
+    timeout_seconds: int
+
+
+class TipsStatus(BaseModel):
+    configured: bool
+    problem: str | None
+    problem_message: str | None
+    provider: str
+    model: str | None
+    api_key_set: bool
+    destination: Destination | None
+    limits: TipsLimits
+    prompt_version: int
+    generation: TipsGeneration
+
+
+class SummaryDestination(Destination):
+    provider: str
+    model: str
+
+
+class SummaryPrompt(BaseModel):
+    version: int
+    system: str
+    user_prefix: str
+    max_tips: int
+
+
+class TipsSummary(BaseModel):
+    hash: str
+    estimated_tokens: int
+    empty: bool
+    reason: str | None
+    summary: dict
+    prompt: SummaryPrompt
+    destination: SummaryDestination | None
+
+
+class GenerateRequest(BaseModel):
+    # StrictBool: só o JSON `true` autoriza o envio. "yes", "on", "true" (texto) e 1 são 422, não "sim".
+    confirm_send: StrictBool = False
+    summary_hash: str | None = None
+    time_class: TimeClass | None = None
+    force: StrictBool = False
+
+
+class GenerateResponse(BaseModel):
+    reused: bool
+    batch: int | None
+    generation: TipsGeneration
+
+
+class TipSource(BaseModel):
+    key: str
+    stat: dict  # retrato do item do resumo na hora da geração
+
+
+class TipAction(BaseModel):
+    type: Literal["open_trail", "open_opening", "open_position"]
+    label: str
+    target: dict
+
+
+class TipItem(BaseModel):
+    id: int
+    position: int
+    title: str
+    explanation: str
+    priority: Literal["high", "medium", "low"]
+    feedback: Literal["useful", "dismissed"] | None
+    sources: list[TipSource]
+    action: TipAction | None
+
+
+class BatchInfo(BaseModel):
+    id: int
+    created_at: datetime
+    provider: str
+    model: str
+    prompt_version: int
+    summary_hash: str
+    time_class: TimeClass | None
+
+
+class TipBatchSummary(BatchInfo):
+    tips: int
+    useful: int
+    dismissed: int
+
+
+class TipBatch(BatchInfo):
+    outdated: bool  # o resumo de hoje é outro: há partidas ou análises novas
+
+
+class TipList(BaseModel):
+    batch: TipBatch | None
+    tips: list[TipItem]
+    generation: TipsGeneration
+
+
+class TipBatchList(BaseModel):
+    batches: list[TipBatchSummary]
+
+
+class FeedbackRequest(BaseModel):
+    feedback: Literal["useful", "dismissed"] | None  # obrigatório; null limpa

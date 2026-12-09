@@ -3,11 +3,27 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
 from app.services.chesscom import ChessComClient
+
+DEFAULT_DATA_DIRS = (Path(__file__).resolve().parents[1] / "data", Path.cwd() / "data")  # sqlite:///data/treinador.db
+
+
+@pytest.fixture(autouse=True)
+def never_create_default_database():
+    """Teste nenhum pode criar `backend/data/`: isso é o banco REAL do usuário (DATABASE_URL padrão).
+
+    Se um teste (ou o app, o alembic, o reclassificar) abrir o banco padrão sem querer, ele falha aqui, pelo nome.
+    """
+    existed = [folder.exists() for folder in DEFAULT_DATA_DIRS]
+    yield
+    created = [str(folder) for folder, before in zip(DEFAULT_DATA_DIRS, existed) if not before and folder.exists()]
+    assert not created, f"este teste criou o banco padrão do usuário: {created}"
+
 
 DEFAULT_NOW = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
 DEFAULT_END_TIME = int(DEFAULT_NOW.timestamp())

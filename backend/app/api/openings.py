@@ -31,7 +31,7 @@ def ranking(
     filters: ColorFiltersDep,
     session: SessionDep,
     theory: TheoryDep,
-    min_games: Annotated[int, Query(ge=1)] = 1,
+    min_games: Annotated[int, Query(ge=1, le=MAX_ID)] = 1,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> Ranking:
     return get_ranking(session, filters, theory, min_games, limit, index)

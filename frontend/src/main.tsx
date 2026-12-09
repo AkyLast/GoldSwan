@@ -11,6 +11,7 @@ import './styles/global.css'
 import './styles/games.css'
 import './styles/openings.css'
 import './styles/training.css'
+import './styles/tips.css'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('Elemento #root não encontrado em index.html')

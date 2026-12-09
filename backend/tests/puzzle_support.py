@@ -76,7 +76,16 @@ def line(uci: str, cp: int | None = None, mate: int | None = None, rest: str = "
     return LineResult(Evaluation(cp=cp, mate=mate), pv)
 
 
-def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, name="test.db", **settings):
+class ForbiddenLLM:
+    """LLM padrão dos testes: qualquer chamada é um erro (nenhum teste fala com provedor)."""
+
+    provider, model = "forbidden", "forbidden"
+
+    def complete(self, system: str, user: str) -> str:
+        raise AssertionError("o teste chamou o LLM sem injetar um cliente falso")
+
+
+def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, name="test.db", llm=None, **settings):
     engine = puzzle_engine if puzzle_engine is not None else FakeLineEngine()
     return create_app(
         Settings(username=username, database_url=f"sqlite:///{tmp_path / name}", **settings),
@@ -85,6 +94,7 @@ def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, nam
         ),
         clock=clock or (lambda: NOW),
         puzzle_engine_factory=lambda: engine,
+        llm_client_factory=lambda _config: llm or ForbiddenLLM(),
     )
 
 

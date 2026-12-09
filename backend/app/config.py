@@ -1,7 +1,7 @@
 """Configuração lida do .env da raiz do projeto (variáveis de ambiente têm prioridade)."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -10,6 +10,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR.parent / ".env"
 DEFAULT_DATABASE_URL = "sqlite:///data/treinador.db"
 PUZZLE_CLASSES = ("inaccuracy", "mistake", "blunder")
+LLM_PROVIDERS = ("none", "openai_compat", "anthropic")
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,16 @@ class Settings:
     puzzle_margin: float = 10.0  # pontos de chance de vitória entre o 1º e o 2º melhor lance
     puzzle_depth: int = 14
     puzzle_verify_depth: int = 18  # confirmação do lance único (MultiPV 2 subavalia a 2ª linha)
+    # Dicas com LLM (etapa 6). Padrão: desligado. Ver services/llm.py.
+    llm_provider: str = "none"  # none | openai_compat | anthropic
+    llm_model: str = ""
+    llm_base_url: str = ""
+    # repr=False: se alguém imprimir as Settings (log, erro, depurador), a chave não aparece.
+    llm_api_key: str = field(default="", repr=False)
+    llm_timeout_seconds: int = 120
+    llm_max_output_tokens: int = 16000
+    tips_max: int = 5
+    tips_key_positions: int = 8
 
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
@@ -53,15 +64,23 @@ def _load_settings(env_file: Path) -> Settings:
         puzzle_margin=read_float(values, "PUZZLE_MARGIN", default=10.0, maximum=100, minimum=0.1),
         puzzle_depth=read_int(values, "PUZZLE_DEPTH", default=14, maximum=24),
         puzzle_verify_depth=read_int(values, "PUZZLE_VERIFY_DEPTH", default=18, maximum=26),
+        llm_provider=read_choice(values, "LLM_PROVIDER", "none", LLM_PROVIDERS),
+        llm_model=(values.get("LLM_MODEL") or "").strip(),
+        llm_base_url=(values.get("LLM_BASE_URL") or "").strip().rstrip("/"),
+        llm_api_key=(values.get("LLM_API_KEY") or "").strip(),
+        llm_timeout_seconds=read_int(values, "LLM_TIMEOUT_SECONDS", default=120, maximum=600),
+        llm_max_output_tokens=read_int(values, "LLM_MAX_OUTPUT_TOKENS", default=16000, maximum=21000, minimum=200),
+        tips_max=read_int(values, "TIPS_MAX", default=5, maximum=10),
+        tips_key_positions=read_int(values, "TIPS_KEY_POSITIONS", default=8, maximum=20, minimum=0),
     )
 
 
-def read_int(values: dict, name: str, default: int, maximum: int) -> int:
+def read_int(values: dict, name: str, default: int, maximum: int, minimum: int = 1) -> int:
     text = (values.get(name) or "").strip()
     if not text:
         return default
-    if not text.isdigit() or not 1 <= int(text) <= maximum:
-        raise ValueError(f"{name} no .env deve ser um inteiro de 1 a {maximum}, não {text!r}")
+    if not text.isdigit() or not minimum <= int(text) <= maximum:
+        raise ValueError(f"{name} no .env deve ser um inteiro de {minimum} a {maximum}, não {text!r}")
     return int(text)
 
 

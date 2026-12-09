@@ -46,11 +46,17 @@ const isState = (value: string | null): value is PuzzleState => STATES.includes(
 /** Inteiro positivo em texto: qualquer outra coisa nem chega à API. */
 export const isPuzzleId = (value: string) => /^[1-9]\d{0,14}$/.test(value)
 
+/** Trilha aberta: fase e tema, ou só um dos dois (vem das dicas: `phase.*` e `theme.*`). */
+export interface TrailFilter {
+  phase: Phase | null
+  theme: PuzzleTheme | null
+}
+
 export interface TrainingParams {
   view: TrainingView
   /** Texto cru; quem abre valida com `isPuzzleId`. */
   puzzle: string | null
-  trail: { phase: Phase; theme: PuzzleTheme } | null
+  trail: TrailFilter | null
   state: PuzzleState | null
   page: number
   days: number
@@ -67,7 +73,7 @@ export function readTrainingParams(params: URLSearchParams): TrainingParams {
   return {
     view,
     puzzle: params.get('puzzle'),
-    trail: isPhase(phase) && isTheme(theme) ? { phase, theme } : null,
+    trail: isPhase(phase) || isTheme(theme) ? { phase: isPhase(phase) ? phase : null, theme: isTheme(theme) ? theme : null } : null,
     state: isState(state) && state !== null ? state : null,
     page: Number.isInteger(page) && page > 1 ? page : 1,
     days: (DAY_OPTIONS as readonly number[]).includes(days) ? days : 30,
@@ -78,10 +84,8 @@ export function readTrainingParams(params: URLSearchParams): TrainingParams {
 export function trainingLink(target: Partial<Omit<TrainingParams, 'puzzle'>> & { puzzle?: number | null }): string {
   const query = new URLSearchParams()
   if (target.view && target.view !== 'today') query.set('view', target.view)
-  if (target.trail) {
-    query.set('phase', target.trail.phase)
-    query.set('theme', target.trail.theme)
-  }
+  if (target.trail?.phase) query.set('phase', target.trail.phase)
+  if (target.trail?.theme) query.set('theme', target.trail.theme)
   if (target.state) query.set('state', target.state)
   if (target.page && target.page > 1) query.set('page', String(target.page))
   if (target.days && target.days !== 30) query.set('days', String(target.days))
