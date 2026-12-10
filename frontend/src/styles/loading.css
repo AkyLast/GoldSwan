@@ -1,0 +1,80 @@
+.loading-shapes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton {
+  display: block;
+  background: var(--color-track);
+  border-radius: var(--radius-control);
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-w60,
+.skeleton-w90,
+.skeleton-w75 {
+  height: 14px;
+}
+
+.skeleton-w60 {
+  width: 60%;
+}
+
+.skeleton-w75 {
+  width: 75%;
+}
+
+.skeleton-w90 {
+  width: 90%;
+}
+
+.skeleton-row {
+  height: 56px;
+}
+
+.skeleton-head {
+  height: 32px;
+}
+
+.skeleton-line {
+  height: 36px;
+}
+
+.loading-cards .loading-shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+
+.skeleton-card {
+  height: 110px;
+}
+
+.loading-review .loading-shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+}
+
+.loading-review .skeleton-board,
+.loading-board .skeleton-board {
+  aspect-ratio: 1;
+  max-width: 440px;
+  width: 100%;
+}
+
+.skeleton-panel {
+  height: 120px;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

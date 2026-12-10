@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { HealthNotices } from '../components/HealthNotices'
 import { useLayoutContext } from '../components/Layout'
-import { Notice } from '../components/Notice'
+import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
 import { RequestError } from '../components/openings/shared'
 import { AuditView } from '../components/tips/AuditView'
@@ -54,7 +54,7 @@ export function Dicas() {
         (status.error ? (
           <RequestError title="Não foi possível carregar o estado das dicas" error={status.error} onRetry={status.reload} />
         ) : !status.data ? (
-          <Notice title="Carregando…" />
+          <Loading label="Carregando…" variant="cards" />
         ) : (
           <>
             <StatusCard status={status.data} />

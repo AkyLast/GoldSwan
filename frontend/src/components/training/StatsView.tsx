@@ -4,7 +4,7 @@ import { formatCount, formatNumber } from '../../format'
 import { useTrainingData } from '../../hooks/useTrainingData'
 import { DAY_OPTIONS, THEME_LABEL, formatDay } from '../../training'
 import { Card } from '../Card'
-import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
 import { NoAnalysis, TrainingNotices } from './shared'
 
@@ -28,7 +28,7 @@ export function StatsView({
   if (stats.error) {
     return <RequestError title="Não foi possível carregar as estatísticas" error={stats.error} onRetry={stats.reload} />
   }
-  if (!data) return <Notice title="Carregando as estatísticas…" />
+  if (!data) return <Loading label="Carregando as estatísticas…" variant="cards" />
 
   return (
     <>

@@ -14,7 +14,7 @@ import {
   type TrailFilter,
 } from '../../training'
 import { Card } from '../Card'
-import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { Pagination, RequestError } from '../openings/shared'
 import { PuzzleRow, TrainingNotices } from './shared'
 
@@ -70,7 +70,7 @@ export function TrailView({ enabled, today, trail, state, page, onState, onPage,
         {list.error ? (
           <RequestError title="Não foi possível carregar a trilha" error={list.error} onRetry={list.reload} />
         ) : !data ? (
-          <Notice title="Carregando a trilha…" />
+          <Loading label="Carregando a trilha…" variant="list" />
         ) : (
           <>
             <TrainingNotices generation={data.generation} status={list.status} />

@@ -368,3 +368,13 @@ describe('GameResultBanner', () => {
     expect(container.querySelector('.button-row')).toBeNull()
   })
 })
+
+describe('esqueletos de carregamento', () => {
+  it('usam a cor de trilho, param com movimento reduzido e reservam altura', () => {
+    const loading = css('loading.css')
+    expect(loading).toMatch(/\.skeleton\s*\{[^}]*background:\s*var\(--color-track\)/)
+    expect(loading).toMatch(/prefers-reduced-motion:\s*reduce\)\s*\{\s*\.skeleton\s*\{\s*animation:\s*none/)
+    expect(loading).toMatch(/\.skeleton-row\s*\{\s*height:\s*\d+px/)
+    expect(loading).toMatch(/\.skeleton-board[^{]*\{[^}]*aspect-ratio:\s*1/)
+  })
+})

@@ -7,6 +7,7 @@ import { useLiveResource } from '../../hooks/useLiveResource'
 import { lineNotation, openingsLink, plyNotation } from '../../openingParams'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import {
   OPENINGS_PAGE_SIZE,
   Pagination,
@@ -42,7 +43,7 @@ export function Deviations({ color, filters, page, onPage, version, observe }: D
       />
     )
   }
-  if (!data) return <Notice title="Carregando desvios…" />
+  if (!data) return <Loading label="Carregando desvios…" variant="list" />
 
   if (data.marked_positions === 0) {
     return (

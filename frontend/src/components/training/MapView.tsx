@@ -6,6 +6,7 @@ import { isGenerating, useTrainingData } from '../../hooks/useTrainingData'
 import { PHASES, PHASE_LABEL, THEME_HINT, THEME_LABEL, trainingLink } from '../../training'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
 import { NoAnalysis, NoPuzzlesNotice, TrainingNotices } from './shared'
 
@@ -22,7 +23,7 @@ export function MapView({ enabled, today }: { enabled: boolean; today: string })
   if (map.error) {
     return <RequestError title="Não foi possível carregar o mapa de treino" error={map.error} onRetry={map.reload} />
   }
-  if (!data) return <Notice title="Carregando o mapa de treino…" />
+  if (!data) return <Loading label="Carregando o mapa de treino…" variant="cards" />
 
   const { generation, totals, coverage, unlock, trails } = data
   const mostErrors = Math.max(1, ...trails.map((trail) => trail.errors))

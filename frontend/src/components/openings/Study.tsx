@@ -19,7 +19,7 @@ import {
 } from '../../openingParams'
 import { Board } from '../Board'
 import { Card } from '../Card'
-import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { PositionGames } from './PositionGames'
 import { TheoryExits } from './TheoryExits'
 import { TreeMoves } from './TreeMoves'
@@ -164,7 +164,7 @@ export function Study({ color, filters, position, move, page, version, observe }
               onRetry={resource.reload}
             />
           ) : !data ? (
-            <Notice title="Carregando a posição…" />
+            <Loading label="Carregando a posição…" variant="review" />
           ) : (
             <>
               <Card title="Nesta posição">

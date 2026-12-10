@@ -5,7 +5,7 @@ import { formatCount, formatDateTime } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
 import { timeClassLabel, tipsLink } from '../../tips'
 import { Card } from '../Card'
-import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
 
 const LIMIT = 20
@@ -26,7 +26,7 @@ export function HistoryView({
   if (list.error) {
     return <RequestError title="Não foi possível carregar o histórico" error={list.error} onRetry={list.reload} />
   }
-  if (!list.data) return <Notice title="Carregando o histórico…" />
+  if (!list.data) return <Loading label="Carregando o histórico…" variant="list" />
   const { batches } = list.data
 
   return (

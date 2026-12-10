@@ -14,6 +14,7 @@ import { HealthNotices } from '../components/HealthNotices'
 import { InvalidPeriod } from '../components/InvalidPeriod'
 import { useLayoutContext } from '../components/Layout'
 import { Notice } from '../components/Notice'
+import { Loading } from '../components/Loading'
 import { IndexNotice } from '../components/openings/IndexNotice'
 import { PageHeader } from '../components/PageHeader'
 import { formatCount, formatDateTime, formatNumber } from '../format'
@@ -113,7 +114,7 @@ export function Partidas() {
               </button>
             </Notice>
           ) : !data || outOfRange ? (
-            <Notice title="Carregando partidas…" />
+            <Loading label="Carregando partidas…" variant="list" />
           ) : data.total === 0 ? (
             <Notice title={filtered ? 'Nenhuma partida com esses filtros' : 'Nenhuma partida ainda'}>
               {!filtered && (

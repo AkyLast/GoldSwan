@@ -5,6 +5,7 @@ import { RESULT_LABEL, TIME_CLASS_LABEL } from '../../chess'
 import { formatCount, formatDateTime } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
 import { plyNotation } from '../../openingParams'
+import { Loading } from '../Loading'
 import {
   OPENINGS_PAGE_SIZE,
   Pagination,
@@ -65,7 +66,7 @@ export function PositionGames(props: PositionGamesProps) {
           onRetry={resource.reload}
         />
       ) : !data ? (
-        <p role="status">Carregando partidas…</p>
+        <Loading label="Carregando partidas…" variant="list" />
       ) : data.total === 0 ? (
         <p className="empty">Nenhuma partida passou por aqui com essas escolhas.</p>
       ) : (

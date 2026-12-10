@@ -16,6 +16,7 @@ import {
 } from '../../tips'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
 import { NoAnalysisTips } from './shared'
 
@@ -58,7 +59,7 @@ export function TipsView({ enabled, batch, show, timeClass, configured, version,
       <RequestError title="Não foi possível carregar as dicas" error={list.error} onRetry={list.reload} />
     )
   }
-  if (!data) return <Notice title="Carregando as dicas…" />
+  if (!data) return <Loading label="Carregando as dicas…" variant="list" />
 
   if (data.batch === null) {
     return (

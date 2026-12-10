@@ -21,6 +21,7 @@ import { Board, type SquareHighlight } from '../Board'
 import { Card } from '../Card'
 import { MovePicker } from '../MovePicker'
 import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
 import { BackLink } from './shared'
 
@@ -62,7 +63,7 @@ function PuzzleLoader({ id, enabled, today, backHref, onOpen }: PuzzlePageProps)
     return (
       <>
         {back}
-        <Notice title="Carregando o puzzle…" />
+        <Loading label="Carregando o puzzle…" variant="review" />
       </>
     )
   }

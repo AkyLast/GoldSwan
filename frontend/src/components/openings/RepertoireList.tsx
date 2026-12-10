@@ -7,7 +7,7 @@ import { formatCount } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
 import { lineNotation, openingsLink, plyNotation } from '../../openingParams'
 import { Card } from '../Card'
-import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError, useObserveIndex, type IndexProps } from './shared'
 
 interface RepertoireListProps extends IndexProps {
@@ -53,7 +53,7 @@ export function RepertoireList({ color, filters, version, observe }: RepertoireL
       />
     )
   }
-  if (!data) return <Notice title="Carregando repertório…" />
+  if (!data) return <Loading label="Carregando repertório…" variant="list" />
 
   return (
     <Card title={`Seu repertório de ${COLOR_NAME[color]}`}>

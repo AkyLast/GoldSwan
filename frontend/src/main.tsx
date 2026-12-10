@@ -13,6 +13,7 @@ import './styles/openings.css'
 import './styles/training.css'
 import './styles/tips.css'
 import './styles/play.css'
+import './styles/loading.css'
 import './styles/jogar.css'
 
 const root = document.getElementById('root')

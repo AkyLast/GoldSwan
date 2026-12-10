@@ -7,6 +7,7 @@ import { useLiveResource } from '../../hooks/useLiveResource'
 import { lineNotation, openingsLink } from '../../openingParams'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { ScoreBar } from '../OpeningsTable'
 import { RequestError, resultsText, useObserveIndex, type IndexProps } from './shared'
 
@@ -32,7 +33,7 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
       />
     )
   }
-  if (!data) return <Notice title="Carregando aberturas…" />
+  if (!data) return <Loading label="Carregando aberturas…" variant="table" />
 
   if (data.openings.length === 0) {
     const filtered = Object.keys(filters).length > 0

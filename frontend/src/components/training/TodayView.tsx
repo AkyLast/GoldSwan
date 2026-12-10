@@ -6,7 +6,7 @@ import { useResource } from '../../hooks/useResource'
 import { isGenerating, useTrainingData, type RefreshStatus } from '../../hooks/useTrainingData'
 import { trainingLink } from '../../training'
 import { Card } from '../Card'
-import { Notice } from '../Notice'
+import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
 import { NoAnalysis, NoPuzzlesNotice, PuzzleRow, TrainingNotices } from './shared'
 
@@ -24,7 +24,7 @@ export function TodayView({ enabled, today, puzzleHref }: TodayViewProps) {
   if (queue.error) {
     return <RequestError title="Não foi possível carregar o treino de hoje" error={queue.error} onRetry={queue.reload} />
   }
-  if (!data) return <Notice title="Carregando o treino de hoje…" />
+  if (!data) return <Loading label="Carregando o treino de hoje…" variant="list" />
 
   const { counts, items, generation } = data
   return (

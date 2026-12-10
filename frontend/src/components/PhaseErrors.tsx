@@ -1,6 +1,7 @@
 import type { Color, ErrorStats, MoveErrors, Phase } from '../api/types'
 import { formatNumber } from '../format'
 import { Card } from './Card'
+import { Loading } from './Loading'
 
 const PHASES: { value: Phase; label: string }[] = [
   { value: 'opening', label: 'Abertura' },
@@ -32,7 +33,7 @@ export function PhaseErrors({ errors, requestError, onReload, color }: PhaseErro
         </>
       )}
 
-      {!errors && !requestError && <p className="muted">Carregando…</p>}
+      {!errors && !requestError && <Loading label="Carregando…" />}
 
       {errors && (
         <>

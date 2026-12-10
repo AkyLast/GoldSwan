@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { AnalysisParams, AnalysisStatus, TimeClass } from '../api/types'
 import { formatCount } from '../format'
 import { Card } from './Card'
+import { Loading } from './Loading'
 import { TIME_CLASSES } from './Filters'
 
 const DEFAULT_LIMIT = '100'
@@ -40,7 +41,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
         </p>
       )}
 
-      {!status && !requestError && <p className="muted">Carregando…</p>}
+      {!status && !requestError && <Loading label="Carregando…" />}
 
       {!status && requestError && (
         <button type="button" className="button button-secondary" onClick={onReload}>

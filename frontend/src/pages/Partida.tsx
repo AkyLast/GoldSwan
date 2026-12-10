@@ -15,9 +15,11 @@ import { Card } from '../components/Card'
 import { ClassificationMark } from '../components/ClassificationMark'
 import { EvalBar } from '../components/EvalBar'
 import { HealthNotices } from '../components/HealthNotices'
+import { Icon, type IconName } from '../components/Icon'
 import { useLayoutContext } from '../components/Layout'
 import { MoveList } from '../components/MoveList'
 import { Notice } from '../components/Notice'
+import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
 import { ChartLegend, WinChart } from '../components/WinChart'
 import { formatDateTime, formatNumber } from '../format'
@@ -74,7 +76,7 @@ function GamePage({ id }: { id: string }) {
         {back}
         <PageHeader title="Partida" />
         <HealthNotices />
-        {enabled && !game.error && <Notice title="Carregando…" />}
+        {enabled && !game.error && <Loading label="Carregando…" variant="review" />}
         {enabled && notFound && (
           <Notice title="Partida não encontrada">
             <p>Confira o endereço ou escolha uma partida na lista.</p>
@@ -269,10 +271,10 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
             </div>
 
             <div className="controls" role="group" aria-label="Navegação pelos lances">
-              <NavButton label="Primeiro lance" text="⏮" onClick={() => goTo(0)} disabled={ply === 0} />
-              <NavButton label="Lance anterior" text="◀" onClick={() => goTo(ply - 1)} disabled={ply === 0} />
-              <NavButton label="Próximo lance" text="▶" onClick={() => goTo(ply + 1)} disabled={ply === last} />
-              <NavButton label="Último lance" text="⏭" onClick={() => goTo(last)} disabled={ply === last} />
+              <NavButton label="Primeiro lance" icon="chevrons-left" onClick={() => goTo(0)} disabled={ply === 0} />
+              <NavButton label="Lance anterior" icon="chevron-left" onClick={() => goTo(ply - 1)} disabled={ply === 0} />
+              <NavButton label="Próximo lance" icon="chevron-right" onClick={() => goTo(ply + 1)} disabled={ply === last} />
+              <NavButton label="Último lance" icon="chevrons-right" onClick={() => goTo(last)} disabled={ply === last} />
             </div>
             {analyzed && (
               <div className="controls controls-errors" role="group" aria-label="Navegação pelos seus erros">
@@ -324,7 +326,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   )
 }
 
-function NavButton(props: { label: string; text: string; onClick: () => void; disabled: boolean }) {
+function NavButton(props: { label: string; icon: IconName; onClick: () => void; disabled: boolean }) {
   return (
     <button
       type="button"
@@ -334,7 +336,7 @@ function NavButton(props: { label: string; text: string; onClick: () => void; di
       onClick={props.onClick}
       disabled={props.disabled}
     >
-      <span aria-hidden="true">{props.text}&#xFE0E;</span>
+      <Icon name={props.icon} size={20} />
     </button>
   )
 }
