@@ -1,0 +1,50 @@
+# Contexto de build = a raiz do projeto. Aqui fica fora da imagem tudo o que é segredo, dado pessoal,
+# peso desnecessário ou não é usado em execução.
+
+# segredos e dados pessoais (o .env entra só pelo `env_file` do compose, em execução)
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+**/*.pgn
+backups
+
+# repositório, agentes e documentação
+.git
+.gitignore
+.maestri
+memoria
+docs
+scripts
+*.md
+*.html
+docker-compose*.yml
+
+# back-end: ambiente virtual, banco local e testes ficam de fora
+backend/.venv
+backend/data
+backend/tests
+backend/.pytest_cache
+backend/README.md
+**/__pycache__
+**/*.py[cod]
+.ruff_cache
+.coverage
+htmlcov
+
+# front-end: o node_modules e o dist são refeitos dentro do build
+frontend/node_modules
+frontend/dist
+**/*.tsbuildinfo
+coverage
+
+# sistema e editores
+.DS_Store
+.idea
+.vscode
+*.log

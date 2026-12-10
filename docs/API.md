@@ -23,6 +23,11 @@ Contrato entre front e back.
 
 O front chama sempre caminhos relativos (`/api/...`) e o Vite repassa ao back. Assim não é preciso CORS.
 
+**No Docker (etapa 7)** o papel do proxy do Vite é do nginx do serviço `web` (`frontend/nginx.conf`): ele serve o front compilado e repassa
+`/api/...` para a `api` (`http://api:8000`, rede interna do Compose). O navegador fala só com `http://127.0.0.1:8080`; a `api` não
+publica porta. **O contrato não muda**: continua tudo em `/api/...`, sem CORS, e as rotas do React (`/partidas`, `/treino`...) caem no
+`index.html`. No Docker o banco fica no volume `data` (`/data/treinador.db`), e `DATABASE_URL`/`STOCKFISH_PATH` do `.env` são ignorados.
+
 ```ts
 // frontend/vite.config.ts
 server: {

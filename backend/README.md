@@ -7,6 +7,11 @@ O contrato com o front está em [`../docs/API.md`](../docs/API.md).
 
 ## Instalar e rodar
 
+> **Só quer usar o app?** Use o Docker: `docker compose up -d --build` na raiz (guia no [`../README.md`](../README.md)).
+> Esta seção é para desenvolver o back sem Docker. No Docker a imagem é a [`Dockerfile`](Dockerfile) desta pasta
+> (Python 3.12, Stockfish do Debian, uv com `--frozen --no-dev`, usuário sem privilégios); o `DATABASE_URL` e o
+> `STOCKFISH_PATH` do `.env` são ignorados lá (o `docker-compose.yml` fixa o banco em `/data` e usa o motor da imagem).
+
 Precisa do [uv](https://docs.astral.sh/uv/) (ele instala o Python 3.12 se faltar) e, para a análise, do
 Stockfish (no Ubuntu: `sudo apt install stockfish`). Sem ele o resto funciona normalmente.
 
@@ -376,6 +381,8 @@ código chamar o provedor sem que o teste tenha pedido. Os clientes de verdade s
 ```
 
 ### Cuidados que já mordemos
+
+- **Docker:** dentro do container `localhost` é o container, então um modelo no seu computador é `http://host.docker.internal:PORTA/v1`; como isso não é loopback, o app o trata como destino externo e pede `confirm_send` (de propósito). `docker compose restart` não relê o `.env`: use `docker compose up -d`. Os arquivos de Docker são conferidos sem o daemon por `tests/test_docker_estatico.py`; o build real está em `../docs/docker-verificacao.md`.
 
 - **Nunca rode `alembic`, `python -m app...` ou o app sem `DATABASE_URL` apontando para fora de `backend/data/`**: o padrão
   (`sqlite:///data/treinador.db`) cria `backend/data/treinador.db` no diretório atual. Para conferir migração use
