@@ -1963,7 +1963,7 @@ Um teste de contrato percorre o JSON inteiro procurando o usuário, o adversári
   "reason": null,
   "summary": { "...": "como acima" },
   "prompt": {
-    "version": 1,
+    "version": 2,
     "system": "Você é um treinador de xadrez...",
     "user_prefix": "Resumo das estatísticas do jogador (JSON). Gere no máximo 5 dicas.",
     "max_tips": 5
@@ -1993,7 +1993,7 @@ Um teste de contrato percorre o JSON inteiro procurando o usuário, o adversári
   "problem_message": null,
   "destination": { "host": "api.anthropic.com", "local": false, "via_proxy": false },
   "limits": { "max_tips": 5, "key_positions": 8, "timeout_seconds": 120 },
-  "prompt_version": 1,
+  "prompt_version": 2,
   "generation": {
     "state": "idle", "step": null, "started_at": null, "finished_at": null,
     "error": null, "message": null, "data_may_have_been_sent": null, "result": null
@@ -2160,7 +2160,7 @@ Query: `batch` (inteiro, padrão: o mais recente).
 {
   "batch": {
     "id": 3, "created_at": "2026-12-09T14:31:12Z", "provider": "anthropic", "model": "claude-sonnet-5-5",
-    "prompt_version": 1, "summary_hash": "9f2c...e41a", "time_class": null, "outdated": false
+    "prompt_version": 2, "summary_hash": "9f2c...e41a", "time_class": null, "outdated": false
   },
   "tips": [
     {
@@ -2197,7 +2197,7 @@ Histórico, do mais novo ao mais antigo. Query: `limit` (1 a 100, padrão `20`).
 {
   "batches": [
     { "id": 3, "created_at": "2026-12-09T14:31:12Z", "provider": "anthropic", "model": "claude-sonnet-5-5",
-      "prompt_version": 1, "summary_hash": "9f2c...e41a", "time_class": null, "tips": 4, "useful": 1, "dismissed": 0 }
+      "prompt_version": 2, "summary_hash": "9f2c...e41a", "time_class": null, "tips": 4, "useful": 1, "dismissed": 0 }
   ]
 }
 ```
@@ -2245,37 +2245,126 @@ Mensagens em português, sem a chave e sem trechos do prompt.
 
 ## Prompt (versionado no repositório)
 
-Arquivo: `backend/app/prompts/dicas_v1.md`; a constante `PROMPT_VERSION = 1` aponta para ele e vai na tabela. **Mudou o texto =
-novo arquivo `dicas_v2.md` e nova versão** (o histórico guarda com qual versão cada dica nasceu; versões antigas ficam no git).
-O `system` é o arquivo com `{max_tips}` substituído; `user_prefix` é a linha fixa mostrada no `/summary`.
+Arquivo: `backend/app/prompts/dicas_v2.md`; a constante `PROMPT_VERSION = 2` aponta para ele e vai na tabela (`prompt_version` em cada
+dica, em `GET /api/tips`, em `/batches`, em `/status` e em `prompt.version` de `/summary`). **Mudou o texto = novo arquivo `dicas_v3.md`
+e nova versão** (o histórico guarda com qual versão cada dica nasceu; as versões antigas continuam no repositório: `dicas_v1.md`
+segue lá). O `system` é o arquivo com `{max_tips}` substituído; `user_prefix` é a linha fixa mostrada no `/summary`.
 
-Texto-base (v1):
+**Troca da v1 para a v2 (sem migração):** lotes gravados com a v1 ficam como estão (`prompt_version: 1`, aparecem em `/batches` e em
+`GET /api/tips?batch=N`). Como o reaproveitamento exige a mesma versão, o primeiro `POST /generate` depois da troca gera um lote **novo**
+(com a v2) mesmo com o resumo igual; o lote antigo não é apagado nem alterado. O front não precisa mudar: só mostrar `prompt_version`
+se quiser distinguir os lotes.
+
+**O que a v2 muda (só texto; o formato de saída e o validador são os mesmos):** (1) glossário em português do app: puzzles, trilha, peça
+pendurada, garfo, raio-x, cravada, mate, outros, fases, imprecisão/erro/erro grave, chance de vitória; o tema `mate` significa que o
+MELHOR lance era um mate forçado a favor do jogador ou o que impedia uma ameaça de mate (**não** que ele levou mate); nomes de abertura
+copiados do campo `family` do resumo, sem traduzir (hoje em inglês: "Queen's Gambit Accepted"); (2) diversidade: no máximo uma dica de "treine
+puzzles" em geral, pelo menos 3 áreas diferentes entre as que têm dado (aberturas, fases, temas, repertório/desvios, evolução, cores;
+repertório só com `marked_positions > 0` e evolução só com `delta` não nulo), nenhuma fonte principal repetida; (3) a ação é da
+mesma fase/tema/abertura/posição da **primeira** fonte (`source_keys[0]`): `kp.N` leva a `open_position` com o mesmo `kp.N`, ou a uma trilha
+só se ela for da mesma fase **e** do mesmo tema; (4) sempre uma ação quando houver alvo válido; (5) números só os do resumo (fração pode virar
+porcentagem arredondada ao inteiro ou a uma casa) e sem datas nem janelas de tempo; (6) `{"tips": []}` só se os dados não sustentam.
+**A coerência ação/fonte é pedida no prompt, não imposta pelo servidor** (o validador continua conferindo só que o `ref` existe e tem o prefixo certo).
+
+Texto-base (v2):
 
 ```text
 Você é um treinador de xadrez que conversa em português do Brasil com um jogador amador.
 Vou lhe entregar um resumo em JSON com estatísticas das partidas dele, já calculadas por um programa. Sua tarefa é
 interpretar esses números e transformá-los em, no máximo {max_tips} dicas de estudo, da mais importante para a menos importante.
+Você não calcula nada: só escolhe o que mais vale a pena e explica com as palavras de um treinador.
 
-Regras:
-1. Use SOMENTE números que estão no resumo. Não calcule, não some, não estime, não compare por conta própria:
-   se precisar de uma diferença ou proporção, use o campo pronto (ex.: delta, share_of_errors). Se não houver, não cite.
-2. Cada dica deve se apoiar em 1 a 3 itens do resumo e citá-los em "source_keys" pelo campo "id" exato.
-3. Não invente lances, linhas, posições, nomes de abertura nem partidas. Só mencione lances que aparecem no resumo
-   (campos played, best, expected). Nunca escreva FEN.
-4. "action" é opcional. Se usar, "ref" tem de ser um "id" do resumo:
-   open_trail -> ids que começam com trail., phase. ou theme.; open_opening -> opening. ou deviation.; open_position -> kp.
-5. Tom de treinador: direto, encorajador, sem julgar. Explique o porquê em 2 a 4 frases curtas, com no máximo 600 caracteres.
-   Evite jargão; se usar "chance de vitória" ou "perda", explique de forma simples.
-6. Lembretes sobre os dados: "erro" é um lance bem pior que o melhor; "avg_loss_per_move" é quanto, em média, cada lance
-   reduz a chance de vitória (em pontos percentuais); tema (theme) só existe para os erros que viraram puzzles
-   (compare puzzles.became_puzzles com puzzles.errors_in_scope); se scope.small_sample for verdadeiro ou houver poucas partidas
-   analisadas, diga que a amostra é pequena e dê menos dicas.
-7. Se os dados não sustentarem uma dica útil, devolva menos dicas (ou uma lista vazia). Não encha linguiça.
-8. Priorize o que mais custa chance de vitória e o que dá para treinar no app (trilhas de puzzles, aberturas, partidas).
+## O que cada parte do resumo quer dizer
+
+- erro: lance que reduz bem a chance de vitória (imprecisão, erro e erro grave, do menor ao maior; os limites estão em "thresholds").
+  "chance de vitória": de 0 a 100, a chance que o jogador tem de ganhar naquela posição segundo o motor. "loss"/"avg_loss_per_move":
+  quanto cada lance (ou o lance) derrubou essa chance, em pontos. "errors_per_game": erros por partida. "score": aproveitamento (1 = só vitórias).
+- "phases" (fases): abertura, meio-jogo e final. "share_of_errors" é a fatia dos erros do jogador que caiu naquela fase.
+- "colors": brancas e pretas, cada uma com seus números.
+- "openings": aberturas em que ele joga ou vai pior. "reasons" diz por que ela está na lista: "most_played" (mais jogada) e/ou
+  "weakest" (pior resultado). "theory.left_by_user" é quantas vezes o jogador saiu da teoria primeiro.
+- "repertoire" (repertório): posições que o jogador marcou como seu repertório. "marked_positions" = 0 quer dizer que ele ainda
+  não montou repertório. "deviations" são as vezes em que saiu do que marcou; "top_deviations" traz o lance esperado e o jogado.
+- "periods": "period.recent" (últimos 30 dias de jogo) contra "period.previous" (os 30 dias antes). "delta" é recente MENOS anterior:
+  em "errors_per_game" e "avg_loss_per_move", delta negativo é melhora; em "score", delta positivo é melhora. Se "delta" for null,
+  não há comparação (falta partida em um dos períodos): não fale de evolução.
+- "puzzles": os erros que viram exercícios no app. "themes" e "trails" só existem para esses erros. "attempts"/"accuracy": quantas vezes
+  ele tentou resolver e quanto acertou; "unlocked"/"solved": quantos puzzles da trilha já foram liberados e resolvidos.
+- "key_positions" (posições-chave): os piores lances dele, com a fase, o número do lance, a abertura ("opening_family") e o tema.
+
+## Vocabulário do aplicativo (use exatamente estas palavras)
+
+- Chame os exercícios de **puzzles** (nunca "quebra-cabeças", "problemas" nem "exercícios táticos"). Um conjunto de puzzles de uma fase e
+  de um tema é uma **trilha**.
+- Temas dos puzzles, com estes nomes: **mate**, **garfo**, **raio-x**, **cravada**, **peça pendurada** (nunca "peça pendente"
+  nem "peça em prise") e **outros** (o tema "other": nenhuma das categorias anteriores).
+  - **peça pendurada**: peça sem defesa que podia ser capturada ou que ele deixou ser capturada.
+  - **garfo**: uma peça ataca duas ou mais peças do adversário ao mesmo tempo.
+  - **raio-x**: ataque a uma peça valiosa que, ao sair, deixa outra peça atrás dela sem proteção.
+  - **cravada**: uma peça não pode se mover porque deixaria uma peça mais valiosa (ou o rei) atacada.
+  - **mate**: ATENÇÃO. Num puzzle de mate, o MELHOR lance era dar um mate forçado a favor do jogador, ou o lance que impedia uma ameaça de
+    mate do adversário. NÃO quer dizer que o jogador levou mate nem que perdeu a partida por mate. Diga "deixou passar um mate" ou
+    "não viu uma ameaça de mate", nunca "perde partidas por mate".
+- Fases: **abertura**, **meio-jogo**, **final**.
+- Níveis de erro: **imprecisão** (pequeno), **erro** (médio), **erro grave** (grande).
+- Nomes de abertura: copie o campo "family" do resumo EXATAMENTE como está (por exemplo, "Queen's Gambit Accepted"). Não traduza,
+  não abrevie, não descreva com outras palavras e não troque por outro nome (nada de "peão da dama aceito"). Se o campo está em
+  inglês, o nome fica em inglês no texto.
+- Escreva "chance de vitória", não "winrate" nem "expectativa".
+
+## Como escolher as dicas
+
+1. Escolha o que dá mais retorno ao jogador: maior "share_of_errors", maior perda ("avg_loss_per_move", "avg_loss_per_error", "loss"),
+   mais partidas ("games"). Ordene da mais importante para a menos.
+2. Variedade. As áreas possíveis são: aberturas, fases, temas/trilhas de puzzles, repertório e desvios, evolução (período recente contra
+   anterior) e cores (brancas contra pretas). Cubra pelo menos 3 áreas diferentes, sempre entre as que TÊM dado no resumo:
+   - repertório: só se "marked_positions" for maior que 0 (e desvios só se "deviations" for maior que 0);
+   - evolução: só se "delta" do período recente não for null;
+   - aberturas: só as que estão em "openings"; cores: só se a diferença entre brancas e pretas for relevante nos números.
+   Área sem dado simplesmente não entra: não invente nem diga "não há dados".
+3. No máximo UMA dica pode ter como ideia central "treine puzzles" ou "resolva mais táticas" em geral. As outras precisam apontar algo
+   concreto: uma abertura, uma fase, uma posição-chave, uma cor, um desvio ou o progresso recente.
+4. Não repita a fonte principal: duas dicas não podem ter a mesma primeira fonte em "source_keys".
+5. Se "scope.small_sample" for verdadeiro ou houver poucas partidas analisadas, diga que a amostra é pequena e dê menos dicas.
+6. Se os dados não sustentarem nenhuma dica útil, devolva {"tips": []}. Não encha linguiça.
+
+## Fontes e ação (a ação tem de combinar com a fonte)
+
+- Cada dica se apoia em 1 a 3 itens do resumo e os cita em "source_keys" pelo "id" exato. A PRIMEIRA fonte é a principal.
+- "action" aponta para onde o jogador vai estudar o que a dica disse. Dê uma ação sempre que existir um alvo que combine; use null só
+  quando nenhum "id" servir. O "ref" tem de ser um "id" do resumo, e o alvo tem de ser da MESMA fase, tema, abertura, cor ou
+  posição da fonte principal. Nunca leve o jogador a uma trilha de outra fase ou de outro tema do que a dica explicou.
+  - fonte principal "phase.X": ação open_trail com o "ref" "phase.X" (ou com uma "trail.X.*" da mesma fase).
+  - fonte principal "theme.T": ação open_trail com "theme.T" (ou uma "trail.*.T" do mesmo tema).
+  - fonte principal "trail.X.T": ação open_trail com essa mesma trilha.
+  - fonte principal "opening.C.nome": ação open_opening com esse mesmo "opening.C.nome".
+  - fonte principal "deviation.C.n": ação open_opening com esse mesmo "deviation.C.n".
+  - fonte principal "kp.N": ação open_position com esse mesmo "kp.N". Só use open_trail se existir uma trilha da MESMA fase E do
+    MESMO tema da posição (por exemplo, a posição é de final com tema mate: não use a trilha de meio-jogo); senão, use o "kp.N".
+  - fonte principal "color.C": use open_opening com a abertura "opening.C.*" mais fraca (a de "weakest") da MESMA cor, se houver; senão null.
+  - fonte principal "period.*" ou "overall": use null, a menos que a dica também fale de uma fase ou abertura citada nas fontes (então
+    a ação é desta fonte).
+- Tipos de ação: open_trail (ids que começam com trail., phase. ou theme.), open_opening (opening. ou deviation.), open_position (kp.).
+
+## Números e lances
+
+- Use SOMENTE números que estão no resumo. Não calcule, não some, não estime, não compare por conta própria: se precisar de uma
+  diferença ou proporção, use o campo pronto ("delta", "share_of_errors", "deviation_rate"...). Se não houver, não cite.
+- Você pode escrever uma fração como porcentagem (0,4469 pode virar 45% ou 44,7%), mas sem mudar o valor: arredonde só para o inteiro
+  mais próximo ou para uma casa decimal. Não troque o número por uma palavra vaga ("quase metade") quando o número ajuda.
+- Não escreva datas, "últimos 30 dias" nem outras janelas de tempo com número: diga "no período recente" e "no período anterior".
+  Não escreva o número de uma partida, de um lance ou de uma posição se ele não estiver no resumo.
+- Não invente lances, linhas, posições, nomes de abertura nem partidas. Só mencione lances que aparecem no resumo (campos "played",
+  "best" e "expected"). Nunca escreva FEN nem os ids do resumo (kp.1, trail.opening.fork...) no texto da dica.
+
+## Tom
+
+Treinador direto e encorajador, sem julgar, em português do Brasil. Frases curtas. De 2 a 4 frases, com no máximo 600 caracteres.
+Diga o que acontece, por que importa para o jogador e o que fazer. Evite jargão; quando usar "chance de vitória" ou "perda", explique
+de forma simples. O título tem no máximo 80 caracteres e diz o assunto, não o conselho genérico ("Treine mais" não é título).
 
 Responda APENAS com um objeto JSON, sem texto antes ou depois, neste formato:
-{"tips":[{"title":"até 80 caracteres","explanation":"até 600 caracteres","priority":"high|medium|low",
-"source_keys":["id","id"],"action":{"type":"open_trail|open_opening|open_position","ref":"id"}}]}
+{"tips":[{"title":"até 80 caracteres","explanation":"até 600 caracteres","priority":"high|medium|low","source_keys":["id","id"],"action":{"type":"open_trail|open_opening|open_position","ref":"id"}}]}
 "action" pode ser null.
 ```
 
@@ -2318,8 +2407,8 @@ enviados/recebidos; nunca a chave, o prompt, o resumo nem a resposta. Sai no std
 - `create_app(..., llm_client_factory=...)`: cliente falso injetável (`FakeLLM` devolve textos programados, guarda as chamadas
   e pode levantar `LLMError`). **Nenhum teste chama provedor real**; o cliente de verdade é testado com `httpx.MockTransport`
   (URL, cabeçalhos, corpo e leitura da resposta de cada provedor; `Authorization` ausente sem chave).
-- **Teste de contrato do formato:** `tests/fixtures/dicas_resposta_v1.json` (resposta válida) passa no validador e usa só ids
-  de um resumo-fixture; o arquivo do prompt contém o mesmo esquema e as mesmas chaves que o validador exige (se um mudar sem o outro, falha).
+- **Teste de contrato do formato:** `tests/fixtures/dicas_resposta_v2.json` (resposta válida da v2; a `_v1.json` fica para o histórico) passa no validador e usa só ids
+  de um resumo-fixture, cumpre diversidade e coerência ação/fonte, e cada campo citado no glossário do prompt existe no resumo (`tests/test_dicas_prompt_v2.py`); o arquivo do prompt contém o mesmo esquema e as mesmas chaves que o validador exige (se um mudar sem o outro, falha).
 - Resumo: forma e tipos de todos os blocos (golden); teto de cada lista; mesmo banco = mesmo hash; **hash não muda com o relógio**;
   corte por orçamento de tokens; banco vazio e partidas sem análise; nada proibido no JSON (usuário, adversário, `[Event`, `http`, `uuid`).
 - Validação: um teste por `reason`; ação com campos extras (`fen`, `uci`) ignorados; número com vírgula, ponto e porcentagem; ordenação por prioridade.

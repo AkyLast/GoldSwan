@@ -296,7 +296,7 @@ interna conta como remoto e pede `confirm_send`. `http://` com chave para fora d
 | Arquivo | O que faz |
 |---|---|
 | `services/dicas_resumo.py` | monta o resumo **determinístico** (JSON canônico, hash, estimativa de tokens, corte por orçamento) e o cache de leitura |
-| `prompts/dicas_v1.md` + `services/dicas.py` | prompt versionado em pt-BR; lote, reaproveitamento por hash, ações resolvidas pelo servidor, voto |
+| `prompts/dicas_v2.md` + `services/dicas.py` | prompt versionado em pt-BR (a v2 é a atual; a `dicas_v1.md` fica para o histórico); lote, reaproveitamento por hash, ações resolvidas pelo servidor, voto |
 | `services/dicas_validacao.py` | as regras anti-alucinação (abaixo) |
 | `services/llm.py` | configuração e os dois clientes HTTP (`httpx`, sem SDK), redação da chave |
 | `services/geracao_dicas.py` | `TipsManager`: geração em segundo plano, uma por vez, estado em memória |
@@ -382,6 +382,11 @@ código chamar o provedor sem que o teste tenha pedido. Os clientes de verdade s
   `DATABASE_URL=sqlite:////tmp/x.db`. Nenhum teste usa o padrão: o `conftest.py` tem um fixture automático que falha, pelo nome do teste, se `backend/data/` for criado.
 - Lista `{"tips": []}` é sucesso sem lote, não `no_valid_tips`.
 - Dicas são por `username` (colunas e filtros); o número do lote é global.
+- **Mudar o texto do prompt = arquivo novo + `PROMPT_VERSION` novo** (`dicas_v3.md`...). Nunca edite o arquivo de uma versão já usada: o
+  lote guarda só o número da versão, e o reaproveitamento só vale para a mesma versão. Os lotes antigos não são apagados.
+  O prompt só pede (glossário, diversidade, ação coerente com a fonte); **quem garante é o validador**, que não mudou. Antes de
+  citar um campo no glossário, confira que ele existe no resumo: `tests/test_dicas_prompt_v2.py` falha se o prompt falar de campo inexistente.
+- O resumo traz os nomes de abertura em inglês (`family`) e o prompt manda copiá-los como estão; traduzir exigiria um mapa no servidor.
 - **Booleano de corpo é `StrictBool`**: `bool` do pydantic aceita `"yes"`, `"on"`, `"true"` e `1` como verdadeiro. Em `confirm_send` isso
   seria enviar dados sem o usuário ter dito sim. Todo campo booleano de corpo (`confirm_send`, `force`, `give_up`) é estrito.
 - **Todo inteiro de rota/consulta tem teto** (`2**63 - 1`): sem ele o SQLite levanta `OverflowError` e o usuário vê 500. O teste

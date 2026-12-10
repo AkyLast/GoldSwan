@@ -20,7 +20,7 @@ from app.services.llm import LLMConfig
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = 1  # aponta para prompts/dicas_v1.md; texto mudou = arquivo novo e versão nova
+PROMPT_VERSION = 2  # aponta para prompts/dicas_v2.md; texto mudou = arquivo novo e versão nova (a v1 fica para o histórico)
 PROMPT_FILE = Path(__file__).resolve().parents[1] / "prompts" / f"dicas_v{PROMPT_VERSION}.md"
 USER_PREFIX = "Resumo das estatísticas do jogador (JSON). Gere no máximo {max_tips} dicas."
 RETRY_NOTICE = (

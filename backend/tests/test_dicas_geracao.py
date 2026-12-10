@@ -76,7 +76,7 @@ def test_status_configurado_nao_expoe_a_chave(setup):
     assert status == {
         "configured": True, "problem": None, "problem_message": None, "provider": "anthropic",
         "model": "claude-teste", "api_key_set": True, "destination": {"host": "api.anthropic.com", "local": False, "via_proxy": False},
-        "limits": {"max_tips": 5, "key_positions": 8, "timeout_seconds": 120}, "prompt_version": 1,
+        "limits": {"max_tips": 5, "key_positions": 8, "timeout_seconds": 120}, "prompt_version": 2,
         "generation": {"state": "idle", "step": None, "started_at": None, "finished_at": None,
                        "error": None, "message": None, "data_may_have_been_sent": None, "result": None},
     }
@@ -109,7 +109,7 @@ def test_gera_e_grava_as_dicas_com_fonte_acao_e_metadados(setup):
 
     body = client.get("/api/tips").json()
     assert body["batch"]["id"] == 1 and body["batch"]["outdated"] is False
-    assert (body["batch"]["provider"], body["batch"]["model"], body["batch"]["prompt_version"]) == ("anthropic", "claude-teste", 1)
+    assert (body["batch"]["provider"], body["batch"]["model"], body["batch"]["prompt_version"]) == ("anthropic", "claude-teste", 2)
     assert (body["batch"]["summary_hash"], body["batch"]["time_class"]) == (summary["hash"], None)
     (saved,) = body["tips"]
     assert saved["title"] == "Abertura primeiro" and saved["priority"] == "high" and saved["feedback"] is None
@@ -239,7 +239,7 @@ def test_resumo_novo_modelo_novo_ou_prompt_novo_nao_reaproveitam(tmp_path, monke
     assert started(client2, confirm_send=True).json()["reused"] is False and len(other.calls) == 1
 
     # versão do prompt diferente
-    monkeypatch.setattr(dicas, "PROMPT_VERSION", 2)
+    monkeypatch.setattr(dicas, "PROMPT_VERSION", dicas.PROMPT_VERSION + 1)  # a próxima versão
     assert started(client2, confirm_send=True).json()["reused"] is False and len(other.calls) == 2
     monkeypatch.undo()
 

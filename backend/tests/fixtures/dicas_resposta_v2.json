@@ -1,0 +1,39 @@
+{
+  "tips": [
+    {
+      "title": "Queen's Gambit Accepted está custando pontos",
+      "explanation": "Com as brancas, em Queen's Gambit Accepted você jogou 40 partidas e seu aproveitamento foi de 39%. É uma das aberturas em que você mais perde. Abra a árvore e revise onde a partida começa a fugir do plano.",
+      "priority": "high",
+      "source_keys": ["opening.white.queen-s-gambit-accepted"],
+      "action": { "type": "open_opening", "ref": "opening.white.queen-s-gambit-accepted" }
+    },
+    {
+      "title": "Peças penduradas no meio-jogo",
+      "explanation": "41% dos seus erros acontecem no meio-jogo, e a trilha de peça pendurada é onde cada erro mais custa: 42,6 pontos de chance de vitória. Antes de cada lance, olhe se alguma peça sua ficou sem defesa.",
+      "priority": "high",
+      "source_keys": ["trail.middlegame.hanging", "phase.middlegame"],
+      "action": { "type": "open_trail", "ref": "trail.middlegame.hanging" }
+    },
+    {
+      "title": "Um final em que você deixou passar o mate",
+      "explanation": "Aos 49 lances, com as pretas, você jogou f6 e deixou escapar Qc2+, que dava mate. Sua chance de vitória foi de 100 para 0. Reveja a posição e procure os xeques antes de qualquer outro lance.",
+      "priority": "medium",
+      "source_keys": ["kp.1"],
+      "action": { "type": "open_position", "ref": "kp.1" }
+    },
+    {
+      "title": "Você está errando menos",
+      "explanation": "No período recente você cometeu 0,85 erro a menos por partida do que no período anterior. Continue com o que está fazendo.",
+      "priority": "low",
+      "source_keys": ["period.recent"],
+      "action": null
+    },
+    {
+      "title": "Saídas do repertório com as brancas",
+      "explanation": "Em 9 partidas você jogou a3 onde o seu repertório pedia Bf4. Revise esse desvio na árvore para fixar a linha.",
+      "priority": "low",
+      "source_keys": ["deviation.white.1"],
+      "action": { "type": "open_opening", "ref": "deviation.white.1" }
+    }
+  ]
+}
