@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getHealth } from '../api/client'
+import { getHealth, toApiError } from '../api/client'
 
 export type HealthState =
   | { kind: 'loading' }
   | { kind: 'ok'; username: string | null }
   | { kind: 'unreachable' }
+  | { kind: 'forbidden'; message: string }
 
 export function useHealth() {
   const [health, setHealth] = useState<HealthState>({ kind: 'loading' })
@@ -14,7 +15,12 @@ export function useHealth() {
     let cancelled = false
     getHealth().then(
       ({ username }) => !cancelled && setHealth({ kind: 'ok', username }),
-      () => !cancelled && setHealth({ kind: 'unreachable' }),
+      (failure: unknown) => {
+        if (cancelled) return
+        const error = toApiError(failure)
+        const forbidden = error.code === 'forbidden_host' || error.code === 'forbidden_origin'
+        setHealth(forbidden ? { kind: 'forbidden', message: error.message } : { kind: 'unreachable' })
+      },
     )
     return () => {
       cancelled = true

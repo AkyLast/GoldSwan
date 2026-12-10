@@ -29,6 +29,7 @@ export function Layout() {
 
 function sidebarUser(health: HealthState): SidebarUser {
   if (health.kind === 'loading') return { name: 'Carregando…' }
+  if (health.kind === 'forbidden') return { name: 'Sem acesso', detail: 'Endereço não permitido' }
   if (health.kind === 'unreachable') return { name: 'Sem conexão', detail: 'Servidor fora do ar' }
   if (!health.username) return { name: 'Sem usuário', detail: 'Informe no arquivo .env' }
   return {

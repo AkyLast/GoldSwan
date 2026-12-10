@@ -63,6 +63,8 @@ export type ApiErrorCode =
   | 'summary_changed'
   | 'send_confirmation_required'
   | 'invalid_parameter'
+  | 'forbidden_host'
+  | 'forbidden_origin'
   | 'internal_error'
   /** Não vem do back: sem resposta, ou resposta fora do contrato. */
   | 'unreachable'

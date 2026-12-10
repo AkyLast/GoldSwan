@@ -22,6 +22,7 @@ const ITEMS = [
     label: 'Dicas',
     icon: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10c1 1 1 2 1 3h6c0-1 0-2 1-3a6 6 0 0 0-4-10z',
   },
+  { to: '/jogar', label: 'Jogar', icon: 'M7 4l13 8-13 8z' },
 ]
 
 export function Sidebar({ user }: { user: SidebarUser }) {

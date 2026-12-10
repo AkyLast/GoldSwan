@@ -1,0 +1,107 @@
+/* Tela Jogar: tabuleiro livre, preparo e partida contra o bot. */
+
+.choice-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-group legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: var(--size-target);
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.choice input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.choice input[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.choice-help {
+  display: block;
+}
+
+.choice-group > .support {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.board-with-eval {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.board-slot {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .board-with-eval {
+    flex-direction: column;
+  }
+}
+
+.move-static {
+  cursor: default;
+}
+
+.pgn-export {
+  margin-top: 12px;
+}
+
+.pgn-export summary {
+  min-height: var(--size-target);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.pgn-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--font-size-support);
+  resize: vertical;
+}
+
+.controls.free-controls {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
+.free-controls .button {
+  min-width: 0;
+  white-space: normal;
+}
+
+.game-board .other-move {
+  margin-top: 12px;
+}

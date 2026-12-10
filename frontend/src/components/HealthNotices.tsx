@@ -7,6 +7,17 @@ export function HealthNotices() {
 
   if (health.kind === 'loading') return <Notice title="Carregando…" />
 
+  if (health.kind === 'forbidden') {
+    return (
+      <Notice title="Endereço não permitido" tone="danger">
+        <p>{health.message}</p>
+        <button type="button" className="button button-secondary" onClick={retryHealth}>
+          Tentar de novo
+        </button>
+      </Notice>
+    )
+  }
+
   if (health.kind === 'unreachable') {
     return (
       <Notice title="Servidor fora do ar" tone="danger">

@@ -561,11 +561,11 @@ a:hover {
   }
 }
 
-/* Celular: menu em cinco colunas (ícone sobre o rótulo) e KPIs mais compactos. */
+/* Celular: menu em seis colunas (ícone sobre o rótulo) e KPIs mais compactos. */
 @media (max-width: 560px) {
   .nav {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
   }
 
@@ -663,5 +663,12 @@ a:hover {
 
   .record .sep {
     display: none;
+  }
+}
+
+/* Telas muito estreitas: seis itens em duas linhas de três, para os rótulos caberem. */
+@media (max-width: 400px) {
+  .nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

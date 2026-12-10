@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { attemptPuzzle, getPuzzle, getTrainingQueue, toApiError } from '../../api/client'
-import type { MoveRef, PuzzleAttempt, PuzzleDetail } from '../../api/types'
+import type { PuzzleAttempt, PuzzleDetail } from '../../api/types'
 import { CLASSIFICATIONS, COLOR_NAME, RESULT_LABEL, uciSquares } from '../../chess'
 import { formatDateTime, formatNumber } from '../../format'
 import { useResource } from '../../hooks/useResource'
@@ -19,6 +19,7 @@ import {
 } from '../../training'
 import { Board, type SquareHighlight } from '../Board'
 import { Card } from '../Card'
+import { MovePicker } from '../MovePicker'
 import { Notice } from '../Notice'
 import { RequestError } from '../openings/shared'
 import { BackLink } from './shared'
@@ -275,7 +276,7 @@ function Solver({
                   lista.
                   {wrongCount > 0 && ` Tentativas erradas: ${wrongCount}.`}
                 </p>
-                <KeyboardMove legal={legal} busy={busy} onPlay={play} />
+                <MovePicker legal={legal} blocked={busy} onPlay={play} />
                 <button
                   type="button"
                   className="button button-secondary"
@@ -378,45 +379,5 @@ function FinishedMessage({ result, today }: { result: PuzzleAttempt; today: stri
         ? `Foi de primeira: o puzzle vai para a caixa ${result.progress.box} e volta ${when}.`
         : 'Esta não foi a primeira tentativa de hoje, então o agendamento não mudou.'}
     </p>
-  )
-}
-
-/** Alternativa ao tabuleiro para quem usa teclado: escolhe o lance e confirma (não envia ao escolher). */
-function KeyboardMove({
-  legal,
-  busy,
-  onPlay,
-}: {
-  legal: MoveRef[]
-  busy: boolean
-  onPlay: (uci: string) => void
-}) {
-  const [uci, setUci] = useState('')
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (!uci || busy) return
-    onPlay(uci)
-    setUci('')
-  }
-
-  return (
-    <form className="other-move" onSubmit={submit}>
-      <label className="field">
-        Seu lance
-        <select value={uci} onChange={(e) => setUci(e.target.value)}>
-          <option value="">Escolha…</option>
-          {legal.map((move) => (
-            <option key={move.uci} value={move.uci}>
-              {move.san}
-            </option>
-          ))}
-        </select>
-      </label>
-      {/* aria-disabled, não disabled: o botão não pode sumir do foco do teclado ao enviar. */}
-      <button type="submit" className="button" aria-disabled={!uci || busy}>
-        Jogar este lance
-      </button>
-    </form>
   )
 }

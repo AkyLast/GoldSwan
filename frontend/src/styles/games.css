@@ -162,6 +162,57 @@ a.button-secondary:hover {
   color: var(--color-on-primary);
 }
 
+/* Classes novas da etapa 9: o desenho da borda e o símbolo as distinguem além da cor. */
+.mark-brilliant,
+.mark-great,
+.mark-best,
+.mark-excellent,
+.mark-good,
+.mark-unknown {
+  background: var(--color-surface);
+}
+
+.mark-brilliant {
+  border-color: var(--color-class-brilliant);
+  border-style: double;
+  border-width: 3px;
+  border-radius: 4px;
+  color: var(--color-class-brilliant);
+}
+
+.mark-great {
+  border-color: var(--color-class-great);
+  border-radius: 4px 4px 10px 10px;
+  color: var(--color-class-great);
+}
+
+.mark-best {
+  border-color: var(--color-class-best);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  color: var(--color-class-best);
+}
+
+.mark-excellent {
+  border-color: var(--color-class-excellent);
+  border-radius: var(--radius-pill);
+  color: var(--color-class-excellent);
+}
+
+.mark-good {
+  border-color: var(--color-class-good);
+  border-style: dotted;
+  border-radius: var(--radius-pill);
+  color: var(--color-class-good);
+}
+
+.mark-unknown {
+  border-color: var(--color-class-unknown);
+  border-style: dotted;
+  border-radius: 4px;
+  color: var(--color-class-unknown);
+}
+
 /* Página da partida */
 
 .game-layout {
@@ -343,6 +394,41 @@ a.button-secondary:hover {
 
 .chart-marker-blunder {
   fill: var(--color-danger);
+}
+
+/* Marcas do gráfico para as classes novas. */
+.chart-marker-brilliant,
+.chart-marker-great,
+.chart-marker-best,
+.chart-marker-excellent,
+.chart-marker-good,
+.chart-marker-unknown {
+  stroke-width: 1.5;
+}
+
+.chart-marker-brilliant {
+  fill: var(--color-class-brilliant);
+}
+
+.chart-marker-great {
+  fill: var(--color-class-great);
+}
+
+.chart-marker-best {
+  fill: var(--color-class-best);
+}
+
+.chart-marker-excellent {
+  fill: var(--color-class-excellent);
+}
+
+.chart-marker-good {
+  fill: var(--color-class-good);
+}
+
+.chart-marker-unknown {
+  fill: var(--color-surface);
+  stroke: var(--color-class-unknown);
 }
 
 .chart-tooltip {
