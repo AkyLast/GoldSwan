@@ -47,23 +47,6 @@
   margin: 0;
 }
 
-.board-with-eval {
-  display: flex;
-  gap: 12px;
-  align-items: stretch;
-}
-
-.board-slot {
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-@media (max-width: 640px) {
-  .board-with-eval {
-    flex-direction: column;
-  }
-}
-
 .move-static {
   cursor: default;
 }

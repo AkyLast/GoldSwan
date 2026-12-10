@@ -13,6 +13,7 @@ import {
 import { Board, type SquareHighlight } from '../components/Board'
 import { Card } from '../components/Card'
 import { ClassificationMark } from '../components/ClassificationMark'
+import { EvalBar } from '../components/EvalBar'
 import { HealthNotices } from '../components/HealthNotices'
 import { useLayoutContext } from '../components/Layout'
 import { MoveList } from '../components/MoveList'
@@ -180,6 +181,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     : showBefore
       ? move.fen_before
       : move.fen_after
+  const shownEval = !analyzed ? null : move ? (showBefore ? move.eval_before : move.eval_after) : { cp: 0, mate: null }
   const tone: SquareHighlight['tone'] = move?.classification ? 'error' : 'move'
   const highlights = move
     ? Object.values(uciSquares(move.uci)).map((square) => ({ square, tone }))
@@ -235,13 +237,23 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
       ) : (
         <div className="game-layout">
           <div className="card game-board">
-            <Board
-              fen={fen}
-              orientation={game.color}
-              highlights={highlights}
-              arrow={bestArrow}
-              label={boardLabel}
-            />
+            <div className="board-with-eval">
+              <EvalBar
+                orientation={game.color}
+                status={shownEval ? 'ready' : 'unavailable'}
+                cp={shownEval?.cp}
+                mate={shownEval?.mate}
+              />
+              <div className="board-slot">
+                <Board
+                  fen={fen}
+                  orientation={game.color}
+                  highlights={highlights}
+                  arrow={bestArrow}
+                  label={boardLabel}
+                />
+              </div>
+            </div>
 
             <div className="board-caption">
               <span>{boardLabel}</span>

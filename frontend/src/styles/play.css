@@ -284,3 +284,20 @@
   outline: 3px solid var(--color-primary-strong);
   outline-offset: 2px;
 }
+
+.board-with-eval {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.board-slot {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .board-with-eval {
+    flex-direction: column;
+  }
+}
