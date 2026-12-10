@@ -17,6 +17,16 @@
   --color-warning: #c27a12;
   --color-danger: #b3382c;
   --color-disabled: #a8a599;
+  /* Classes de lance (etapa 9): texto >= 4,5:1 sobre branco; a forma e o símbolo também as distinguem. */
+  --color-class-brilliant: #0e6f80;
+  --color-class-great: #1d4ed8;
+  --color-class-best: #2e6b4b;
+  --color-class-excellent: #3d6b17;
+  --color-class-good: #5e5c55;
+  --color-class-unknown: #5e5c55;
+  /* Barra de avaliação: a cor de cada lado é a da peça (texto >= 4,5:1 nos dois). */
+  --color-eval-white: #ffffff;
+  --color-eval-black: #2a2926;
   --color-board-dark: #769656;
   --color-board-light: #eeeed2;
 

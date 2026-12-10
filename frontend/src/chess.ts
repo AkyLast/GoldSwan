@@ -1,13 +1,14 @@
 // Textos e conversões de xadrez usados pelo tabuleiro, pela lista de lances e pelo gráfico.
 import { Chess, type PieceSymbol } from 'chess.js'
 import type { Classification, Color, GameItem, GameMove, Result, TimeClass } from './api/types'
+import { CLASS_INFO } from './classes'
 import { formatCount } from './format'
 
-/** Símbolos de anotação do xadrez: a marca não depende só de cor. */
+/** As três classes que os dados atuais trazem; vêm do mapa único em `classes.ts`. */
 export const CLASSIFICATIONS: Record<Classification, { symbol: string; label: string }> = {
-  inaccuracy: { symbol: '?!', label: 'Imprecisão' },
-  mistake: { symbol: '?', label: 'Erro' },
-  blunder: { symbol: '??', label: 'Capivarada' },
+  inaccuracy: { symbol: CLASS_INFO.inaccuracy.symbol, label: CLASS_INFO.inaccuracy.label },
+  mistake: { symbol: CLASS_INFO.mistake.symbol, label: CLASS_INFO.mistake.label },
+  blunder: { symbol: CLASS_INFO.blunder.symbol, label: CLASS_INFO.blunder.label },
 }
 
 export const RESULT_LABEL: Record<Result, string> = {

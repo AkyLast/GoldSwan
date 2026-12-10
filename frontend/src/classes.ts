@@ -1,0 +1,119 @@
+// Linguagem visual das classes de lance (etapa 9): UM mapa com rótulo, símbolo, forma e cor.
+// Marca, lista de lances e gráfico leem só daqui; uma classe que o app não conhece cai em `NEUTRAL`.
+
+export type ClassId =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder'
+
+/** Formas usadas no gráfico: a classe não depende só de cor para ser reconhecida. */
+export type ClassShape = 'hex' | 'triangle' | 'star' | 'circle' | 'dot' | 'ring' | 'diamond' | 'square'
+
+export interface ClassInfo {
+  /** Também é o sufixo das classes CSS (`mark-<id>`, `chart-marker-<id>`). */
+  id: ClassId | 'unknown'
+  /** Rótulo em pt-BR, lido por leitor de tela e mostrado quando há espaço. */
+  label: string
+  /** Anotação de xadrez ou símbolo curto escrito na marca. */
+  symbol: string
+  shape: ClassShape
+  /** Em uma frase, para legendas e dicas. */
+  description: string
+}
+
+export const CLASS_INFO: Record<ClassId, ClassInfo> = {
+  brilliant: {
+    id: 'brilliant',
+    label: 'Brilhante',
+    symbol: '!!',
+    shape: 'hex',
+    description: 'Um sacrifício que o motor aprova, em posição que ainda não estava decidida.',
+  },
+  great: {
+    id: 'great',
+    label: 'Ótimo',
+    symbol: '!',
+    shape: 'triangle',
+    description: 'O único lance bom da posição.',
+  },
+  best: {
+    id: 'best',
+    label: 'Melhor',
+    symbol: '★',
+    shape: 'star',
+    description: 'O primeiro lance do motor.',
+  },
+  excellent: {
+    id: 'excellent',
+    label: 'Excelente',
+    symbol: '✓',
+    shape: 'circle',
+    description: 'Quase tão bom quanto o melhor.',
+  },
+  good: {
+    id: 'good',
+    label: 'Bom',
+    symbol: '•',
+    shape: 'dot',
+    description: 'Uma perda pequena de chance de vitória.',
+  },
+  inaccuracy: {
+    id: 'inaccuracy',
+    label: 'Imprecisão',
+    symbol: '?!',
+    shape: 'ring',
+    description: 'Perdeu um pouco de chance de vitória.',
+  },
+  mistake: {
+    id: 'mistake',
+    label: 'Erro',
+    symbol: '?',
+    shape: 'diamond',
+    description: 'Perdeu bastante chance de vitória.',
+  },
+  blunder: {
+    id: 'blunder',
+    label: 'Capivarada',
+    symbol: '??',
+    shape: 'square',
+    description: 'Jogou fora a posição.',
+  },
+}
+
+/** Da melhor para a pior, a ordem das legendas e dos placares. */
+export const CLASS_ORDER: ClassId[] = [
+  'brilliant',
+  'great',
+  'best',
+  'excellent',
+  'good',
+  'inaccuracy',
+  'mistake',
+  'blunder',
+]
+
+/** As três que os dados atuais já trazem. */
+export const ERROR_CLASSES: ClassId[] = ['inaccuracy', 'mistake', 'blunder']
+
+/** Para classe que o app não conhece (a API pode ganhar classes antes da tela). */
+export const NEUTRAL: ClassInfo = {
+  id: 'unknown',
+  label: 'Sem classe conhecida',
+  symbol: '·',
+  shape: 'dot',
+  description: 'Uma classe que esta versão do app ainda não reconhece.',
+}
+
+export function isClassId(value: unknown): value is ClassId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CLASS_INFO, value)
+}
+
+/** A classe e seus textos; valor desconhecido (ou nulo) vira o neutro, nunca erro. */
+export function classInfo(value: string | null | undefined): ClassInfo {
+  return isClassId(value) ? CLASS_INFO[value] : NEUTRAL
+}

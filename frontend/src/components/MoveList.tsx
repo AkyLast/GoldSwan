@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { GameMove } from '../api/types'
-import { CLASSIFICATIONS } from '../chess'
+import { classInfo } from '../classes'
 import { ClassificationMark } from './ClassificationMark'
 
 interface MoveListProps {
@@ -41,7 +41,7 @@ export function MoveList({ moves, selectedPly, onSelect }: MoveListProps) {
                 type="button"
                 className={`move${move.by_user ? ' move-user' : ''}`}
                 aria-current={move.ply === selectedPly ? 'step' : undefined}
-                title={mark ? CLASSIFICATIONS[mark].label : undefined}
+                title={mark ? classInfo(mark).label : undefined}
                 onClick={() => onSelect(move.ply)}
               >
                 {move.san}

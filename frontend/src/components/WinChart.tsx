@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import type { Classification, GameMove } from '../api/types'
-import { CLASSIFICATIONS, formatChance, notation } from '../chess'
+import type { GameMove } from '../api/types'
+import { formatChance, notation } from '../chess'
+import { classInfo, ERROR_CLASSES, type ClassId } from '../classes'
 
 const HEIGHT = 140
 // A margem esquerda deixa o marcador do ply 0 (raio 7) fora do rótulo "50%" do eixo.
@@ -17,7 +18,7 @@ interface WinChartProps {
 function describe(moves: GameMove[], ply: number): string {
   const move = moves[ply - 1]
   if (!move) return 'Posição inicial'
-  const mark = move.classification ? `, ${CLASSIFICATIONS[move.classification].label}` : ''
+  const mark = move.classification ? `, ${classInfo(move.classification).label}` : ''
   const chance =
     move.user_win_chance_after === null
       ? ''
@@ -141,25 +142,53 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
   )
 }
 
-// Cada classificação tem uma forma: anel, losango e quadrado.
-function Marker({ classification, cx, cy }: { classification: Classification; cx: number; cy: number }) {
-  const className = `chart-marker chart-marker-${classification}`
-  if (classification === 'inaccuracy') return <circle cx={cx} cy={cy} r={4} className={className} />
-  if (classification === 'mistake') {
-    return <path d={`M${cx} ${cy - 6}l6 6-6 6-6-6z`} className={className} />
+// Cada classe tem uma forma própria (do mapa único): o gráfico não depende só de cor.
+function Marker({ classification, cx, cy }: { classification: string; cx: number; cy: number }) {
+  const { id, shape } = classInfo(classification)
+  const className = `chart-marker chart-marker-${id}`
+  switch (shape) {
+    case 'ring':
+      return <circle cx={cx} cy={cy} r={4} className={className} />
+    case 'diamond':
+      return <path d={`M${cx} ${cy - 6}l6 6-6 6-6-6z`} className={className} />
+    case 'square':
+      return <rect x={cx - 5} y={cy - 5} width={10} height={10} className={className} />
+    case 'hex':
+      return (
+        <polygon
+          points={`${cx - 6},${cy} ${cx - 3},${cy - 5.2} ${cx + 3},${cy - 5.2} ${cx + 6},${cy} ${cx + 3},${cy + 5.2} ${cx - 3},${cy + 5.2}`}
+          className={className}
+        />
+      )
+    case 'triangle':
+      return <path d={`M${cx} ${cy - 6}L${cx + 6} ${cy + 5}L${cx - 6} ${cy + 5}z`} className={className} />
+    case 'star':
+      return <polygon points={starPoints(cx, cy)} className={className} />
+    case 'circle':
+      return <circle cx={cx} cy={cy} r={5} className={className} />
+    default:
+      return <circle cx={cx} cy={cy} r={3} className={className} />
   }
-  return <rect x={cx - 5} y={cy - 5} width={10} height={10} className={className} />
 }
 
-export function ChartLegend() {
+function starPoints(cx: number, cy: number): string {
+  return Array.from({ length: 10 }, (_, i) => {
+    const radius = i % 2 === 0 ? 7 : 3
+    const angle = (Math.PI / 5) * i - Math.PI / 2
+    return `${(cx + radius * Math.cos(angle)).toFixed(2)},${(cy + radius * Math.sin(angle)).toFixed(2)}`
+  }).join(' ')
+}
+
+/** Legenda das marcas; por padrão só as três que os dados atuais trazem. */
+export function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }) {
   return (
     <ul className="chart-legend" aria-label="Marcas dos seus erros no gráfico">
-      {(['inaccuracy', 'mistake', 'blunder'] as const).map((classification) => (
+      {classes.map((classification) => (
         <li key={classification}>
           <svg width="14" height="14" aria-hidden="true">
             <Marker classification={classification} cx={7} cy={7} />
           </svg>
-          {CLASSIFICATIONS[classification].label}
+          {classInfo(classification).label}
         </li>
       ))}
     </ul>
