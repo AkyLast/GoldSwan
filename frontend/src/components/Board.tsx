@@ -3,6 +3,7 @@ import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import type { Color } from '../api/types'
 import { describePosition } from '../chess'
+import { PromotionPicker, type PromotionPiece } from './PromotionPicker'
 
 export interface SquareHighlight {
   square: string
@@ -34,12 +35,10 @@ const TARGET: CSSProperties = {
     'radial-gradient(color-mix(in srgb, var(--color-primary-strong) 55%, transparent) 22%, transparent 24%)',
 }
 
-/** Lances legais da casa; promoção vira sempre dama (as outras saem pela lista de lances). */
+/** Lances legais da casa; uma promoção aparece uma vez para cada peça possível. */
 function legalFrom(fen: string, square: string) {
   try {
-    return new Chess(fen)
-      .moves({ square: square as Square, verbose: true })
-      .filter((move) => !move.promotion || move.promotion === 'q')
+    return new Chess(fen).moves({ square: square as Square, verbose: true })
   } catch {
     return []
   }
@@ -103,12 +102,35 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
   const selected = onMove && picked?.fen === fen ? picked.square : null
   const targets = selected ? legalFrom(fen, selected) : []
 
+  // Promoção à espera da escolha da peça (vale só para a posição em que começou).
+  const [promoting, setPromoting] = useState<{ fen: string; from: string; to: string } | null>(null)
+  const pending = onMove && promoting?.fen === fen ? promoting : null
+  const frame = useRef<HTMLDivElement>(null)
+
   function tryMove(from: string, to: string): boolean {
-    const move = legalFrom(fen, from).find((candidate) => candidate.to === to)
-    if (!move || !onMove) return false
+    const candidates = legalFrom(fen, from).filter((candidate) => candidate.to === to)
+    if (candidates.length === 0 || !onMove) return false
     setPicked(null)
-    onMove(`${move.from}${move.to}${move.promotion ?? ''}`)
+    if (candidates.some((candidate) => candidate.promotion)) {
+      // O lance só sai depois da escolha da peça; o arrastar volta a peça até lá.
+      setPromoting({ fen, from, to })
+      return false
+    }
+    const move = candidates[0]
+    onMove(`${move.from}${move.to}`)
     return true
+  }
+
+  function choose(piece: PromotionPiece) {
+    if (!pending || !onMove) return
+    setPromoting(null)
+    onMove(`${pending.from}${pending.to}${piece}`)
+  }
+
+  function cancelPromotion() {
+    setPromoting(null)
+    // O foco volta para o tabuleiro: o seletor sumiu com ele dentro.
+    queueMicrotask(() => frame.current?.focus())
   }
 
   function clickSquare(square: string) {
@@ -135,12 +157,14 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
 
   return (
     <div
+      ref={frame}
+      tabIndex={onMove ? -1 : undefined}
       className="board"
       role={onMove ? 'group' : 'img'}
       aria-label={`${label}.${arrowText} ${describePosition(fen)}`}
     >
       {/* Só leitura: inert, porque a biblioteca cria elementos focáveis para arrastar peças. */}
-      <div ref={surface} inert={!onMove}>
+      <div ref={surface} inert={!onMove || pending !== null}>
         <Chessboard
           options={{
             id,
@@ -168,6 +192,20 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
           }}
         />
       </div>
+      {pending && (
+        <PromotionPicker
+          color={fen.split(' ')[1] === 'w' ? 'white' : 'black'}
+          allowed={promotionPieces(fen, pending.from, pending.to)}
+          onChoose={choose}
+          onCancel={cancelPromotion}
+        />
+      )}
     </div>
   )
+}
+
+function promotionPieces(fen: string, from: string, to: string): PromotionPiece[] {
+  return legalFrom(fen, from)
+    .filter((move) => move.to === to && move.promotion)
+    .map((move) => move.promotion as PromotionPiece)
 }

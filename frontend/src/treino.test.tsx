@@ -338,16 +338,63 @@ describe('Treino: resolver o puzzle', () => {
     expect(board().arrows).toHaveLength(1)
   })
 
-  it('promoção pelo tabuleiro vira dama', async () => {
+  it('promoção pelo tabuleiro abre o seletor e a escolha da dama envia a7a8q', async () => {
     const calls = stubApi((call) => (call.method === 'POST' ? wrongAttempt(PROMO) : undefined))
     renderApp('/treino?puzzle=19')
     await screen.findByRole('heading', { name: 'Qual é o melhor lance?' })
     expect(board().boardOrientation).toBe('white')
     act(() => {
-      expect(board().onPieceDrop({ sourceSquare: 'a7', targetSquare: 'a8' })).toBe(true)
+      // O lance só sai depois da escolha da peça: o arrastar volta a peça.
+      expect(board().onPieceDrop({ sourceSquare: 'a7', targetSquare: 'a8' })).toBe(false)
     })
+    expect(attempts(calls)).toHaveLength(0)
+    const dialog = await screen.findByRole('dialog', { name: 'Escolha a peça da promoção' })
+    fireEvent.click(within(dialog).getByRole('button', { name: /Dama/ }))
     await waitFor(() => expect(attempts(calls)).toHaveLength(1))
     expect(attempts(calls)[0].body.move).toBe('a7a8q')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['Torre', 'a7a8r'],
+    ['Bispo', 'a7a8b'],
+    ['Cavalo', 'a7a8n'],
+  ])('subpromoção em puzzle: %s envia %s', async (name, uci) => {
+    const calls = stubApi((call) => (call.method === 'POST' ? wrongAttempt(PROMO) : undefined))
+    renderApp('/treino?puzzle=19')
+    await screen.findByRole('heading', { name: 'Qual é o melhor lance?' })
+    act(() => {
+      board().onPieceDrop({ sourceSquare: 'a7', targetSquare: 'a8' })
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Escolha a peça da promoção' })
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(name) }))
+    await waitFor(() => expect(attempts(calls)).toHaveLength(1))
+    expect(attempts(calls)[0].body.move).toBe(uci)
+  })
+
+  it('cancelar a promoção (Esc) não envia nada e deixa jogar de novo', async () => {
+    const calls = stubApi((call) => (call.method === 'POST' ? wrongAttempt(PROMO) : undefined))
+    renderApp('/treino?puzzle=19')
+    await screen.findByRole('heading', { name: 'Qual é o melhor lance?' })
+    act(() => {
+      board().onPieceDrop({ sourceSquare: 'a7', targetSquare: 'a8' })
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'Escolha a peça da promoção' })
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(attempts(calls)).toHaveLength(0)
+  })
+
+  it('pelo seletor de lances (teclado) as quatro promoções existem e a subpromoção é enviada', async () => {
+    const calls = stubApi((call) => (call.method === 'POST' ? wrongAttempt(PROMO) : undefined))
+    renderApp('/treino?puzzle=19')
+    const select = await screen.findByLabelText('Seu lance')
+    const labels = within(select).getAllByRole('option').map((o) => o.textContent)
+    for (const san of ['a8=Q', 'a8=R', 'a8=B', 'a8=N']) expect(labels.some((l) => l?.startsWith(san))).toBe(true)
+    fireEvent.change(select, { target: { value: 'a7a8n' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Jogar este lance' }))
+    await waitFor(() => expect(attempts(calls)).toHaveLength(1))
+    expect(attempts(calls)[0].body.move).toBe('a7a8n')
   })
 
   it('puzzle trancado avisa, mas pode ser treinado', async () => {

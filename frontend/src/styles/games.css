@@ -433,3 +433,82 @@ a.button-secondary:hover {
     flex: 1;
   }
 }
+
+/* Seletor de promoção: cobre o tabuleiro, sem depender só de cor (peça desenhada e nome escrito). */
+.board {
+  position: relative;
+}
+
+.board:focus-visible {
+  outline: 3px solid var(--color-primary-strong);
+  outline-offset: 2px;
+}
+
+.promotion-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: color-mix(in srgb, var(--color-text) 45%, transparent);
+}
+
+.promotion-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  width: 100%;
+  max-width: 340px;
+  padding: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+}
+
+.promotion-title {
+  margin: 0;
+  font-weight: 600;
+  text-align: center;
+}
+
+.promotion-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+  gap: 6px;
+}
+
+.promotion-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-target);
+  padding: 6px 2px;
+  font: inherit;
+  color: var(--color-text);
+  cursor: pointer;
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary-soft-border);
+  border-radius: var(--radius-control);
+}
+
+.promotion-option:hover {
+  background: var(--color-primary-soft-border);
+}
+
+.promotion-option:focus-visible {
+  outline: 3px solid var(--color-primary-strong);
+  outline-offset: 2px;
+}
+
+.promotion-glyph {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.promotion-cancel {
+  width: 100%;
+}
