@@ -82,12 +82,19 @@ class PuzzleManager:
             self._close_engine()
             thread.join(SHUTDOWN_TIMEOUT)
 
-    def wait(self, timeout: float | None = None) -> None:
+    def wait(self, timeout: float | None = None) -> bool:
         """Espera a thread terminar (útil em testes)."""
         with self._lock:
             thread = self._thread
         if thread is not None:
             thread.join(timeout)
+            return not thread.is_alive()
+        return True
+
+    def state(self) -> str:
+        """Só o estado (`idle`, `running`, `failed`), sem consultar o banco."""
+        with self._lock:
+            return self._state
 
     def status(self, session: Session, username: str) -> PuzzleGeneration:
         # O estado é lido ANTES das contagens: se já diz "idle", a contagem é a final.

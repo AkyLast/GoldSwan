@@ -777,3 +777,100 @@ class TipBatchList(BaseModel):
 
 class FeedbackRequest(BaseModel):
     feedback: Literal["useful", "dismissed"] | None  # obrigatório; null limpa
+
+
+# --- Etapa 8: motor interativo e cache de avaliações ---
+
+
+class EngineMove(BaseModel):
+    uci: str
+    san: str
+
+
+class EngineEvaluation(BaseModel):
+    cp: int | None
+    mate: int | None
+
+
+class EngineLine(BaseModel):
+    rank: int
+    eval: EngineEvaluation  # das brancas
+    white_win_chance: float
+    move: EngineMove
+    pv: list[EngineMove]
+
+
+class EngineEvalReady(BaseModel):
+    status: Literal["ready"] = "ready"
+    fen: str
+    epd: str
+    turn: Color
+    requested_depth: int
+    requested_multipv: int
+    depth: int
+    truncated: bool
+    source: Literal["cache", "engine", "rules"]
+    engine: str | None
+    terminal: Literal["checkmate", "stalemate"] | None
+    lines: list[EngineLine]
+
+
+class EngineJobInfo(BaseModel):
+    state: Literal["queued", "running"]
+    queue_position: int | None
+    waited_ms: int
+
+
+class EngineEvalPending(BaseModel):
+    status: Literal["pending"] = "pending"
+    fen: str
+    epd: str
+    turn: Color
+    requested_depth: int
+    requested_multipv: int
+    job: EngineJobInfo
+    retry_after_ms: int = 500
+
+
+class EngineLastError(BaseModel):
+    code: Literal["engine_not_found", "engine_failed", "internal_error"]
+    message: str
+    at: datetime
+
+
+class EngineInteractiveStatus(BaseModel):
+    available: bool
+    version: str | None
+    state: Literal["idle", "busy", "unavailable"]
+    workers: int
+    engines_running: int
+    busy: int
+    queued: int
+    queue_limit: int
+    threads: int
+    hash_mb: int
+    time_limit: int
+    searches_run: int
+    restarts: int
+    last_error: EngineLastError | None
+
+
+class EngineCacheStatus(BaseModel):
+    rows: int
+    max_rows: int
+    hits: int
+    misses: int
+
+
+class EngineBatchStatus(BaseModel):
+    analysis: str
+    analysis_workers: int
+    puzzle_generation: str
+    nice: int
+
+
+class EngineStatusResponse(BaseModel):
+    interactive: EngineInteractiveStatus
+    cache: EngineCacheStatus
+    batch: EngineBatchStatus
+    cpu_count: int

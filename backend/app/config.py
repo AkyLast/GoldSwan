@@ -6,6 +6,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from app.security import parse_allowed_hosts
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR.parent / ".env"
 DEFAULT_DATABASE_URL = "sqlite:///data/treinador.db"
@@ -37,6 +39,16 @@ class Settings:
     llm_max_output_tokens: int = 16000
     tips_max: int = 5
     tips_key_positions: int = 8
+    # Motor interativo e cache de avaliações (etapa 8). Ver services/motor_interativo.py.
+    engine_interactive_workers: int = 1  # processos Stockfish do interativo
+    engine_interactive_threads: int = 1  # `Threads` de cada um
+    engine_interactive_hash_mb: int = 128  # `Hash` de cada um
+    engine_interactive_queue: int = 32  # trabalhos esperando
+    engine_interactive_time_limit: int = 30  # segundos por busca
+    engine_batch_nice: int = 10  # `nice` dos motores da fila de análise e dos puzzles (0: não mexe)
+    engine_cache_max_rows: int = 200000  # teto de position_evals
+    # Nomes de host extras aceitos pela API (app.security): para abrir o app na rede local. Já valem localhost, 127.0.0.1 e [::1].
+    api_allowed_hosts: tuple[str, ...] = ()
 
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
@@ -72,6 +84,16 @@ def _load_settings(env_file: Path) -> Settings:
         llm_max_output_tokens=read_int(values, "LLM_MAX_OUTPUT_TOKENS", default=16000, maximum=21000, minimum=200),
         tips_max=read_int(values, "TIPS_MAX", default=5, maximum=10),
         tips_key_positions=read_int(values, "TIPS_KEY_POSITIONS", default=8, maximum=20, minimum=0),
+        engine_interactive_workers=read_int(values, "ENGINE_INTERACTIVE_WORKERS", default=1, maximum=4),
+        engine_interactive_threads=read_int(values, "ENGINE_INTERACTIVE_THREADS", default=1, maximum=4),
+        engine_interactive_hash_mb=read_int(values, "ENGINE_INTERACTIVE_HASH_MB", default=128, maximum=1024, minimum=16),
+        engine_interactive_queue=read_int(values, "ENGINE_INTERACTIVE_QUEUE", default=32, maximum=256),
+        engine_interactive_time_limit=read_int(values, "ENGINE_INTERACTIVE_TIME_LIMIT", default=30, maximum=300),
+        engine_batch_nice=read_int(values, "ENGINE_BATCH_NICE", default=10, maximum=19, minimum=0),
+        engine_cache_max_rows=read_int(
+            values, "ENGINE_CACHE_MAX_ROWS", default=200000, maximum=5000000, minimum=1000
+        ),
+        api_allowed_hosts=parse_allowed_hosts(values.get("API_ALLOWED_HOSTS") or ""),
     )
 
 

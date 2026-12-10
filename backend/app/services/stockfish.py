@@ -4,7 +4,12 @@ Os testes podem trocar o motor por qualquer objeto com `name`, `new_game()`,
 `evaluate(board)` e `close()`.
 """
 
+import logging
+import os
 import shutil
+import signal
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -13,11 +18,54 @@ import chess.engine
 
 from app.services.classificador import Evaluation
 
+logger = logging.getLogger(__name__)
+
 FALLBACK_PATH = "/usr/games/stockfish"  # onde o apt instala, fora do PATH de alguns usuários
 HASH_MB = 64
 # Trava de segurança por posição: na profundidade 12 a 15 nunca é atingida,
 # mas faz um motor travado virar erro em vez de esperar para sempre.
 POSITION_TIME_LIMIT = 30
+
+
+class StopFlag:
+    """Pedido de parada de uma busca: quem busca registra o que fazer quando ele chegar.
+
+    Um `threading.Event` não bastaria: a busca fica bloqueada esperando o motor e precisa ser
+    acordada (UCI `stop`) no instante do pedido, não só na próxima vez que olhar.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._set = False
+        self._callbacks: list[Callable[[], None]] = []
+
+    def is_set(self) -> bool:
+        return self._set
+
+    def set(self) -> None:
+        with self._lock:
+            if self._set:
+                return
+            self._set = True
+            callbacks, self._callbacks = self._callbacks, []
+        for callback in callbacks:  # fora do lock: pode demorar
+            _call_safely(callback)
+
+    def on_set(self, callback: Callable[[], None]) -> None:
+        """Chama `callback` quando o pedido chegar (agora mesmo, se já chegou)."""
+        with self._lock:
+            if not self._set:
+                self._callbacks.append(callback)
+                return
+        _call_safely(callback)
+
+
+def _call_safely(callback: Callable[[], None]) -> None:
+    """O `stop` de um motor que já morreu levanta erro; quem pede a parada não precisa saber."""
+    try:
+        callback()
+    except Exception:
+        logger.debug("O pedido de parada falhou (o motor já tinha terminado?)", exc_info=True)
 
 
 class EngineNotFound(Exception):
@@ -40,6 +88,27 @@ class LineResult:
 
     evaluation: Evaluation
     pv: list[chess.Move]  # o primeiro lance é o da linha; nunca vazia
+
+
+@dataclass(frozen=True)
+class SearchLine:
+    """Uma linha de uma busca do motor interativo. `depth` é a profundidade que ELA alcançou."""
+
+    evaluation: Evaluation
+    pv: list[chess.Move]  # o primeiro lance é o da linha; nunca vazia
+    depth: int
+
+
+class SearchEngine(Protocol):
+    """O que o motor interativo pede ao Stockfish (os fakes dos testes também implementam)."""
+
+    name: str
+
+    def search(
+        self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
+        root_moves: list[chess.Move] | None = None,
+    ) -> list[SearchLine] | None: ...
+    def close(self) -> None: ...
 
 
 class ChessEngine(Protocol):
@@ -71,21 +140,41 @@ def to_evaluation(score: chess.engine.PovScore) -> Evaluation:
 class StockfishEngine:
     """Um processo do Stockfish. Sempre chame close() ao terminar."""
 
-    def __init__(self, path: str | None, depth: int):
+    def __init__(self, path: str | None, depth: int, threads: int = 1, hash_mb: int = HASH_MB, nice: int = 0):
         path = path or shutil.which("stockfish") or FALLBACK_PATH
+        # Com `nice` o motor já NASCE com a prioridade baixa e todas as threads dele herdam (setpriority no pid
+        # depois só atinge a thread principal; a thread de busca, criada no setoption Threads, ficava em 0).
+        nice_binary = shutil.which("nice") if nice > 0 else None
+        command = [nice_binary, "-n", str(nice), path] if nice_binary else [path]
         try:
             # setpgrp: o Ctrl+C no terminal não mata o motor antes de o app parar a análise.
-            self._engine = chess.engine.SimpleEngine.popen_uci(path, setpgrp=True)
+            self._engine = chess.engine.SimpleEngine.popen_uci(command, setpgrp=True)
         except (OSError, chess.engine.EngineError, TimeoutError) as error:
             raise EngineNotFound(f"{path}: {error}") from error
         try:
-            self._engine.configure({"Threads": 1, "Hash": HASH_MB})
+            self._engine.configure({"Threads": threads, "Hash": hash_mb})
         except (chess.engine.EngineError, TimeoutError) as error:
             self.close()
             raise EngineNotFound(f"{path}: {error}") from error
+        if nice > 0 and nice_binary is None:
+            self._nice_every_thread(nice)  # sem o programa `nice` (raro): baixa uma por uma as threads que já existem
         self.name = self._engine.id.get("name", "motor sem nome")
         self._limit = chess.engine.Limit(depth=depth, time=POSITION_TIME_LIMIT)
         self._game = object()
+
+    def _nice_every_thread(self, nice: int) -> None:
+        """Plano B do `nice`: cada thread (cada pasta de /proc/<pid>/task) tem a sua prioridade. Só Linux."""
+        if not hasattr(os, "setpriority"):
+            return
+        try:
+            threads = [int(name) for name in os.listdir(f"/proc/{self._pid()}/task")]
+            for thread_id in threads:
+                os.setpriority(os.PRIO_PROCESS, thread_id, nice)
+        except (OSError, AttributeError, ValueError) as error:
+            logger.warning("Não foi possível aplicar nice %s ao Stockfish: %s", nice, type(error).__name__)
+
+    def _pid(self) -> int:
+        return self._engine.protocol.transport.get_pid()
 
     def new_game(self) -> None:
         # Um objeto novo faz o python-chess mandar "ucinewgame" na próxima busca.
@@ -139,6 +228,44 @@ class StockfishEngine:
             return LineResult(to_evaluation(info["score"]), list(info["pv"]))
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
             raise EngineCrashed(str(error) or type(error).__name__) from error
+
+    def search(
+        self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
+        root_moves: list[chess.Move] | None = None,
+    ) -> list[SearchLine] | None:
+        """Busca do motor interativo: as `multipv` melhores linhas, ou só entre `root_moves`.
+
+        Usa `analysis()` (e não `analyse()`) porque só ele aceita `stop` no meio da busca.
+        Devolve `None` se `stop` chegou (o resultado parcial não vale nada). Parada pelo tempo
+        devolve as linhas que existem, cada uma com a profundidade que alcançou.
+        """
+        limit = chess.engine.Limit(depth=depth, time=time_limit)
+        try:
+            # ucinewgame antes de cada busca: hash limpo, mesma posição dá o mesmo resultado.
+            with self._engine.analysis(board, limit, multipv=multipv, root_moves=root_moves, game=object()) as analysis:
+                stop.on_set(analysis.stop)
+                for _ in analysis:  # espera a busca acabar (o `stop` a acorda)
+                    pass
+                # Processo morto no meio da busca: o laço acima só termina, sem erro, com o que já veio (linhas
+                # rasas). `wait()` é quem levanta EngineTerminatedError: sem ele a queda viraria "parou pelo tempo".
+                analysis.wait()
+                infos = list(analysis.multipv)
+        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+            raise EngineCrashed(str(error) or type(error).__name__) from error
+        if stop.is_set():
+            return None
+        return [
+            SearchLine(to_evaluation(info["score"]), list(info["pv"]), info.get("depth", 0))
+            for info in infos
+            if info.get("pv") and "score" in info
+        ]
+
+    def kill(self) -> None:
+        """Mata o processo (motor travado). A busca em andamento falha com EngineCrashed."""
+        try:
+            os.kill(self._pid(), signal.SIGKILL)
+        except (OSError, AttributeError):
+            pass
 
     def close(self) -> None:
         try:

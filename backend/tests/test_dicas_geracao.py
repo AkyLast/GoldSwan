@@ -239,9 +239,9 @@ def test_resumo_novo_modelo_novo_ou_prompt_novo_nao_reaproveitam(tmp_path, monke
     assert started(client2, confirm_send=True).json()["reused"] is False and len(other.calls) == 1
 
     # versão do prompt diferente
-    monkeypatch.setattr(dicas, "PROMPT_VERSION", dicas.PROMPT_VERSION + 1)  # a próxima versão
-    assert started(client2, confirm_send=True).json()["reused"] is False and len(other.calls) == 2
-    monkeypatch.undo()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(dicas, "PROMPT_VERSION", dicas.PROMPT_VERSION + 1)  # a próxima versão
+        assert started(client2, confirm_send=True).json()["reused"] is False and len(other.calls) == 2
 
     # resumo diferente: as dicas antigas ficam "desatualizadas" e o POST gera de novo
     add_game(app, "1. e4 e5", end_time=datetime(2026, 12, 6, 12))

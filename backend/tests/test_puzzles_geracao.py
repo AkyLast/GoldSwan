@@ -25,7 +25,7 @@ UNIQUE = [line("g7g6", cp=-20, rest="h5f3 g8f6"), line("d8e7", cp=400)]  # g6 ve
 
 def run(app):
     app.state.puzzle_manager.start()
-    app.state.puzzle_manager.wait(10)
+    assert app.state.puzzle_manager.wait(120), "a geração de puzzles não terminou"
 
 
 def puzzles(app):
@@ -321,8 +321,8 @@ def test_analise_termina_e_dispara_a_geracao(tmp_path):
         session.get(Game, game_id).pgn = SCHOLAR_PGN
     with TestClient(app) as client:
         assert client.post(f"/api/games/{game_id}/analysis").status_code == 202
-        app.state.analysis_manager.wait(10)
-        app.state.puzzle_manager.wait(10)
+        assert app.state.analysis_manager.wait(120), "a análise não terminou"
+        assert app.state.puzzle_manager.wait(120), "a geração de puzzles não terminou"
         data = client.get("/api/puzzles").json()
     assert data["total"] == 1 and data["items"][0]["theme"] == "mate"
     assert data["generation"] == {"state": "idle", "total": 1, "pending": 0, "error": None, "skipped": 0}

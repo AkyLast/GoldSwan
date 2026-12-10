@@ -15,7 +15,7 @@ Quem executa precisa do Docker ligado (`docker info` responde) e do Compose v2 (
   pode estar rodando. Nada aqui para esses processos.
 - O passo de sincronizar usa a **internet de verdade** (API pública do Chess.com) e precisa de um usuário real. Só faça
   com um nome que o usuário autorize; sem ele, pule o passo 9 (o resto não depende dele).
-- No fim, limpe (passo 15). Não use `docker system prune`.
+- No fim, limpe (passo 17). Não use `docker system prune`.
 
 Em todos os comandos abaixo, `D` é o atalho:
 
@@ -26,7 +26,7 @@ alias D='docker compose -p goldfish-verif'
 ## 0. Cópia limpa e .env de teste
 
 ```bash
-rm -rf /tmp/goldfish-verif && git clone --quiet /caminho/do/GoldFish /tmp/goldfish-verif
+rm -rf /tmp/goldfish-verif && git clone --quiet "$(git rev-parse --show-toplevel)" /tmp/goldfish-verif
 cd /tmp/goldfish-verif
 cp .env.example .env
 sed -i 's/^CHESSCOM_USERNAME=.*/CHESSCOM_USERNAME=seu_usuario/' .env
@@ -151,7 +151,7 @@ D exec api python -c "import sqlite3; print(sqlite3.connect('/data/treinador.db'
 
 Esperado: a análise responde com `"available": true` e `"version": "Stockfish NN"` (se `available` for `false` ou vier `503
 engine_not_found`, o Stockfish não foi achado: **defeito**); `stats/summary` e `training/map` respondem `200` com zeros (banco vazio);
-a versão do Alembic é a mais nova (`0005` ou maior, ver `backend/app/db/migrations/versions/`).
+a versão do Alembic é a mais nova (`0006` ou maior, ver `backend/app/db/migrations/versions/`).
 
 ## 9. Sincronizar de verdade (opcional; usa a internet)
 
@@ -251,7 +251,75 @@ esperar a saúde e o `web` não inicia). Volte o valor (`PUZZLE_VERIFY_DEPTH=18`
 Opcional: a porta ocupada. `python3 -m http.server 18081 --bind 127.0.0.1 &` e `GOLDFISH_PORT=18081 D up -d` falha com
 `address already in use`; mate o servidor de teste (`kill %1`).
 
-## 15. Limpeza
+## 15. Motor interativo: avaliação em segundos, cache e prioridade (etapa 8)
+
+A parte da prioridade (`nice`) precisa de uma análise rodando: faça depois do passo 9 (que sincroniza partidas de verdade);
+sem ele, execute só os dois primeiros blocos.
+
+```bash
+FEN='rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201'
+curl -s $B/api/engine/status | python3 -m json.tool | grep -E '"(available|version|state|engines_running|nice|analysis)"'
+time curl -s "$B/api/engine/eval?fen=$FEN&depth=14&multipv=3" | python3 -m json.tool | grep -E '"(status|source|depth|engine)"'
+time curl -s "$B/api/engine/eval?fen=$FEN&depth=14&multipv=3" | python3 -m json.tool | grep -E '"(status|source)"'
+curl -s $B/api/engine/status | python3 -m json.tool | grep -E '"(searches_run|hits|misses|rows)"'
+
+# com a análise rodando (precisa do passo 9):
+curl -s -X POST "$B/api/analysis?limit=60" >/dev/null; sleep 5
+for f in 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR%20b%20KQkq%20-%200%201' 'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR%20b%20KQkq%20-%200%201'; do
+  ( time curl -s "$B/api/engine/eval?fen=$f&depth=14" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['status'], d['source'])" ) 2>&1 | grep -E 'ready|real'
+done
+# `nice` de TODAS as threads de cada Stockfish (a prioridade é por thread: olhar só o pid mostra a principal):
+D exec api python -c "
+import os
+for pid in sorted(p for p in os.listdir('/proc') if p.isdigit()):
+    if 'stockfish' not in open(f'/proc/{pid}/comm').read():
+        continue
+    nices = sorted({int(open(f'/proc/{pid}/task/{t}/stat').read().rsplit(')', 1)[1].split()[16]) for t in os.listdir(f'/proc/{pid}/task')})
+    print('stockfish pid', pid, 'nice de todas as threads:', nices)"
+curl -s -X POST $B/api/analysis/stop >/dev/null
+D logs api 2>&1 | grep -ci 'nice'            # avisos de nice que falhou
+D logs api 2>&1 | grep -c 'rnbqkbnr'         # a FEN não pode aparecer no log da api
+D logs web 2>&1 | grep -c 'rnbqkbnr'         # nem no do nginx (access_log sem query; error_log do /api/engine/ em crit)
+D logs api 2>&1 | grep -m2 'api/engine/eval'
+D logs web 2>&1 | grep -m2 'api/engine/eval'
+```
+
+Esperado: `status` com `available: true`, a versão `Stockfish NN`, `engines_running: 0` e `batch.nice: 10`. A 1ª avaliação:
+`ready`, `source: engine`, `depth` 14 (ou mais), em **menos de ~3 s**; a 2ª: `ready`, `source: cache`, em **menos de 0,1 s**; o `status`
+depois mostra `searches_run: 1`, `hits: 1`, `misses: 1` e `rows: 3`. Com a análise rodando: as duas avaliações voltam `ready` em
+**poucos segundos** (menos de ~3 s é o normal; mais de ~5 s é defeito) sem esperar a fila. A lista de processos mostra, para os motores da análise e dos puzzles, **todas as threads com `nice [10]`**, e para o do interativo `[0]`
+(**uma lista mista `[0, 10]` é defeito: o `nice` pegou só na thread principal, e a thread que calcula continuou em 0; `[0]` em todos também é defeito: o `nice` não pegou dentro do container com
+`cap_drop: ALL`**). `grep -ci nice` imprime `0` (nenhum aviso de falha) e os dois `grep -c rnbqkbnr` imprimem `0`. A linha de acesso da api aparece como
+`GET /api/engine/eval?<omitido> HTTP/1.1` e a do nginx como `"GET /api/engine/eval"`, **sem query**.
+
+## 16. Proteção contra outros sites (CSRF e DNS rebinding)
+
+```bash
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; echo; }
+code $B/api/health                                              # direto, como um curl
+code -H 'Sec-Fetch-Site: same-origin' $B/api/health            # o próprio front
+code -H 'Sec-Fetch-Site: cross-site' $B/api/health             # página de outro site
+code -H 'Sec-Fetch-Site: same-site' $B/api/health              # outra porta do localhost
+curl -s -H 'Sec-Fetch-Site: cross-site' $B/api/stats/summary; echo
+code -X POST -H "Origin: $B" $B/api/health                      # POST do próprio front, sem Sec-Fetch-Site: passa (405: a rota só aceita GET)
+code -X POST -H 'Origin: http://evil.example' $B/api/health     # POST de outro site, sem Sec-Fetch-Site
+code -X POST -H 'Origin: null' $B/api/health                    # página sandbox / arquivo local
+code -H 'Host: evil.example' $B/api/health                      # DNS rebinding: o nginx repassa o $host
+curl -s -H 'Host: evil.example' $B/api/engine/status; echo
+D ps --format '{{.Service}} {{.Health}}'                        # o healthcheck da api (Host 127.0.0.1:8000) segue passando
+echo 'API_ALLOWED_HOSTS=meupc.local' >> .env
+D up -d 2>&1 | tail -3
+for i in $(seq 1 24); do D ps --format '{{.Service}} {{.Health}}' | grep -q 'api healthy' && break; sleep 3; done
+code -H 'Host: meupc.local' $B/api/health                      # agora aceito
+code -H 'Host: outro.local' $B/api/health                       # ainda recusado
+D logs api 2>&1 | grep -c 'Traceback'
+```
+
+Esperado, na ordem: `200`; `200`; `403`; `403`; o corpo do 5º é `{"error":{"code":"forbidden_origin",...}}`; `405`; `403`; `403`; `403` (`Host` estranho); o corpo do seguinte é `forbidden_host`; `api healthy`;
+depois do `up -d` (a api é recriada): `200`, `403`, e `0` tracebacks. **Se `api` ficar `unhealthy` depois de ligar a proteção, o healthcheck do Compose
+foi barrado: defeito.**
+
+## 17. Limpeza
 
 ```bash
 D down -v --rmi local
@@ -263,5 +331,5 @@ Esperado: `LIMPO`; o projeto real (`goldfish`) e o `.env` do usuário não foram
 
 ## Resultado a relatar
 
-Uma tabela com os passos 1 a 15: `ok`, `falhou` (com comando e saída) ou `pulado` (e por quê), mais a versão do Stockfish
+Uma tabela com os passos 1 a 17: `ok`, `falhou` (com comando e saída) ou `pulado` (e por quê), mais a versão do Stockfish
 (passo 3), os tamanhos das imagens (passo 2) e o tempo da primeira subida (passos 2 e 4).

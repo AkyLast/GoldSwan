@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import security
 from app.config import Settings
 from app.main import create_app
 from app.services.chesscom import ChessComClient
@@ -23,6 +24,12 @@ def never_create_default_database():
     yield
     created = [str(folder) for folder, before in zip(DEFAULT_DATA_DIRS, existed) if not before and folder.exists()]
     assert not created, f"este teste criou o banco padrão do usuário: {created}"
+
+
+@pytest.fixture(autouse=True)
+def accept_testclient_host(monkeypatch):
+    """O TestClient chama `http://testserver`: só nos testes esse Host é aceito (em produção a lista é fixa)."""
+    monkeypatch.setattr(security, "LOCAL_HOSTS", (*security.LOCAL_HOSTS, "testserver"))
 
 
 DEFAULT_NOW = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
@@ -122,5 +129,5 @@ def build_test_app(
 
 def run_sync_and_wait(client: TestClient):
     response = client.post("/api/sync")
-    client.app.state.sync_manager.wait(timeout=5)
+    assert client.app.state.sync_manager.wait(timeout=120), "a sincronização não terminou"
     return response

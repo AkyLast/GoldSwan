@@ -86,10 +86,12 @@ class SyncManager:
             status.last_success_at = self._last_success_at(username)
         return status
 
-    def wait(self, timeout: float | None = None) -> None:
+    def wait(self, timeout: float | None = None) -> bool:
         """Espera a sincronização em andamento terminar (útil em testes)."""
         if self._thread:
             self._thread.join(timeout)
+            return not self._thread.is_alive()
+        return True
 
     # --- executado na thread de background ---
 

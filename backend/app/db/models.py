@@ -5,7 +5,7 @@ Datas são gravadas em UTC sem fuso (o SQLite não guarda fuso).
 
 from datetime import date, datetime
 
-from sqlalchemy import Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -285,3 +285,27 @@ class Tip(Base):
 
     feedback: Mapped[str | None] = mapped_column(String(9))  # useful | dismissed
     feedback_at: Mapped[datetime | None]
+
+
+class PositionEval(Base):
+    """Cache de avaliações do motor interativo: uma linha por linha do MultiPV (`rank`).
+
+    Avaliação sempre do ponto de vista das brancas. O conjunto de linhas de um `(epd, depth)`
+    vem sempre de UMA busca. Ver docs/API.md, "Etapa 8", e services/avaliacoes.py.
+    """
+
+    __tablename__ = "position_evals"
+    __table_args__ = (
+        UniqueConstraint("epd", "depth", "rank", "engine_version"),
+        CheckConstraint("(cp IS NULL) <> (mate IS NULL)", name="cp_xor_mate"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # cresce com o tempo: a poda apaga os menores
+    epd: Mapped[str] = mapped_column(String(100))
+    depth: Mapped[int]  # profundidade que a busca realmente alcançou
+    rank: Mapped[int]  # 1 a N: posição da linha no MultiPV
+    cp: Mapped[int | None]
+    mate: Mapped[int | None]  # com sinal; mate em 0 nunca é guardado (posição terminal)
+    pv_uci: Mapped[str] = mapped_column(String(200))  # lances UCI separados por espaço
+    engine_version: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime]  # UTC

@@ -62,11 +62,11 @@ def test_real_stockfish_analyzes_scholars_mate_and_populates_errors(tmp_path):
 
     with TestClient(app) as client:
         client.post("/api/sync")
-        app.state.sync_manager.wait(timeout=5)
+        assert app.state.sync_manager.wait(timeout=120), "a sincronização não terminou"
 
         start_res = client.post("/api/analysis")
         assert start_res.status_code == 202
-        app.state.analysis_manager.wait(timeout=15)
+        assert app.state.analysis_manager.wait(timeout=120), "a análise não terminou"
 
         status = client.get("/api/analysis").json()
         assert status["state"] == "completed"

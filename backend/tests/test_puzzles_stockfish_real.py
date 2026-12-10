@@ -47,7 +47,7 @@ def test_geracao_real_gera_garfo_e_descarta_posicao_sem_lance_unico(tmp_path):
         session.execute(text("UPDATE moves SET fen_before = :f, uci = 'e1d1', san = 'Kd1', best_uci = 'd5c7' WHERE ply = 1"), {"f": FORK_FEN})
         session.execute(text("UPDATE moves SET fen_before = :f, uci = 'a2a3', san = 'a3', best_uci = 'e2e4' WHERE ply = 3"), {"f": QUIET_FEN})
     app.state.puzzle_manager.start()
-    app.state.puzzle_manager.wait(60)
+    assert app.state.puzzle_manager.wait(120), "a geração de puzzles não terminou"
 
     from app.db.models import Puzzle
 

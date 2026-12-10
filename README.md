@@ -85,11 +85,32 @@ Para acessar do celular ou de outro computador da sua casa, **conscientemente**,
 ```bash
 GOLDFISH_BIND=0.0.0.0       # abre para a rede inteira; na sua casa, com Wi-Fi de confiança
 GOLDFISH_PORT=8080
+API_ALLOWED_HOSTS=192.168.0.10,meupc.local   # o(s) nome(s) ou IP(s) que você vai digitar no navegador
 ```
 
-e rode `docker compose up -d`. Acesse por `http://IP-DO-SEU-COMPUTADOR:8080`. Não faça isto em rede pública
+e rode `docker compose up -d`. Acesse por `http://IP-DO-SEU-COMPUTADOR:8080`. **`API_ALLOWED_HOSTS` é obrigatória**
+para isso: a API só atende `localhost`, `127.0.0.1` e `[::1]` e responde `403 forbidden_host` para qualquer outro
+endereço (é a proteção contra páginas de outros sites; veja "Proteção contra outros sites" abaixo). Liste só o nome ou
+IP, sem porta nem `http://`, separados por vírgula. Não faça isto em rede pública
 (café, trabalho, faculdade) nem exponha a porta na internet. Prefira um endereço só da sua rede
 (`GOLDFISH_BIND=192.168.0.10`) e, se precisar de acesso de fora, passe por uma VPN (Tailscale, WireGuard).
+
+### Proteção contra outros sites (CSRF e DNS rebinding)
+
+Como o app não tem login e escuta em `127.0.0.1`, uma página qualquer da internet aberta no **seu** navegador poderia
+mandá-lo chamar `http://127.0.0.1:8000/api/...` (por exemplo, `POST /api/sync`, ou gastar a CPU em
+`/api/engine/eval`). Toda a API recusa com `403`:
+
+- requisições que o navegador marca como vindas de **outro site** (`Sec-Fetch-Site` diferente de `same-origin`/`none`):
+  `forbidden_origin`. Isso inclui outra porta do `localhost` (`same-site`);
+- requisições com cabeçalho `Origin` (todo `POST` de navegador, mesmo sem `Sec-Fetch-Site`) de outro host ou `null`:
+  `forbidden_origin`. O host do `Origin` segue a mesma lista do `Host`;
+- requisições cujo cabeçalho `Host` não é `localhost`, `127.0.0.1`, `[::1]` (com qualquer porta) nem um nome de
+  `API_ALLOWED_HOSTS` (**DNS rebinding**: o site do atacante aponta o nome dele para `127.0.0.1`): `forbidden_host`.
+
+`curl` e scripts (sem `Sec-Fetch-Site` nem `Origin`, `Host` local) continuam funcionando, assim como o healthcheck do Docker. Se você
+abrir o app por outro nome (rede local, `meupc.local`) e a tela mostrar "Endereço não permitido", é o `API_ALLOWED_HOSTS`.
+Uma limitação: navegador muito antigo, que não envia `Sec-Fetch-Site`, só é protegido pela checagem do `Host`.
 
 ### Usar um modelo rodando no seu computador (Ollama, LM Studio)
 
@@ -159,6 +180,14 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `LLM_MAX_OUTPUT_TOKENS` | `16000` | Limite da resposta (200 a 21000). Modelos que "pensam" gastam parte disso pensando. |
 | `TIPS_MAX` | `5` | Máximo de dicas por geração (1 a 10). |
 | `TIPS_KEY_POSITIONS` | `8` | Posições de partida (com FEN) que entram no resumo das dicas (0 a 20). **0 = nenhuma posição sai do computador.** |
+| `ENGINE_INTERACTIVE_WORKERS` | `1` | Processos Stockfish **só para o que você está olhando** (barra de avaliação, análise profunda, bot), fora da fila de análise (1 a 4). Abrem sob demanda e fecham após 5 min parados. |
+| `ENGINE_INTERACTIVE_THREADS` | `1` | `Threads` de cada um (1 a 4). Mais de 1 acelera buscas profundas, mas disputa núcleos com a análise. |
+| `ENGINE_INTERACTIVE_HASH_MB` | `128` | Memória (Hash) de cada um, em MB (16 a 1024). |
+| `ENGINE_INTERACTIVE_QUEUE` | `32` | Pedidos esperando um motor livre (1 a 256); passou disso, o mais antigo e menos urgente sai. |
+| `ENGINE_INTERACTIVE_TIME_LIMIT` | `30` | Segundos por busca (1 a 300). Estourou: vale o que já foi calculado, na profundidade alcançada. |
+| `ENGINE_BATCH_NICE` | `10` | Prioridade de CPU (`nice`, 0 a 19) dos motores da análise e dos puzzles: quanto maior, mais cedem CPU ao motor interativo. 0 desliga. |
+| `ENGINE_CACHE_MAX_ROWS` | `200000` | Teto do cache de avaliações (1000 a 5000000; cerca de 330 bytes por linha, ~66 MB no padrão). Passou disso, apaga as mais antigas. |
+| `API_ALLOWED_HOSTS` | vazio | Nomes ou IPs extras que a API aceita no cabeçalho `Host`, separados por vírgula (`192.168.0.10,meupc.local`). Só precisa se você abrir o app pela rede local; `localhost`, `127.0.0.1` e `[::1]` já valem. |
 | `GOLDFISH_PORT` | `8080` | **Só Docker.** Porta no navegador. |
 | `GOLDFISH_BIND` | `127.0.0.1` | **Só Docker.** Endereço em que a porta abre; `0.0.0.0` abre para a rede ([cuidado](#abrir-para-a-rede-local)). |
 
@@ -171,6 +200,14 @@ Cada "worker" é um processo do Stockfish usando uma thread e cerca de 64 MB. O 
 CPU: a análise vai usar os núcleos que você der ao Docker (no Docker Desktop, em Settings → Resources). Se o computador
 ficar lento durante a análise, baixe `ANALYSIS_WORKERS` para 1 ou 2; se tiver muitos núcleos livres, suba até o
 número deles. A `api` não precisa de mais que algumas centenas de MB de memória.
+
+Há três consumidores do Stockfish: a **análise** (`ANALYSIS_WORKERS`, 2 processos), a **geração de puzzles** (1) e o
+**motor interativo** (`ENGINE_INTERACTIVE_WORKERS`, 1), que só roda quando você pede uma avaliação na tela. No pior caso
+são 4 processos ocupados (os 4 núcleos de um computador comum) e `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_WORKERS ×
+ENGINE_INTERACTIVE_HASH_MB` MB de memória de hash (320 MB no padrão). Para o interativo não esperar nem disputar CPU, os
+motores da análise e dos puzzles rodam com prioridade menor (`ENGINE_BATCH_NICE`, `nice 10`); isso funciona também no
+Docker, sem mudar o `docker-compose.yml`. Medido aqui (4 núcleos, análise e puzzles rodando, profundidade 14): uma avaliação leva cerca de 0,8 s na mediana e menos de 2,2 s em 95% das vezes (0,2 a 0,3 s com o computador parado); repetida, vem do cache em centésimos de segundo.
+Se ainda assim ficar lento, baixe `ANALYSIS_WORKERS`.
 
 ## Fluxo de uso real
 

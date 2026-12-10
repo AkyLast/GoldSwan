@@ -11,22 +11,26 @@ from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
 from app.api import analysis, games, health, openings, puzzles, repertoire, stats, sync, tips, training
+from app.api import engine as engine_api  # `engine` aqui dentro já é o do banco
 from app.api.errors import register_error_handlers
 from app.clock import utcnow
 from app.config import Settings, load_settings
 from app.db.database import create_db_engine
 from app.db.migrate import upgrade_to_head
 from app.logging_setup import configure_logging
+from app.security import RequestGuard
+from app.services.avaliacoes import EvalCache
 from app.services.chesscom import ChessComClient
 from app.services.dicas_resumo import SummaryCache
 from app.services.fila_analise import AnalysisManager
 from app.services.geracao_dicas import TipsManager
 from app.services.geracao_puzzles import PuzzleManager
 from app.services.llm import LLMClient, LLMConfig, make_client, resolve_config
+from app.services.motor_interativo import EngineService
 from app.services.preenchimento import IndexManager
 from app.services.puzzles import PuzzleParams
 from app.services.sincronizacao import SyncManager
-from app.services.stockfish import ChessEngine, LineEngine, StockfishEngine
+from app.services.stockfish import ChessEngine, LineEngine, SearchEngine, StockfishEngine
 
 
 def create_app(
@@ -36,6 +40,7 @@ def create_app(
     engine_factory: Callable[[], ChessEngine] | None = None,
     puzzle_engine_factory: Callable[[], LineEngine] | None = None,
     llm_client_factory: Callable[[LLMConfig], LLMClient] = make_client,
+    interactive_engine_factory: Callable[[], SearchEngine] | None = None,
 ) -> FastAPI:
     """Os parâmetros existem para os testes trocarem configuração, rede, relógio e motor."""
     configure_logging()
@@ -44,11 +49,18 @@ def create_app(
     upgrade_to_head(engine)  # cria ou atualiza as tabelas
     session_factory = sessionmaker(engine)
 
+    # Os motores de fundo (fila de análise e puzzles) ganham `nice`: cedem CPU ao motor interativo.
     def open_stockfish() -> StockfishEngine:
-        return StockfishEngine(settings.stockfish_path, settings.analysis_depth)
+        return StockfishEngine(settings.stockfish_path, settings.analysis_depth, nice=settings.engine_batch_nice)
 
     def open_puzzle_stockfish() -> StockfishEngine:
-        return StockfishEngine(settings.stockfish_path, settings.puzzle_depth)
+        return StockfishEngine(settings.stockfish_path, settings.puzzle_depth, nice=settings.engine_batch_nice)
+
+    def open_interactive_stockfish() -> StockfishEngine:
+        return StockfishEngine(
+            settings.stockfish_path, settings.analysis_depth,
+            threads=settings.engine_interactive_threads, hash_mb=settings.engine_interactive_hash_mb,
+        )
 
     puzzle_params = PuzzleParams(
         settings.puzzle_min_class, settings.puzzle_max_per_game, settings.puzzle_margin,
@@ -66,6 +78,14 @@ def create_app(
         on_game_analyzed=puzzle_manager.start,  # partida analisada: hora de gerar os puzzles dela
     )
     index_manager = IndexManager(session_factory)
+    engine_service = EngineService(
+        interactive_engine_factory or open_interactive_stockfish,
+        EvalCache(session_factory, settings.engine_cache_max_rows, clock),
+        workers=settings.engine_interactive_workers,
+        queue_limit=settings.engine_interactive_queue,
+        time_limit=settings.engine_interactive_time_limit,
+        utc_clock=clock,
+    )
     llm_config = resolve_config(settings)
     tips_manager = TipsManager(session_factory, llm_config, llm_client_factory, settings.tips_max, clock)
 
@@ -76,6 +96,7 @@ def create_app(
         try:
             yield
         finally:  # vale também se o desligamento for forçado (Ctrl+C duas vezes)
+            engine_service.shutdown()  # o interativo é independente dos outros: para primeiro
             index_manager.stop()
             analysis_manager.shutdown()  # primeiro a análise: é ela quem liga a geração
             puzzle_manager.stop()  # depois a geração, que não religa mais
@@ -85,6 +106,7 @@ def create_app(
     app = FastAPI(title="GoldFish", lifespan=lifespan)
     app.state.analysis_manager = analysis_manager
     app.state.index_manager = index_manager
+    app.state.engine_service = engine_service
     app.state.puzzle_manager = puzzle_manager
     app.state.tips_manager = tips_manager
     app.state.summary_cache = SummaryCache()
@@ -94,7 +116,8 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.sync_manager = SyncManager(session_factory, client_factory, clock)
 
+    app.add_middleware(RequestGuard, extra_hosts=settings.api_allowed_hosts)  # CSRF e DNS rebinding (app/security.py)
     register_error_handlers(app)
-    for module in (health, sync, analysis, stats, games, openings, repertoire, puzzles, training, tips):
+    for module in (health, sync, analysis, engine_api, stats, games, openings, repertoire, puzzles, training, tips):
         app.include_router(module.router, prefix="/api")
     return app

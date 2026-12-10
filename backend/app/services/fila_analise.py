@@ -145,9 +145,14 @@ class AnalysisManager:
             status = self._status.model_copy(deep=True)
         return self._complete(status, username)
 
-    def wait(self, timeout: float | None = None) -> None:
+    def state(self) -> str:
+        """Só o estado da análise, sem abrir motor nem consultar o banco."""
+        with self._lock:
+            return self._status.state
+
+    def wait(self, timeout: float | None = None) -> bool:
         """Espera a análise em andamento terminar (útil em testes)."""
-        self._done.wait(timeout)
+        return self._done.wait(timeout)
 
     def shutdown(self) -> None:
         """Chamado quando o servidor desliga: para a análise e fecha os motores."""

@@ -1,4 +1,4 @@
-# API — Etapas 1 a 6
+# API — Etapas 1 a 8
 
 Contrato entre front e back.
 
@@ -13,6 +13,8 @@ Contrato entre front e back.
   documento. Só acrescenta rotas e tabelas.
 - **Etapa 6** (dicas com LLM): aprovada e implementada em `backend/`. Está no fim do documento. Só acrescenta rotas, a
   tabela `tips` e variáveis do `.env`.
+- **Etapa 8** (motor interativo separado da fila e cache de avaliações): aprovada e implementada em `backend/` (com a revisão de segurança e privacidade descrita em "Segurança da API"). Está no fim do
+  documento. Só acrescenta duas rotas (`/api/engine/status` e `/api/engine/eval`), a tabela `position_evals` (migração `0006`) e variáveis do `.env`.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -32,7 +34,7 @@ publica porta. **O contrato não muda**: continua tudo em `/api/...`, sem CORS, 
 // frontend/vite.config.ts
 server: {
   port: 5173,
-  proxy: { "/api": "http://127.0.0.1:8000" },
+  proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } },
 }
 ```
 
@@ -58,6 +60,8 @@ Todo erro HTTP tem este corpo. O front decide pelo `code`; `message` é um texto
 | 405 | `method_not_allowed` | método não aceito no caminho |
 | 409 | `user_not_configured` | `CHESSCOM_USERNAME` vazio |
 | 409 | `sync_in_progress` | pediram sincronização com outra rodando |
+| 403 | `forbidden_origin` | requisição que o navegador marca como de **outro site** (`Sec-Fetch-Site` diferente de `same-origin`/`none`) ou com `Origin` de outro host (inclui `null`); ver "Segurança da API" |
+| 403 | `forbidden_host` | cabeçalho `Host` que não é `localhost`, `127.0.0.1`, `[::1]` nem um nome de `API_ALLOWED_HOSTS` (DNS rebinding) |
 | 409 | `analysis_in_progress` | pediram análise com outra rodando (etapa 2) |
 | 422 | `invalid_parameter` | filtro inválido (inclui `from` depois de `to`) |
 | 500 | `internal_error` | falha inesperada |
@@ -67,6 +71,29 @@ Falhas do Chess.com (usuário inexistente, rate limit) acontecem dentro da sincr
 então **não** viram erro HTTP: aparecem em `GET /api/sync`, no campo `error`.
 
 **Banco vazio não é erro:** os endpoints de consulta respondem `200` com zeros, `null` e listas vazias.
+
+### Segurança da API (CSRF e DNS rebinding)
+
+O app não tem login e escuta em `127.0.0.1`. Sem proteção, **qualquer página aberta no seu navegador** pode mandá-lo chamar a API local
+(`<img src="http://127.0.0.1:8000/api/engine/eval?...">` gasta CPU; um `fetch` sem ler a resposta dispara `POST /api/sync`), e um site que aponte o
+próprio nome para `127.0.0.1` (**DNS rebinding**) passa a ser "da mesma origem" para o navegador e pode até **ler** as respostas. Um middleware
+(`app/security.py`) recusa com `403`, **em toda requisição**, antes de chegar à rota:
+
+| Verificação | Regra | Erro |
+|---|---|---|
+| Origem (`Sec-Fetch-Site`) | Se o cabeçalho existe, só passam `same-origin` (o nosso front) e `none` (digitar o endereço, favorito). `cross-site`, `same-site` (inclui outra porta do `localhost`) e qualquer outro valor são recusados. **Sem o cabeçalho passa** (curl, scripts, testes, navegador muito antigo). | `403 forbidden_origin` |
+| `Origin` | Se o cabeçalho existe (todo `POST`/`PUT`/`DELETE` de navegador, mesmo quando falta `Sec-Fetch-Site`), o host dele (sem esquema e sem porta) precisa estar entre os aceitos em `Host`. `Origin: null`, esquema que não é `http`/`https`, caminho no valor ou dois cabeçalhos são recusados. **Sem o cabeçalho passa** (curl, scripts, testes). | `403 forbidden_origin` |
+| `Host` | Só `localhost`, `127.0.0.1`, `[::1]` (**qualquer porta**) e os nomes de `API_ALLOWED_HOSTS` (só o nome, sem porta, separados por vírgula). Comparação sem diferenciar maiúsculas, sem a porta e sem o ponto final. `Host` ausente, repetido ou mal formado também é recusado. | `403 forbidden_host` |
+
+- **`API_ALLOWED_HOSTS`** (`.env`): para quem abre o app na rede local (`GOLDFISH_BIND=0.0.0.0`) e digita `192.168.0.10` ou `meupc.local` no navegador. Valor inválido
+  (porta, `http://`, curinga, espaço) faz o app recusar subir, com a variável no erro.
+- O corpo da recusa é o formato de erro padrão e **não ecoa** nada da requisição.
+- **Vite (desenvolvimento):** `frontend/vite.config.ts` usa o proxy na forma longa, com `changeOrigin: false`, que **mantém** o `Host` do navegador (`localhost:5173`, `127.0.0.1:5173`) e repassa `Sec-Fetch-Site` e `Origin` (`http://localhost:5173`); todos passam. A forma curta (`proxy: { "/api": "http://..." }`) liga `changeOrigin` e reescreve o `Host` para `127.0.0.1:8000`, o que faria o back aceitar qualquer `Host` que o Vite deixasse passar. Conferido com Vite e uvicorn reais: `Host: 127.0.0.2:PORTA` leva `403 forbidden_host` (com a forma curta levava `200`), e `Origin: http://evil.com` ou `Origin: null` levam `403 forbidden_origin`.
+- **Docker:** o nginx repassa o `Host` **sem a porta** (`$host`) e os cabeçalhos `Sec-Fetch-*` do navegador (conferido por teste estático do `nginx.conf`). O **healthcheck** do
+  Compose chama `http://127.0.0.1:8000/api/health` direto na `api`: `Host` local e sem `Sec-Fetch-Site`, continua passando. Em rede local o nome digitado entra em `API_ALLOWED_HOSTS`.
+- Nos testes, `tests/conftest.py` acrescenta `testserver` (o `Host` do `TestClient`) à lista; a lista de produção não o inclui.
+- Navegador sem `Sec-Fetch-Site` mas com `Origin` (qualquer `POST` de navegador) é coberto pela checagem de `Origin`. Em rede local, quem digita `meupc.local` precisa ter `meupc.local` em `API_ALLOWED_HOSTS` também para o `Origin` passar (é a mesma lista do `Host`).
+- Limite: `GET` de navegador muito antigo, sem `Sec-Fetch-Site` e sem `Origin`, só tem a proteção do `Host`. O front não precisa mudar nada (chama sempre caminhos relativos).
 
 ---
 
@@ -2422,3 +2449,466 @@ enviados/recebidos; nunca a chave, o prompt, o resumo nem a resposta. Sai no std
   dicas antigas; nenhuma chamada ao cliente fora do `POST /generate`.
 - **Chave:** com `LLM_API_KEY=sk-teste-SEGREDO`, forçar cada erro e conferir que o texto não aparece em respostas, em `caplog` e no banco.
 - Config: `none`, incompleta (cada `problem`), `LLM_PROVIDER` inválido, limites. Migração `0005` sobre banco da `0004` com dados, e downgrade.
+
+
+---
+
+# Etapa 8 — Motor interativo e cache de avaliações
+
+**Status: contrato proposto, aguardando aprovação. Nada foi implementado.** É a base das etapas 9 a 14: só acrescenta duas
+rotas, uma tabela (`position_evals`, migração `0006`) e variáveis do `.env`. Nenhuma rota, campo ou tabela das etapas 1 a 7 muda.
+Não há tela nova: o front só ganha rotas para as etapas 10 e 11 usarem (a barra de avaliação e a análise profunda **não** fazem
+parte desta etapa).
+
+## Ideia em uma frase
+
+Um (ou mais) processo Stockfish **só para quem está esperando na tela**, fora da fila de partidas, mais uma tabela que guarda
+cada avaliação já calculada: a mesma posição pedida duas vezes não roda o motor de novo.
+
+## Decisões e por quê
+
+| Decisão | Por quê |
+|---|---|
+| Processo Stockfish **próprio** do interativo, em threads do mesmo servidor, sem fila compartilhada com a análise | A fila de análise segura os motores por ~1 h; dividir a fila obrigaria preempção. Processo separado tem prioridade de graça. Mesmo desenho da ADR-007 (threads, um motor por thread). |
+| Os motores da fila e da geração de puzzles passam a rodar com `nice 10` (`ENGINE_BATCH_NICE`) | É a "prioridade real" de CPU: o kernel dá a vez ao interativo quando as CPUs estão disputadas, sem pausar ninguém. Medido abaixo: com 4 ou mais motores de fundo a latência do interativo fica em ~0,36 s com `nice 10` (contra 0,55 a 0,93 s com `nice 0`). |
+| Motor aberto **sob demanda** e fechado após 5 min parados | Subir o app não custa nada; sem uso, sem processo e sem memória de hash. Custo do primeiro pedido depois de parado: ~0,3 s (medido: abrir + configurar = 0,26 s). |
+| Rotas **sem espera obrigatória**: respondem `ready` ou `pending` e o front repete a mesma chamada | Sem id de tarefa, sem estado no cliente: o servidor reconhece a busca pela posição, profundidade e MultiPV. Espera de até 1,5 s dentro da chamada (`wait_ms`) evita a maioria das repetições. |
+| Cache em **tabela**, chave `(epd, depth, rank, engine_version)`, pontos de vista das **brancas** | Pedido do spec; mesma convenção de `moves` (ver "Chance de vitória e classificação", etapa 2). O EPD é o mesmo formato de `game_positions`. |
+| Posição **sem histórico**: só o EPD vale (sem relógio de 50 lances nem repetição) | Sem isso a chave não identificaria a avaliação. Para barra e análise isso é o esperado; o bot (etapa 12) joga com histórico e **não usa este cache**. |
+| Teto simples do cache: `ENGINE_CACHE_MAX_ROWS`, apaga as linhas mais antigas, **aos poucos** | Medido: apagar 30 mil linhas de uma vez travou o banco por ~16 s; apagar 3 a cada escrita custa ~25 ms. |
+| Os pedidos do motor interativo **não** reaproveitam nem alimentam `moves` nem a geração de puzzles | Ver "Relação com `moves` e com os puzzles". |
+
+## Motor interativo (pool)
+
+Serviço `EngineService` (`services/motor_interativo.py`), um por processo do servidor (continua valendo "um único processo uvicorn").
+Ele é dono de `ENGINE_INTERACTIVE_WORKERS` threads; cada thread é dona de **um** processo Stockfish (`Threads = ENGINE_INTERACTIVE_THREADS`,
+`Hash = ENGINE_INTERACTIVE_HASH_MB`, `nice 0`).
+
+### Ciclo de vida
+
+| Momento | O que acontece |
+|---|---|
+| Subida do app | Nada. Não abre Stockfish nem lê o banco. (`GET /api/health` e o resto não dependem dele.) |
+| Primeiro trabalho | A thread abre o processo. Se o Stockfish não existe: o trabalho falha com `engine_not_found`; **o app segue funcionando**; o erro fica 10 s na memória (um pedido por 10 s tenta abrir de novo, então instalar o Stockfish "pega" sem reiniciar). |
+| Cada busca | `ucinewgame` antes (hash limpo: mesma posição e mesma profundidade dão o mesmo resultado), `Limit(depth, time=ENGINE_INTERACTIVE_TIME_LIMIT)`. |
+| Tempo estourado | A busca recebe `stop`; o resultado vale na profundidade que **chegou** e vem com `truncated: true` (ver Regras do cache). Motor que não responde até 5 s além do limite é morto e conta como queda. |
+| Motor cai (processo morreu, erro UCI) | A thread fecha o processo, abre outro e **repete a busca uma vez** (como a geração de puzzles). Cair de novo: o trabalho falha com `engine_failed`, a falha fica 10 s na memória e a thread continua viva para o próximo trabalho. Contador `restarts` no status. |
+| 5 min sem trabalho | A thread fecha o **processo** (a thread continua). O próximo pedido reabre. |
+| Desligamento do app | No `lifespan`, antes de tudo: trabalhos em fila são cancelados, a busca em andamento recebe `stop` e o resultado é descartado, os processos recebem `quit` (e `kill` após 5 s). Nenhum Stockfish fica rodando. |
+
+### Fila curta, prioridade e limite de espera
+
+- Trabalho = uma busca com **chave** `(epd, depth, multipv)` (ou, para `evaluate_moves`, `(epd, lances, depth)`).
+  **Chaves iguais viram um só trabalho**: 10 pedidos simultâneos da mesma posição fazem uma busca.
+- Prioridade: `HIGH` (0), `NORMAL` (1), `LOW` (2). A próxima busca é a de **menor número** e, entre iguais, a pedida **mais recentemente**
+  (quem acabou de mexer no tabuleiro vem antes das posições que o usuário já deixou para trás). Sem preempção: busca em andamento não é interrompida por outra.
+- Cada pedido repetido (o polling) renova o "último pedido" do trabalho. Trabalho de rota que **ninguém pede há 10 s** é descartado antes de rodar
+  (o usuário foi embora). Trabalhos internos sem polling (bot, análise profunda) podem pedir `ttl=None` e só saem por `cancel()`.
+- Fila cheia (`ENGINE_INTERACTIVE_QUEUE`, padrão 32): o **pedido novo também concorre**. Sai o de pior prioridade e, entre iguais, o mais antigo, entre os que podem expirar **mais o próprio pedido novo**.
+  Se o pior é o novo (por exemplo, um `priority=low` com a fila cheia de `normal`), **ele não entra**: a resposta é `pending` (`queued`, `queue_position` = fim da fila + 1) e o front repete depois; nenhum trabalho que já esperava é expulso por um pedido menos importante.
+  Um pedido expulso, se repetido, volta ao fim. Fila cheia só de trabalhos sem `ttl`: `QueueFull` (nenhuma rota atual produz isso).
+- **Resultado guardado para o polling:** o resultado de um trabalho de rota (com `ttl`) fica na memória por `ttl` (10 s) depois de pronto e é entregue a quem repetir o pedido (mesma chave) antes de criar uma busca nova.
+  Importa para resultado `truncated` (profundidade alcançada menor que a pedida: não vale como acerto de cache, e sem isto o polling recomeçaria uma busca de até 30 s) e para `evaluate_moves` (que não usa cache). `cancel()` o esquece.
+- **Erro do banco não derruba a avaliação:** se ler ou gravar `position_evals` falhar (banco ocupado, disco cheio, somente leitura), a leitura vale como "não achei", a gravação é pulada, o **resultado calculado é devolvido mesmo assim**, o motor continua aberto e a falha **não** é lembrada como erro do motor. Só o tipo do erro vai ao log (sem FEN nem SQL).
+  A trava de tempo (vigia) cobre **só a busca**, nunca o banco: uma gravação lenta não mata um motor saudável.
+- Quem espera: a rota (uma thread do servidor) bloqueia no máximo `wait_ms` (padrão 1500, máx 5000) e responde `pending` se a busca não terminou. **`pending` nunca dura para sempre:** ou a busca termina
+  (no máximo `time_limit` + espera na fila), ou expira por falta de pedido, ou falha (`engine_failed`). Sugestão ao front: repetir a cada `retry_after_ms` e desistir
+  após 60 s.
+
+## Os três consumidores do Stockfish
+
+Hoje: fila de análise (`ANALYSIS_WORKERS`, 2), geração de puzzles (1) e, agora, o interativo (`ENGINE_INTERACTIVE_WORKERS`, 1).
+Cada um tem seus processos, e **nada é compartilhado entre eles além do banco e da CPU**.
+
+| Consumidor | Processos | `Threads` | `Hash` | `nice` | Quando roda |
+|---|---|---|---|---|---|
+| Fila de análise | `ANALYSIS_WORKERS` (2) | 1 | 64 MB | `ENGINE_BATCH_NICE` (10) | enquanto há partidas na fila |
+| Geração de puzzles | 1 | 1 | 64 MB | `ENGINE_BATCH_NICE` (10) | logo após cada partida analisada |
+| Interativo | `ENGINE_INTERACTIVE_WORKERS` (1) | `ENGINE_INTERACTIVE_THREADS` (1) | `ENGINE_INTERACTIVE_HASH_MB` (128) | 0 | só enquanto alguém espera |
+
+- **Máximo de processos ocupados** (padrão): 2 + 1 + 1 = 4, igual aos 4 núcleos da máquina de referência (`nproc` = 4). Memória de hash: 2×64 + 64 + 128 = **320 MB** no pior caso
+  (mais ~50 MB por processo); o do interativo só existe enquanto é usado.
+- **Quem cede a quem:** o interativo nunca espera pelos outros dois (processo dedicado). Os outros dois cedem CPU pelo escalonador (`nice`), não por pausa:
+  pausar um Stockfish (`SIGSTOP`) estouraria a trava de 30 s por posição da fila e ia ser contado como queda.
+- `nice` vale desde o **nascimento** do processo: o Stockfish é iniciado como `nice -n N stockfish ...` (o `exec` mantém o PID, então `kill` e `get_pid()` continuam certos), e todas as threads dele herdam. **Não** use `setpriority` no PID depois de aberto: no Linux a prioridade é por thread e só a principal mudaria. O `nice -n N` é **relativo** ao `nice` do processo pai: se o uvicorn já roda com `nice 5`, os motores de fundo ficam em `5 + 10 = 15` e o interativo em `5` (o escalonador só olha a diferença entre eles, então a prioridade relativa se mantém). Sem o programa `nice` (raro), o plano B baixa cada thread de `/proc/PID/task`; onde nada existir (Windows), segue sem `nice`. Subir o número de `nice` (baixar a
+  prioridade) **não exige permissão**, então funciona no contêiner com `cap_drop: ALL` e `no-new-privileges` (a confirmar no roteiro de verificação do Docker, que precisa de um passo novo).
+- **Docker:** nenhuma mudança em `docker-compose.yml`: as variáveis novas entram pelo `.env` (`env_file`) e o contêiner não limita CPU. Quem limitar `cpus:` continua com o `nice` valendo
+  dentro do limite.
+- Mudar `ANALYSIS_WORKERS` para mais que os núcleos livres só fatia a CPU em pedaços menores; com `nice` o interativo continua na frente.
+
+### Medido (Stockfish 16, esta máquina: 4 núcleos, Hash 128, `Threads` 1)
+
+Tempo de uma busca (segundos, mediana de 3, posições: inicial, meio-jogo, tática, final de peões):
+
+| Profundidade | MultiPV 1 | MultiPV 3 |
+|---|---|---|
+| 10 | 0,03 a 0,05 | 0,05 a 0,16 |
+| 12 | 0,04 a 0,16 | 0,07 a 0,75 |
+| **14** | **0,05 a 0,37** | 0,09 a 1,91 |
+| 16 | 0,05 a 1,27 | 0,10 a 3,61 |
+| 18 | 0,09 a 2,56 | 0,12 a 5,91 |
+| 20 | 0,12 a 3,57 | 0,15 a 10,6 |
+| 22 | 0,15 a 6,08 | 0,19 a 19,4 |
+
+**Latência com os motores de fundo ocupados** (`scripts/medir_nice.py`: N motores de fundo buscando sem parar, como a fila de análise, e um interativo avaliando 12 posições
+diferentes em profundidade 14, uma de cada vez; 2 rodadas por linha, alternando a ordem; **24 buscas por célula**; Stockfish 16, 4 núcleos; carga do computador de 2 a 4 por causa do navegador e de outros programas, **então os números têm ruído**).
+Os motores de fundo **nascem** com o `nice` (`nice -n 10 stockfish`) e o script confere `nice 10` em **todas** as threads de cada um:
+
+| Motores de fundo | `nice 0` (mediana / p95 / máx) | `nice 10` (mediana / p95 / máx) |
+|---|---|---|
+| 0 (máquina parada) | 0,18 / 0,30 / — | — |
+| 3 | 0,35 / 0,56 / 0,56 | 0,34 / 0,55 / 0,60 |
+| 4 | 0,55 / 1,08 / 1,10 | **0,37 / 0,57 / 0,58** |
+| 6 | 0,76 / 1,45 / 1,51 | **0,36 / 0,60 / 0,65** |
+| 8 | 0,93 / 1,67 / 1,94 | **0,36 / 0,61 / 0,63** |
+
+Leitura, só do que foi medido: com **3** motores de fundo (menos que os 4 núcleos) o `nice` não muda nada, porque sobra núcleo para o interativo. Com **4 ou mais**, `nice 0` piora
+com o número de motores (0,55 s a 0,93 s de mediana) e `nice 10` fica em **0,36 a 0,37 s, independente de quantos**. A sobra de 0,18 s (parado) para 0,36 s (com 4 a 8 de fundo, `nice 10`) **eu não
+investiguei**: pode ser divisão de cache, frequência ou hyperthreads dos núcleos, mas isso é hipótese, não medida.
+
+**Correção (revisão da Lupa):** a primeira versão da implementação aplicava o `nice` com `os.setpriority(PRIO_PROCESS, pid)` depois de o processo abrir. No Linux a prioridade é **por thread** e
+isso só atingia a thread principal: a thread que calcula continuava em `nice 0` (visto em `/proc/PID/task/*/stat`: `[0, 10]`). Medido com o script acima no método antigo (4 de fundo, 2 rodadas): mediana 0,40 e 0,43 s, p95
+0,98 e 1,15 s (contra p95 0,57 s com o `nice` certo). A tabela do contrato da etapa 8 e a primeira medição de aceite
+foram feitas por métodos diferentes (a primeira com o processo nascendo com `nice`, via `preexec_fn`; a de aceite com a versão com `setpriority` no pid, por isso não mostrou ganho). Agora o motor **nasce** com o `nice`
+(`nice -n N` na linha de comando; o `exec` mantém o PID) e, sem o programa `nice`, o plano B percorre `/proc/PID/task`. Os testes conferem **todas** as threads.
+
+**Aceite com a fila de análise de verdade** (`scripts/medir_motor_interativo.py`; banco sintético de 100 partidas em `/tmp`, `ANALYSIS_WORKERS=2` + geração de puzzles = 3 motores de fundo; 20 posições de abertura em profundidade 14, uma de cada vez;
+3 rodadas por configuração, alternando; carga do computador de 3,5 a 4,9): `nice 0`: mediana 0,78 a 0,93 s, p95 1,80 a 2,13 s; `nice 10`: mediana 0,77 a 0,82 s, p95 1,73 a 1,86 s (os motores de fundo com `nice (10,)` em todas as threads). **Meta p95 < 3 s: cumprida
+nas 6 rodadas.** Com só 3 motores de fundo o `nice` quase não faz diferença (de acordo com a tabela). A segunda chamada igual vem do cache: `source: cache`, mediana 0,02 s, p95 <= 0,05 s, sem nova busca.
+Uma **rajada** de 20 posições distintas pedidas ao mesmo tempo, com 1 worker interativo, leva de 11 a 13 s no total (as buscas se enfileiram): pedir só o que está visível.
+
+Profundidade padrão das rotas: **14**.
+
+## Interface interna (para as etapas 9 a 14)
+
+O que as próximas etapas **usam** (nenhuma delas reabre processo Stockfish por conta própria nem lê `position_evals` direto):
+
+```python
+class Priority(IntEnum): HIGH = 0; NORMAL = 1; LOW = 2
+
+class EngineService:
+    def evaluate(self, position: chess.Board | str, depth: int, multipv: int = 1, *,
+                 wait: float = 0.0, priority: Priority = Priority.NORMAL,
+                 time_limit: float | None = None, ttl: float | None = 10.0) -> EvalResult | Pending: ...
+    def peek(self, position: chess.Board | str, depth: int, multipv: int = 1) -> EvalResult | None: ...
+    def evaluate_moves(self, position: chess.Board | str, moves: list[chess.Move], depth: int, *,
+                       wait: float = 0.0, priority: Priority = Priority.HIGH,
+                       time_limit: float | None = None) -> MovesResult | Pending: ...
+    def submit(self, key: Hashable, task: Callable[[SearchEngine, StopFlag], T], *,
+               priority: Priority, wait: float = 0.0, ttl: float | None = None) -> T | Pending: ...
+    def cancel(self, key: Hashable) -> bool: ...
+    def status(self) -> EngineStatus: ...
+    def shutdown(self) -> None: ...
+```
+
+| Função | Para quê | Etapa que usa |
+|---|---|---|
+| `evaluate(position, depth, multipv)` | Cache primeiro; se faltar, enfileira a busca. `ready` traz `EvalResult(epd, depth, lines[rank, evaluation, pv], source, truncated, engine_version)`. A barra e os lances filhos da árvore avaliam **a posição depois do lance** com ela (mesma posição por transposição = mesmo cache). | 10, 11, 14 |
+| `peek(...)` | Só lê o cache; nunca liga o motor (e devolve `None` também enquanto a versão do motor ainda é desconhecida, o que só acontece até a primeira busca ou consulta de `status`). Para montar uma lista com o que já se sabe, sem custo. | 9, 10, 14 |
+| `evaluate_moves(position, moves, depth)` | A melhor linha **só entre os lances dados** (`searchmoves`, a mesma função que a geração de puzzles usa). **Não usa o cache** (o resultado depende do conjunto de lances). | 12, 14 |
+| `submit(key, task, ...)` | Gancho genérico: roda `task(engine, stop)` no motor dedicado, com a mesma fila, prioridade, trava de tempo e queda. A humanização do bot (etapa 12) liga `UCI_LimitStrength`/`UCI_Elo`, busca e **restaura** as opções num `finally`. | 12 |
+| `cancel(key)` | Tira da fila ou manda `stop` na busca em andamento (resultado descartado, nada vai ao cache). Quem repete o pedido depois recria a busca. | 11 |
+| `status()` | O mesmo que `GET /api/engine/status`. | 10 (aviso de motor indisponível) |
+
+Erros levantados (as rotas os convertem): `InvalidPosition` (FEN que não lê ou posição ilegal), `EngineNotFound`, `EngineFailed`, `QueueFull`.
+
+**Como o resultado vem (como foi implementado):** `evaluate`, `evaluate_moves` e `submit` devolvem **o próprio resultado** (`EvalResult`, `MovesResult` ou o que a tarefa devolveu)
+ou um `Pending`; não existe wrapper `Ready`. `Pending` leva `key`, `state` (`queued`/`running`), `queue_position` e `job`, um handle com `done`, `state`, `result` e `error`
+para quem quer esperar sem repetir a chamada. Na rota, `QueueFull` vira `503 engine_failed` ("O motor está ocupado, tente de novo em instantes").
+
+- **`EvalResult.lines`:** de 1 a `multipv` linhas (menos se a posição tem poucos lances legais). Avaliação sempre das **brancas**; quem precisa do ponto de vista de quem joga usa
+  `classificador.win_chance(evaluation, mover)` como hoje.
+- **Posição terminal** (xeque-mate ou afogamento): `Ready` com `lines = []` e `terminal` preenchido; **não chama o motor e não grava no cache**.
+- O motor ganha um método `search(board, depth, multipv, time_limit, stop)` (com `analysis()` do python-chess, pois só ele aceita `stop` no meio da busca). **Os métodos atuais
+  (`evaluate`, `evaluate_lines`, `evaluate_moves`) e os fakes de teste não mudam**; o construtor só ganha `threads`, `hash_mb` e `nice` com os valores de hoje como padrão.
+- Teste sem rede: `create_app(..., interactive_engine_factory=...)` (fake com `name`, `search(board, depth, multipv, time_limit, stop, root_moves=None)` e `close`; `evaluate_moves` é um caso de `search` com `root_moves`).
+
+## O cache `position_evals`
+
+### Chave e conteúdo
+
+Uma linha por `(epd, depth, rank, engine_version)`.
+
+| Coluna | Conteúdo |
+|---|---|
+| `epd` | `board.epd()` da posição (peças, vez, roques, en passant **só se a captura for legal**); sem relógios. Mesmo formato de `game_positions.epd`. |
+| `depth` | profundidade que a busca **realmente alcançou** (o menor `depth` entre as linhas, se a busca foi parada) |
+| `rank` | 1 a N, a posição da linha no MultiPV |
+| `cp` / `mate` | avaliação das **brancas**: exatamente um dos dois é nulo. `mate` com sinal (positivo: brancas dão mate em N lances). Mate em 0 não é guardado (posição terminal) |
+| `pv_uci` | variante principal, lances UCI separados por espaço, **até 16 meios-lances** (cobre os 8 a 12 da etapa 11) |
+| `engine_version` | `engine.name`, ex. `Stockfish 16` (outra versão do motor = outras avaliações) |
+| `created_at` | UTC |
+
+### Regras
+
+- **Acerto (hit):** pedido `(epd, depth D, multipv N)` acerta quando, para a versão do motor atual, existe um `depth` ≥ D com **todas** as `rank` de 1 até `min(N, lances legais)`.
+  Entre os `depth` que servem vale o **maior**. Pedir N menor que o guardado acerta (usa só as primeiras linhas); pedir N maior que o guardado **erra** e roda a busca.
+- **Um conjunto por `(epd, depth)` vem sempre de uma única busca.** Ao gravar, a transação apaga as linhas de `(epd, depth, engine_version)` e insere as novas. Uma busca com menos linhas
+  que o conjunto já guardado **não substitui** (nunca encolhe). Isso impede misturar o `rank 1` de uma busca com o `rank 2` de outra (poderiam repetir o mesmo lance).
+- **Busca parada pelo tempo** (`truncated: true`): grava no `depth` alcançado. Como esse `depth` fica abaixo do pedido, **o mesmo pedido roda de novo** da próxima vez. É
+  aceitável: o limite padrão (30 s) cobre as profundidades normais da rota (medido: profundidade 22 com MultiPV 3 levou até 19 s); combinações pesadas (22 com MultiPV 5) podem vir `truncated`. Busca cancelada ou descartada **não grava**.
+- **Antes de buscar, o trabalho consulta o cache outra vez:** fecha a corrida em que a busca de outro pedido terminou entre a consulta da rota e a entrada na fila.
+  A ordem na thread é "grava e **depois** tira o trabalho do registro", sob o mesmo cadeado dos demais estados (regra anticorrida: não quebrar).
+- **Posição canônica:** o motor recebe sempre `epd + " 0 1"`. A FEN do pedido é só lida (relógios e en passant ilegal são ignorados). Por isso a resposta traz `fen` e `epd` canônicos.
+- **Ponto de vista:** sempre das brancas (como `moves`). Quem mostra do ponto de vista do usuário converte na hora.
+- **Linha adulterada ou corrompida** (`pv_uci` vazio, com lance ilegal para a posição ou ilegível): é **ignorada** com um `WARNING` sem FEN (`Cache de avaliações: linha de PV inválida ignorada`), e o conjunto daquela profundidade conta como não encontrado (outra profundidade válida ainda serve; senão é miss e a busca nova regrava o conjunto). Nunca vira 500 nem lance impossível na tela.
+- **Limite do cache:** `ENGINE_CACHE_MAX_ROWS` (padrão 200000; medido ~330 bytes por linha, **~66 MB**, ou ~66 mil posições com MultiPV 3). Depois de gravar, se o total passar do teto, apaga as
+  linhas **mais antigas** (menor `id`), no máximo 500 por escrita, dentro da mesma transação; o total é contado uma vez e mantido em memória. Linhas de outra `engine_version` são as primeiras a envelhecer.
+  Medido em 300 mil linhas: `count(*)` 20 a 30 ms; escrever 3 linhas e podar 3: mediana 25 ms, p95 47 ms; leitura por `epd`: 0,015 ms; podar 30 mil de uma vez: **16 s** (por isso é aos poucos). Medido em `/tmp`; no HD do projeto tende a ser pior.
+  Ponto fraco: a poda por idade pode apagar posição muito usada (a inicial); ela volta na próxima consulta, uma busca.
+- **Apagar o cache é seguro** (`DELETE FROM position_evals`): só se perde tempo de cálculo.
+
+### Relação com `moves`, `game_positions` e os puzzles
+
+| Quem | Reaproveita o cache? | Por quê |
+|---|---|---|
+| `moves` (análise da partida) | **Não** nesta etapa. A análise não grava em `position_evals` e a barra não lê `moves` | `moves` guarda `fen_before` com relógios e MultiPV 1 sem variante (só `best_uci`). Misturar daria avaliações de origens diferentes sob a mesma chave. A etapa 9 usa MultiPV 2 na análise e **pode** gravar aí o `rank 1` e `2`; a decisão e o contrato são dela. |
+| Geração de puzzles | **Não** | Ela busca com o **histórico** da partida (repetições), com `searchmoves` e em profundidades próprias (14 e 18) para confirmar lance único. Se lesse o cache, o puzzle passaria a depender do que o usuário olhou na árvore e a `puzzle_version` não bastaria para reproduzir o resultado. O ganho é pequeno (~2,3 s por partida, em segundo plano). |
+| `game_positions` | Só a **chave**: mesmo EPD, então a etapa 10 junta posições da árvore com avaliações por `epd` | — |
+| Resumo das dicas (etapa 6) | **Nunca** | O resumo não lê `position_evals`; um teste garante que o hash do resumo não muda com o cache cheio. |
+
+## Rotas
+
+Nenhuma exige `CHESSCOM_USERNAME`: funcionam sem usuário configurado, sem partidas e com o banco vazio. Ambas respondem com `Cache-Control: no-store`.
+Com o Stockfish ausente **só estas rotas** falham (`503 engine_not_found`); o resto do app não muda.
+
+### GET /api/engine/status
+
+Sem parâmetros. **Nunca** abre um motor de busca: a primeira chamada abre e fecha **um** Stockfish só para ler a versão (como `GET /api/analysis`, ~0,3 s) e guarda o nome em memória se
+deu certo.
+
+```json
+{
+  "interactive": {
+    "available": true,
+    "version": "Stockfish 16",
+    "state": "idle",
+    "workers": 1, "engines_running": 0, "busy": 0,
+    "queued": 0, "queue_limit": 32,
+    "threads": 1, "hash_mb": 128, "time_limit": 30,
+    "searches_run": 0, "restarts": 0,
+    "last_error": null
+  },
+  "cache": { "rows": 0, "max_rows": 200000, "hits": 0, "misses": 0 },
+  "batch": { "analysis": "running", "analysis_workers": 2, "puzzle_generation": "idle", "nice": 10 },
+  "cpu_count": 4
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `available`, `version` | o Stockfish abre (`version` é `null` quando não) |
+| `state` | `idle` (ninguém usando), `busy` (há busca em andamento ou na fila) ou `unavailable` (não abre) |
+| `engines_running` | processos abertos agora (0 depois de 5 min parado) |
+| `busy`, `queued` | threads com busca em andamento; trabalhos esperando |
+| `searches_run` | buscas **concluídas no motor** desde que o servidor subiu (não conta acertos do cache nem trabalhos descartados) |
+| `restarts` | processos **reabertos depois de uma queda** (contado ao abrir o novo: uma queda dupla na mesma busca soma 1 na hora e 1 quando o próximo trabalho reabrir) |
+| `last_error` | `{ "code": "engine_failed", "message": "O motor caiu durante uma busca.", "at": "2026-12-10T14:30:00Z" }` ou `null`. O `message` é **fixo por `code`** (`engine_not_found`: "O Stockfish não foi encontrado ou não iniciou."; `engine_failed`; `internal_error`: nome da classe do erro), nunca caminho do Stockfish nem texto de biblioteca |
+| `cache.rows` | linhas em `position_evals` agora |
+| `cache.hits` | pedidos respondidos pelo cache sem buscar (inclui o acerto que uma busca na fila encontra ao chegar a sua vez, porque outra acabou de gravar a posição) |
+| `cache.misses` | buscas que **de fato rodaram** no motor por falta de cache (contada quando a busca começa: repetir um `pending`, ou vários pedidos iguais, conta **uma** vez; busca expulsa ou cancelada antes de rodar não conta) |
+| `batch.*` | só leitura, para diagnosticar disputa de CPU: estado da fila de análise (`idle`, `running`, ...), seus motores, o estado da geração de puzzles e o `nice` aplicado a eles |
+| `cpu_count` | núcleos vistos pelo Python (`os.cpu_count()`) |
+
+Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor reinicia. `cache.rows` vem de um contador mantido a cada escrita: o `status` **não espera** uma gravação ou poda lenta. **Erros HTTP:** só `500`.
+
+### GET /api/engine/eval
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `fen` (obrigatório) | FEN completa ou só as 4 primeiras partes; até 100 caracteres | — |
+| `depth` | inteiro de 1 a 22 | 14 |
+| `multipv` | inteiro de 1 a 5 | 1 |
+| `wait_ms` | inteiro de 0 a 5000: quanto a chamada pode esperar pela busca | 1500 |
+| `priority` | `normal` ou `low` (a barra usa `normal`; avaliar muitos lances filhos de uma vez usa `low`) | `normal` |
+
+`GET /api/engine/eval?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20e3%200%201&depth=14&multipv=3`
+
+**`ready`** (do cache ou da busca que terminou dentro de `wait_ms`):
+
+```json
+{
+  "status": "ready",
+  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+  "epd": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
+  "turn": "black",
+  "requested_depth": 14,
+  "requested_multipv": 3,
+  "depth": 14,
+  "truncated": false,
+  "source": "engine",
+  "engine": "Stockfish 16",
+  "terminal": null,
+  "lines": [
+    {
+      "rank": 1,
+      "eval": { "cp": 36, "mate": null },
+      "white_win_chance": 53.3,
+      "move": { "uci": "e7e5", "san": "e5" },
+      "pv": [
+        { "uci": "e7e5", "san": "e5" }, { "uci": "g1f3", "san": "Nf3" }, { "uci": "b8c6", "san": "Nc6" },
+        { "uci": "b1c3", "san": "Nc3" }, { "uci": "g8f6", "san": "Nf6" }, { "uci": "f1b5", "san": "Bb5" }
+      ]
+    },
+    {
+      "rank": 2,
+      "eval": { "cp": 36, "mate": null },
+      "white_win_chance": 53.3,
+      "move": { "uci": "c7c5", "san": "c5" },
+      "pv": [ { "uci": "c7c5", "san": "c5" }, { "uci": "g1f3", "san": "Nf3" }, { "uci": "d7d6", "san": "d6" } ]
+    },
+    {
+      "rank": 3,
+      "eval": { "cp": 52, "mate": null },
+      "white_win_chance": 54.8,
+      "move": { "uci": "d7d6", "san": "d6" },
+      "pv": [ { "uci": "d7d6", "san": "d6" }, { "uci": "d2d4", "san": "d4" }, { "uci": "e7e5", "san": "e5" } ]
+    }
+  ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `fen`, `epd` | a posição **canônica** (relógios zerados; en passant só se legal). O cache é por `epd` |
+| `turn` | `white` ou `black`: quem joga na posição |
+| `requested_depth`, `requested_multipv` | o que foi pedido |
+| `depth` | profundidade das linhas devolvidas: **maior ou igual** ao pedido (o cache aceita profundidade maior), menor só se `truncated` |
+| `truncated` | `true` quando a trava de tempo parou a busca antes da profundidade pedida |
+| `source` | `cache` (nada rodou), `engine` (a busca rodou para este pedido) ou `rules` (posição terminal) |
+| `engine` | versão do motor que calculou |
+| `terminal` | `null`, `checkmate` ou `stalemate`; com valor, `lines` é `[]` e `depth` é `0` |
+| `lines` | de 1 a `multipv` linhas, da melhor para a pior (menos se houver poucos lances legais). Lista de variantes distintas: o primeiro lance de cada uma é diferente |
+| `lines[].eval` | `{ cp, mate }` do ponto de vista das **brancas** (mesma regra de `moves`); `mate` positivo: as brancas dão mate em N lances; exatamente um dos dois é nulo |
+| `lines[].white_win_chance` | chance de vitória das **brancas**, de 0 a 100, com 1 casa (mesma fórmula da etapa 2). Em mate: 100 ou 0. Para a cor do usuário: `100 - valor` se ele joga de pretas |
+| `lines[].move` | o primeiro lance da linha (igual a `pv[0]`) |
+| `lines[].pv` | variante principal, até 16 meios-lances em UCI e SAN |
+
+**`pending`** (a busca existe mas não terminou em `wait_ms`):
+
+```json
+{
+  "status": "pending",
+  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+  "epd": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -",
+  "turn": "black",
+  "requested_depth": 14,
+  "requested_multipv": 3,
+  "job": { "state": "queued", "queue_position": 2, "waited_ms": 1500 },
+  "retry_after_ms": 500
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `job.state` | `queued` (esperando um motor) ou `running` |
+| `job.queue_position` | 1 = a próxima a rodar; **`null` só quando `running`** (um pedido que não coube na fila cheia vem `queued` com a posição depois do fim) |
+| `job.waited_ms` | quanto esta chamada **realmente** esperou (milissegundos medidos no servidor; com `wait_ms=0` é perto de 0, não o valor pedido) |
+| `retry_after_ms` | quando repetir **a mesma chamada** (sempre 500); o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
+
+Posição terminal (sem motor, `source: "rules"`):
+
+```json
+{
+  "status": "ready", "fen": "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "epd": "7k/5Q2/6K1/8/8/8/8/8 b - -", "turn": "black",
+  "requested_depth": 14, "requested_multipv": 1, "depth": 0, "truncated": false,
+  "source": "rules", "engine": null, "terminal": "stalemate", "lines": []
+}
+```
+
+**Como o front deve usar** (para as etapas 10 e 11): chamar; se `pending`, esperar `retry_after_ms` e **repetir a mesma URL**; desistir ao mudar de posição (parar de repetir, o que faz o
+servidor descartar a busca se ainda estiver na fila) ou após cerca de 60 s. Não é preciso cancelar. A mesma chamada com `depth` maior ou `multipv` maior é **outra busca**.
+
+### Erros desta etapa
+
+| HTTP | `code` | Quando |
+|---|---|---|
+| 422 | `invalid_parameter` | `fen` ausente, `depth`/`multipv`/`wait_ms` fora da faixa ou não inteiro, `priority` desconhecido, FEN com mais de 100 caracteres |
+| 422 | `invalid_fen` | a FEN não se lê, ou a posição é ilegal (falta rei, rei demais, peão na primeira ou última fileira, lado que não joga em xeque, ...). A `message` diz o motivo, em português |
+| 503 | `engine_not_found` | o Stockfish não abre (mesma mensagem da etapa 2). O app segue funcionando |
+| 503 | `engine_failed` | o motor caiu duas vezes seguidas **nesta** busca (já houve um reinício). Tentar de novo depois de ~10 s; a falha é lembrada por 10 s para o polling não martelar o motor |
+
+Exemplos:
+
+```json
+{ "error": { "code": "invalid_fen", "message": "FEN inválida: não foi possível ler a posição." } }
+{ "error": { "code": "invalid_fen", "message": "Posição ilegal: falta um rei." } }
+{ "error": { "code": "invalid_parameter", "message": "Parâmetro inválido: depth." } }
+{ "error": { "code": "engine_not_found", "message": "Stockfish não encontrado. Instale-o ou defina STOCKFISH_PATH no .env." } }
+{ "error": { "code": "engine_failed", "message": "O Stockfish caiu durante esta avaliação. Tente de novo em alguns segundos." } }
+```
+
+Valores do serviço interno (a rota é mais estreita): `depth` de 1 a 30, `multipv` de 1 a 8 (o bot da etapa 12 usa de 4 a 8), `time_limit` próprio por chamada (a análise profunda da etapa 11 passa um maior).
+
+## Configuração (`.env`)
+
+Todas opcionais; valor inválido derruba a subida com mensagem clara, como as demais (`read_int`). Entram em `.env.example` (comentadas), na tabela do `README.md` da raiz e em `config.py`.
+
+| Variável | Padrão | Faixa | Para quê |
+|---|---|---|---|
+| `ENGINE_INTERACTIVE_WORKERS` | 1 | 1 a 4 | processos Stockfish do interativo (cada um = 1 busca por vez) |
+| `ENGINE_INTERACTIVE_THREADS` | 1 | 1 a 4 | `Threads` de cada um. Mais de 1 encurta buscas profundas, mas disputa núcleos com a fila |
+| `ENGINE_INTERACTIVE_HASH_MB` | 128 | 16 a 1024 | `Hash` de cada um |
+| `ENGINE_INTERACTIVE_QUEUE` | 32 | 1 a 256 | trabalhos esperando (um conjunto de lances filhos da árvore cabe) |
+| `ENGINE_INTERACTIVE_TIME_LIMIT` | 30 | 1 a 300 | segundos por busca; depois o resultado vale na profundidade alcançada |
+| `ENGINE_BATCH_NICE` | 10 | 0 a 19 | `nice` dos motores da fila de análise e da geração de puzzles; 0 desliga |
+| `ENGINE_CACHE_MAX_ROWS` | 200000 | 1000 a 5000000 | teto de `position_evals` |
+
+A memória de hash total é `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_WORKERS × ENGINE_INTERACTIVE_HASH_MB` MB (padrão 320).
+
+## Banco (migração `0006`)
+
+| Mudança | Conteúdo |
+|---|---|
+| tabela `position_evals` | `id`; `epd` (100); `depth`; `rank`; `cp` e `mate` (inteiros, nulos; `CHECK` exige exatamente um preenchido); `pv_uci` (200); `engine_version` (60); `created_at`; **único** `(epd, depth, rank, engine_version)` (esse índice serve a consulta por `epd`; não há outro índice) |
+
+- Só cria a tabela e nada mais: não escreve linhas nem mexe em `games`, `moves` ou outras. A etapa 9 usa a **`0007`**.
+- `down_revision = "0005"`. O downgrade da `0006` remove só `position_evals` (apaga o cache; nada que não se recalcule).
+- Teste de migração sobre banco da `0005` com dados (as linhas antigas ficam intactas) e downgrade, como nas anteriores.
+- Linhas novas só nascem de uma consulta a `GET /api/engine/eval` (ou do serviço, pelas etapas seguintes); nada é gerado ao subir o app.
+
+## Privacidade
+
+- **Nada daqui abre conexão de rede.** O Stockfish conversa por pipe (UCI) com o processo filho; as rotas e o serviço não usam `httpx`, `socket` nem o cliente do LLM.
+  A posição pedida vive só na memória do servidor, na URL da chamada local e em `position_evals` (no seu banco local).
+- A FEN **não** é registrada em log (nem em nível INFO ou acima); o log de uma consulta traz só profundidade, MultiPV, origem (`cache`/`engine`) e duração (`avaliação: depth= multipv= resultado= duração=`). Quatro caminhos por onde ela poderia vazar, e como cada um é fechado:
+  1. **Log de acesso do uvicorn** (`GET /api/engine/eval?fen=... HTTP/1.1`): o filtro `logging_setup.MaskAccessQuery` tira a query de **toda** linha de acesso (vira `?<omitido>`), não só da rota do motor. Decisão: comparar o caminho com a rota exata falharia com `%65`, barra final, maiúsculas ou `//`, e nenhuma query desta API é necessária para diagnosticar; tirar de todas é mais simples e não tem como ser contornado. Testado com um uvicorn de verdade e com essas variações.
+  2. **Log do python-chess** (`Exception parsing pv from info ..., position at root: <FEN>`, nível ERROR quando o motor manda uma linha ilegível): o filtro `HideFen` no logger `chess.engine` troca qualquer FEN por `<posição omitida>` (o erro continua registrado).
+  3. **Erros do SQLAlchemy** (`[parameters: ...]` com o EPD): `create_engine(..., hide_parameters=True)`; o serviço também só registra o **tipo** do erro de banco.
+  4. **nginx (Docker):** o `access_log` usa o formato `goldfish` (`$request_method $uri`, sem query) e o `location /api/engine/` tem `error_log ... crit` (os erros de upstream do nginx trazem `request: "GET /api/engine/eval?fen=..."`; os outros `/api/` seguem com log de erro normal). Roteiro do Docker, passo 15: `D logs web | grep -c rnbqkbnr` deve dar `0`. **Não consegui rodar o nginx** nesta máquina (sem imagem local, sem rede): a sintaxe só foi conferida por teste estático; o passo do roteiro é a prova.
+- `last_error.message` do `status` é um **texto fixo** por código (`engine_not_found`: "O Stockfish não foi encontrado ou não iniciou."; `engine_failed`: "O motor caiu durante uma busca."); nunca o caminho do Stockfish nem o texto de uma biblioteca.
+- `position_evals` **nunca** entra no resumo das dicas nem no que vai ao LLM (etapa 6, `ADR-015`). O chat (etapa 14) só o fará pelo mesmo caminho de "O que será enviado".
+- No Docker a `api` continua sem porta publicada; o nginx só repassa `/api/`. A espera máxima de uma chamada (5 s) cabe no tempo do proxy.
+
+## Como medir e testar o aceite
+
+| Critério (spec) | Como |
+|---|---|
+| Avaliar em segundos com a fila de análise rodando | **Automático:** motor falso da fila trancado num `Event`; a rota devolve `ready` na hora com o interativo (prova que são motores e filas separados). **Medido (Sonda, Stockfish real):** `POST /api/analysis` com 100 partidas, `ANALYSIS_WORKERS=2` e depois 4; 20 posições diferentes na profundidade 14 de uma vez; mediana e p95 do tempo até `ready`, com `ENGINE_BATCH_NICE=10` e com `0` (controle). Meta: p95 < 3 s, sem esperar a fila. Conferir `ps -o pid,ni,args` (os motores de fundo com `NI` 10). |
+| A mesma posição duas vezes não roda de novo | Motor falso conta as chamadas a `search`: 1 só para 2 pedidos e para 10 pedidos simultâneos. No real: a 2ª resposta tem `source: "cache"`, leva < 50 ms e `searches_run` e `cache.misses` do `status` não sobem, `cache.hits` sobe. |
+| Cache: hit e miss | Tabela de casos: `depth` maior serve o menor; menor não serve; `multipv` menor serve, maior não; conjunto sempre de uma busca; busca menor não encolhe o conjunto; outra `engine_version` ignorada; posição terminal não grava; busca cancelada/parada não grava; poda por teto aos poucos; `pv_uci` até 16. |
+| Concorrência | Várias threads pedindo a mesma chave (1 busca) e chaves distintas (ordem por prioridade e depois por pedido mais recente); expulsão com a fila cheia; expiração por falta de repetição (relógio falso); `wait_ms=0` volta `pending` na hora; fila de análise e interativo ao mesmo tempo, com motores falsos, sem travar nem perder resultado; teste de estresse repetido para a corrida "grava e depois tira do registro". |
+| Queda do motor | Motor falso que levanta `EngineCrashed` na 1ª chamada: a busca é refeita e a resposta vem; que cai duas vezes: `503 engine_failed`, repetida logo depois a mesma resposta (lembrada) e, após 10 s (relógio falso), tenta de novo; `restarts` sobe. **Real:** `kill -9` no PID do Stockfish no meio de uma busca; o pedido seguinte funciona. |
+| Motor ausente | `STOCKFISH_PATH` falso: as duas rotas dão `503`/`unavailable`, **`/api/health`, `/api/stats/summary` e `/api/analysis` continuam `200`**. |
+| Desligamento | Com uma busca em andamento, `shutdown()` volta em < 5 s e nenhum processo Stockfish fica vivo (conferido por `pgrep`). |
+| Privacidade | Teste que troca `socket.socket.connect` por uma exceção e roda `evaluate` e as rotas; `caplog` sem a FEN; hash do resumo das dicas igual com o cache cheio. |
+| Migração | `0006` sobre banco da `0005` com dados e downgrade. |
+
+## O que muda fora de `app/services/motor_interativo.py` e de `app/api/engine.py`
+
+| Onde | O quê |
+|---|---|
+| `services/stockfish.py` | `StockfishEngine(path, depth, threads=1, hash_mb=64, nice=0)`, o método `search(...)` (que detecta motor morto no meio da busca com `analysis.wait()`) e `kill()`; o resto igual |
+| `config.py` | as 7 variáveis acima em `Settings` |
+| `main.py` | cria o `EngineService`, `engine_factory`/`puzzle_engine_factory` passam `nice=settings.engine_batch_nice`, `interactive_engine_factory` opcional para testes, `shutdown()` no `lifespan`, rotas `engine` |
+| `db/models.py`, `db/migrations/versions/0006_*.py` | o modelo e a migração |
+| `.env.example`, `README.md`, `backend/README.md` | as variáveis, memória/CPU e a seção "Testar sem rede" |
+| `docs/docker-verificacao.md` | passo novo: com análise rodando, `docker compose exec api ps -o pid,ni,args` mostra os motores de fundo com `NI` 10, e `GET /api/engine/eval` responde em segundos |
+
+## Fora do escopo desta etapa
+
+Barra de avaliação e lances filhos da árvore (etapa 10), análise profunda e suas rotas `POST`/`GET /api/analysis/deep` (11), bot e `UCI_Elo` (12, que usa só `submit`),
+chat (14), preempção de uma busca longa por outra mais urgente (ver abaixo), uso do cache pela análise das partidas (a etapa 9 decide) e rota para esvaziar o cache.
+
+**Conhecido e deixado para a etapa 11:** com 1 processo e sem preempção, uma análise profunda de 20 s atrasa a barra por até esse tempo. Duas saídas: `ENGINE_INTERACTIVE_WORKERS=2`
+(o segundo processo só existe enquanto é usado) ou interromper a busca de prioridade menor (`cancel` e refazer). A base já oferece `priority`, `cancel` e `submit` para qualquer uma.

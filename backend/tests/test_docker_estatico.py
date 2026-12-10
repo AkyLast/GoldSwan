@@ -183,6 +183,51 @@ def test_imagem_do_front_compila_com_lockfile_e_serve_com_nginx_sem_root():
 # --- nginx ---
 
 
+def test_healthcheck_da_api_usa_um_host_que_a_protecao_aceita():
+    """app/security.py recusa Host desconhecido: o healthcheck do compose (direto na api) tem de usar um local."""
+    from urllib.parse import urlparse
+
+    from app.security import LOCAL_HOSTS, host_without_port
+
+    compose = text(COMPOSE)
+    url = re.search(r"urlopen\('(http://[^']+)'", compose).group(1)
+    assert urlparse(url).path == "/api/health" and host_without_port(urlparse(url).netloc) in LOCAL_HOSTS
+
+
+def nginx_block(code: str, header: str) -> str:
+    return re.search(re.escape(header) + r" \{(.*?)\n    \}", code, re.S).group(1)
+
+
+def test_nginx_nao_loga_a_query_nem_a_fen_de_nenhum_log():
+    """Privacidade (etapa 8): `request: "GET /api/engine/eval?fen=..."` iria ao access_log e ao error_log."""
+    code = re.sub(r"#.*", "", text(NGINX))
+    format_line = re.search(r"log_format goldfish ('[^']*');", code).group(1)
+    assert "$uri" in format_line and "$request_method" in format_line
+    for forbidden in ("$request ", "$request\"", "$request'", "$args", "$query_string", "$request_uri"):
+        assert forbidden not in format_line + " "
+    assert "access_log /var/log/nginx/access.log goldfish;" in code  # e nenhum access_log com o formato padrão
+    assert len(re.findall(r"access_log ", code)) == 1
+    engine = nginx_block(code, "location /api/engine/")
+    assert "error_log /var/log/nginx/error.log crit;" in engine  # o error_log traz a linha da requisição com a query
+    assert "error_log" not in nginx_block(code, "location /api/")  # os outros /api seguem diagnosticáveis
+
+
+def test_nginx_blocos_api_e_api_engine_sao_iguais_fora_o_error_log():
+    code = re.sub(r"#.*", "", text(NGINX))
+    engine = [line.strip() for line in nginx_block(code, "location /api/engine/").splitlines() if line.strip()]
+    api = [line.strip() for line in nginx_block(code, "location /api/").splitlines() if line.strip()]
+    assert [line for line in engine if not line.startswith("error_log")] == api
+
+
+def test_nginx_repassa_o_host_e_os_cabecalhos_do_navegador_que_o_back_confere():
+    """app/security.py valida `Host` e `Sec-Fetch-Site`: o nginx repassa o Host (sem porta) e não apaga o resto."""
+    code = re.sub(r"#.*", "", text(NGINX))
+    for block in ("location /api/", "location /api/engine/"):
+        body = nginx_block(code, block)
+        assert "proxy_set_header Host $host;" in body
+        assert "Sec-Fetch" not in body and "proxy_pass_request_headers off" not in body  # os cabeçalhos do navegador seguem
+
+
 def test_nginx_serve_a_spa_e_repassa_a_api():
     conf = text(NGINX)
     code = re.sub(r"#.*", "", conf)
@@ -386,7 +431,7 @@ def test_readme_e_roteiro_sem_dado_pessoal_nem_chave():
 def test_roteiro_de_verificacao_tem_todos_os_passos_e_resultado_esperado():
     roteiro = text(VERIFICACAO)
     steps = re.findall(r"(?m)^## (\d+)\. ", roteiro)
-    assert steps == [str(n) for n in range(0, 16)]
+    assert steps == [str(n) for n in range(0, 18)]
     assert roteiro.count("Esperado") >= 14 and "goldfish-verif" in roteiro and "18080" in roteiro
     assert "Não rode na pasta do projeto do usuário" in roteiro
 

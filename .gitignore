@@ -38,3 +38,7 @@ coverage/
 
 # Obsidian: só o estado local da interface
 memoria/.obsidian/
+
+# Referências visuais de terceiros e saídas de backup
+base/
+backups/

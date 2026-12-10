@@ -284,7 +284,7 @@ def test_depois_do_stop_nada_religa_a_geracao(tmp_path):
 def test_aviso_de_analise_depois_do_desligamento_nao_religa(tmp_path):
     app, engine = pending_app(tmp_path)
     with TestClient(app):
-        app.state.puzzle_manager.wait(10)
+        assert app.state.puzzle_manager.wait(120), "a geração de puzzles não terminou"
     engine.calls.clear()
     with app.state.session_factory.begin() as session:  # algo novo ficou pendente
         session.execute(text("UPDATE game_analyses SET puzzle_version = ''"))

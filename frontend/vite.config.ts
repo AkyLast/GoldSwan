@@ -7,7 +7,7 @@ export default defineConfig({
   // O front usa caminhos relativos (/api/...); o Vite repassa ao back (docs/API.md).
   server: {
     port: 5173,
-    proxy: { '/api': 'http://127.0.0.1:8000' },
+    proxy: { '/api': { target: 'http://127.0.0.1:8000', changeOrigin: false } },
   },
   test: {
     environment: 'jsdom',

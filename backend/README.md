@@ -405,3 +405,46 @@ código chamar o provedor sem que o teste tenha pedido. Os clientes de verdade s
 - **`no_valid_tips` traz `result.discard_reasons`** (contagem por motivo) e a mensagem cita o motivo dominante.
 
 **Ainda fora**: chat livre, análise de posição pelo LLM, geração automática, streaming.
+
+## Motor interativo e cache de avaliações (etapa 8)
+
+Contrato: [`../docs/API.md`](../docs/API.md), "Etapa 8". Base das etapas 10, 11, 12 e 14: um Stockfish **só para quem está
+esperando na tela**, separado da fila de análise, mais a tabela `position_evals` (migração `0006`).
+
+| Onde (em `app/`) | O que é |
+|---|---|
+| `services/motor_interativo.py` | `EngineService`: threads (uma por processo Stockfish), fila curta com prioridade, `evaluate`, `peek`, `evaluate_moves`, `submit`, `cancel`, `status`, `shutdown` |
+| `services/avaliacoes.py` | `EvalCache`: regra de acerto, gravação do conjunto de linhas e poda do teto |
+| `services/stockfish.py` | `StockfishEngine.search(...)` (com `StopFlag`), `threads`/`hash_mb`/`nice` no construtor, `kill()` |
+| `api/engine.py` | `GET /api/engine/status` e `GET /api/engine/eval` |
+| `logging_setup.py` | `MaskPositionQuery`: o log de acesso do uvicorn não imprime a FEN de `/api/engine/eval` |
+
+Variáveis: `ENGINE_INTERACTIVE_WORKERS`, `_THREADS`, `_HASH_MB`, `_QUEUE`, `_TIME_LIMIT`, `ENGINE_BATCH_NICE` e
+`ENGINE_CACHE_MAX_ROWS` (tabela no `README.md` da raiz).
+
+**Testar sem rede e sem Stockfish:** `create_app(..., interactive_engine_factory=FakeEngines())` (`tests/motor_support.py`): o motor
+falso só precisa de `name`, `search(board, depth, multipv, time_limit, stop, root_moves=None)` (devolve `list[SearchLine]` ou `None`
+se `stop` chegou) e `close()`; `kill()` é opcional. `FakeEngines` também trava a busca (`block()`/`release()`), simula queda
+(`crash_first`), motor ausente (`missing`) e motor mudo (`deaf`). O serviço aceita um relógio falso (`clock=`) para expirar trabalhos.
+Com Stockfish de verdade: `tests/test_motor_stockfish_real.py` (pulado se não houver) e `scripts/medir_motor_interativo.py`, que mede
+o aceite com a fila de análise rodando (banco sintético em `/tmp`).
+
+### Cuidados que já mordemos (etapa 8)
+
+- **Regra anticorrida do serviço:** fila, registro de trabalhos, estados e contadores só mudam sob `_cond`. O trabalho grava no cache e
+  **só depois** sai do registro; e consulta o cache outra vez logo antes de buscar. Quem mexer nessa ordem volta a ter busca duplicada.
+- **Processo morto no meio da busca não levanta erro sozinho:** com `analysis()`, o python-chess só encerra o laço com o que já veio.
+  Sem `analysis.wait()` (que levanta `EngineTerminatedError`) a queda viraria "parou pelo tempo" e gravaria linhas rasas no cache.
+- O `stop` de um motor que já morreu levanta erro: `StopFlag` chama os callbacks dentro de `try`, para `cancel()` e o desligamento nunca falharem por isso.
+- **Apagar muitas linhas de uma vez trava o SQLite** (30 mil linhas = ~16 s): a poda é de no máximo 500 por escrita, e o contador de linhas é mantido em memória.
+- Um conjunto `(epd, depth)` vem sempre de UMA busca (apaga e regrava); misturar o rank 1 de uma com o rank 2 de outra podia repetir o mesmo lance.
+- **`nice` é por thread no Linux:** `os.setpriority(PRIO_PROCESS, pid)` depois de abrir só atinge a thread principal do Stockfish (a de busca fica em 0; visto em `/proc/PID/task/*/stat`). Por isso o motor **nasce** com `nice -n N` (o `exec` mantém o PID) e os testes e scripts conferem TODAS as threads (`tests/motor_support.nices_of`). Efeito medido (4 núcleos): com 4 ou mais motores de fundo, a latência do interativo cai de 0,55–0,93 s para ~0,36 s de mediana; com 3 não muda nada (sobra núcleo). Números e método em `docs/API.md`, etapa 8, "Medido".
+- **A FEN pedida nunca vai a log** (4 caminhos, todos filtrados e testados): o log do app só registra `depth`, `multipv`, origem e duração; o log de acesso do uvicorn perde a query de TODA linha (`MaskAccessQuery`, não só da rota: comparar caminho falha com `%65`, `//`, maiúsculas); o python-chess loga a FEN em ERROR quando o motor manda PV ilegível (`HideFen` no logger `chess.engine`); erros do SQLAlchemy não mostram parâmetros (`hide_parameters=True`); no Docker, o nginx loga sem query (`frontend/nginx.conf`).
+- **Erro de banco ao gravar o cache não pode derrubar a avaliação**: o serviço devolve o resultado calculado, só registra o tipo do erro e não mexe no motor. A vigia de tempo cobre só a `search`.
+- Resultado concluído de rota fica guardado `ttl` s (`_finished`): sem isso, um polling que chega logo depois do fim de uma busca truncada (que não é acerto de cache) recomeçaria 30 s de busca.
+
+### Proteção contra outros sites (`app/security.py`)
+
+Middleware em toda requisição: `Sec-Fetch-Site` diferente de `same-origin`/`none`, ou `Origin` de host não aceito (inclui `null`) → `403 forbidden_origin`; `Host` fora de `localhost`/`127.0.0.1`/`[::1]` (qualquer porta) e de `API_ALLOWED_HOSTS` → `403 forbidden_host`. Sem `Sec-Fetch-Site` nem `Origin` passa (curl, testes). Detalhes e motivo (CSRF, DNS rebinding) em `docs/API.md`, "Segurança da API", e no `README.md` raiz.
+- **Testes:** o `TestClient` usa `Host: testserver`; `tests/conftest.py` o acrescenta à lista só durante os testes (fixture autouse). Em scripts fora do pytest use `TestClient(app, base_url="http://127.0.0.1:8000")`.
+- O healthcheck do Compose (`127.0.0.1:8000`) e o proxy do Vite (`changeOrigin: false` em `frontend/vite.config.ts`: repassa `Host`, `Sec-Fetch-Site` e `Origin`) continuam passando; conferido, e o healthcheck tem teste estático.
