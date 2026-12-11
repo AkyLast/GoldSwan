@@ -14,9 +14,10 @@ from app.services.chesscom import ChessComClient
 from app.services.classificador import Evaluation
 from app.services.stockfish import EngineCrashed, EngineNotFound, PositionResult
 from tests.conftest import make_pgn, make_raw_game
+from tests.classificacao_support import FullModeMixin
 
 
-class FakeEngine:
+class FakeEngine(FullModeMixin):
     name = "FakeStockfish 1.0"
 
     def __init__(self, evaluator=None):

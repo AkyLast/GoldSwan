@@ -50,9 +50,9 @@ def rotas_documentadas() -> set[tuple[str, str]]:
     return rotas - NAO_IMPLEMENTADAS
 
 
-def rotas_app() -> set[tuple[str, str]]:
+def rotas_app(tmp_path: Path) -> set[tuple[str, str]]:
     """(METODO, caminho) registradas no OpenAPI do app."""
-    app = build_app(Path("/tmp/opencode/contrato.db"))
+    app = build_app(tmp_path)
     spec = app.openapi()
     rotas: set[tuple[str, str]] = set()
     for caminho, operacoes in spec["paths"].items():
@@ -62,8 +62,8 @@ def rotas_app() -> set[tuple[str, str]]:
 
 
 @pytest.fixture
-def app_routes():
-    return rotas_app()
+def app_routes(tmp_path):
+    return rotas_app(tmp_path)
 
 
 def test_toda_rota_documentada_existe_no_app(app_routes):

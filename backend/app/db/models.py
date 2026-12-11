@@ -129,6 +129,8 @@ class GameAnalysis(Base):
     # Versão de geração de puzzles aplicada à partida (services/puzzles.py). Vazio: pendente.
     # Reanalisar a partida zera (fila_analise._save), e os puzzles dela são refeitos.
     puzzle_version: Mapped[str] = mapped_column(String(40), server_default="")
+    # 1: análise rápida (só as classes de erro); 2: completa (colunas eval_second_* e sacrifice_value preenchidas).
+    analysis_version: Mapped[int] = mapped_column(server_default="1")
 
 
 class Move(Base):
@@ -162,6 +164,11 @@ class Move(Base):
     # Derivadas das colunas acima (podem ser recalculadas sem o motor).
     phase: Mapped[str] = mapped_column(String(10))
     win_chance_loss: Mapped[float]  # pontos percentuais perdidos por quem jogou
+
+    # Análise completa (versão 2). Nulo: não calculado. Ver docs/API.md, "Etapa 9".
+    eval_second_cp: Mapped[int | None]  # 2º melhor lance, só onde o jogador jogou o melhor (brancas)
+    eval_second_mate: Mapped[int | None]  # nunca junto com eval_second_cp (garantido por quem grava)
+    sacrifice_value: Mapped[int | None]  # material entregue; 0: não foi sacrifício
 
 
 class Puzzle(Base):

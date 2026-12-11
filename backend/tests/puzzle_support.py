@@ -110,10 +110,14 @@ def seed_game(
     best: dict[int, str] | None = None,
     analysis: str | None = "done",
     puzzle_version: str = "",
+    analysis_version: int = 1,
+    evals: dict[int, tuple[int, int]] | None = None,
+    extras: dict[int, dict] | None = None,
 ) -> int:
     """Partida com lances reais. `losses[ply]` é a perda; `best[ply]` o melhor lance gravado
-    (padrão: o próprio lance jogado, que nunca é candidato)."""
-    losses, best = losses or {}, best or {}
+    (padrão: o próprio lance jogado, que nunca é candidato). `evals[ply]` é (cp antes, cp depois) das
+    brancas e `extras[ply]`, colunas da etapa 9 (`eval_second_cp`, `sacrifice_value`...)."""
+    losses, best, evals, extras = losses or {}, best or {}, evals or {}, extras or {}
     board = chess.Board()
     moves = []
     for ply, uci in enumerate(ucis, start=1):
@@ -123,9 +127,10 @@ def seed_game(
         moves.append(
             Move(
                 ply=ply, move_number=board.fullmove_number, color=mover, san=board.san(move), uci=uci,
-                fen_before=board.fen(), phase=game_phase(board), eval_before_cp=0, eval_after_cp=0,
+                fen_before=board.fen(), phase=game_phase(board),
+                eval_before_cp=evals.get(ply, (0, 0))[0], eval_after_cp=evals.get(ply, (0, 0))[1],
                 best_uci=best_uci, best_san=board.san(chess.Move.from_uci(best_uci)),
-                win_chance_loss=losses.get(ply, 0.0),
+                win_chance_loss=losses.get(ply, 0.0), **extras.get(ply, {}),
             )
         )
         board.push(move)
@@ -145,6 +150,7 @@ def seed_game(
                 GameAnalysis(
                     game_id=game.id, status=analysis, engine_version="FakeStockfish", depth=12,
                     analyzed_at=datetime(2026, 12, 2), puzzle_version=puzzle_version,
+                    analysis_version=analysis_version,
                 )
             )
             for move in moves:

@@ -1,14 +1,23 @@
-"""Análise de UMA partida: do PGN às linhas da tabela moves. Não acessa o banco."""
+"""Análise de UMA partida: do PGN às linhas da tabela moves. Não acessa o banco.
+
+Dois modos: "fast" (uma busca por posição, a análise da etapa 2) e "full" (acrescenta, onde o jogador
+jogou o melhor lance, uma busca restrita aos outros lances, e a conferência de sacrifício).
+`complete_game` faz só o que o modo completo acrescenta, sobre uma partida já analisada.
+"""
 
 import io
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import chess
 import chess.pgn
 
 from app.db.models import Move
 from app.services.classificador import Evaluation, game_phase, win_chance_loss
+from app.services.sacrificio import MIN_SACRIFICE, material_recovered, static_sacrifice_value
 from app.services.stockfish import ChessEngine, PositionResult
+
+MODES = ("full", "fast")
 
 
 class InvalidGame(Exception):
@@ -43,8 +52,85 @@ def evaluate_position(board: chess.Board, engine: ChessEngine) -> PositionResult
     return PositionResult(Evaluation(cp=0), None)
 
 
+@dataclass(frozen=True)
+class MoveExtras:
+    """O que o modo completo acrescenta a um lance. `second` só existe quando o jogador jogou o melhor lance."""
+
+    second: Evaluation | None
+    sacrifice_value: int
+
+
+@dataclass(frozen=True)
+class KnownMove:
+    """Um lance já analisado: o que `complete_game` precisa para completá-lo."""
+
+    ply: int
+    uci: str
+    best_uci: str | None
+
+
+def second_best(board: chess.Board, best: chess.Move | None, move: chess.Move, engine: ChessEngine, depth: int) -> Evaluation | None:
+    """Avaliação do melhor lance DIFERENTE do melhor, só quando o jogador jogou o melhor.
+
+    É uma busca com o esforço inteiro restrita aos outros lances (mais barata e tão fiel quanto MultiPV 2).
+    """
+    if best is None or move != best:
+        return None
+    others = [legal for legal in board.legal_moves if legal != best]
+    if not others:
+        return None
+    result = engine.evaluate_moves(board, others, depth)
+    return result.evaluation if result else None
+
+
+def sacrifice_value(board: chess.Board, move: chess.Move, engine: ChessEngine) -> int:
+    """Material entregue pelo lance, ou 0. A regra estática manda; a linha do motor desfaz a combinação."""
+    value = static_sacrifice_value(board, move)
+    if value < MIN_SACRIFICE:
+        return 0
+    after = board.copy(stack=True)
+    after.push(move)
+    lines = engine.evaluate_lines(after, 1)
+    if not lines or material_recovered(board, move, lines[0].pv):
+        return 0
+    return value
+
+
+def extras_for(
+    board: chess.Board, move: chess.Move, best: chess.Move | None, engine: ChessEngine, depth: int
+) -> MoveExtras:
+    return MoveExtras(second_best(board, best, move, engine, depth), sacrifice_value(board, move, engine))
+
+
+def apply_extras(row: Move, extras: MoveExtras) -> None:
+    row.eval_second_cp = extras.second.cp if extras.second else None
+    row.eval_second_mate = extras.second.mate if extras.second else None
+    row.sacrifice_value = extras.sacrifice_value
+
+
+def complete_game(
+    pgn: str, known: list[KnownMove], engine: ChessEngine, depth: int, should_stop: Callable[[], bool]
+) -> dict[int, MoveExtras]:
+    """O que falta de uma partida já analisada: por lance, a 2ª linha e o sacrifício. Não refaz a análise."""
+    board, moves, readable = read_pgn(pgn)
+    if not readable or len(moves) != len(known):
+        raise InvalidGame("PGN ilegível ou diferente dos lances gravados")
+    engine.new_game()
+    result = {}
+    for move, saved in zip(moves, known, strict=True):
+        if should_stop():
+            raise AnalysisStopped
+        if move.uci() != saved.uci:
+            raise InvalidGame("PGN diferente dos lances gravados")
+        best = chess.Move.from_uci(saved.best_uci) if saved.best_uci else None
+        result[saved.ply] = extras_for(board, move, best, engine, depth)
+        board.push(move)
+    return result
+
+
 def analyze_game(
-    game_id: int, pgn: str, engine: ChessEngine, should_stop: Callable[[], bool]
+    game_id: int, pgn: str, engine: ChessEngine, should_stop: Callable[[], bool],
+    mode: str = "fast", depth: int = 12,
 ) -> list[Move]:
     """Avalia cada posição uma vez: o "depois" de um lance é o "antes" do seguinte."""
     board, moves, readable = read_pgn(pgn)
@@ -77,8 +163,11 @@ def analyze_game(
             best_uci=before.best_move.uci() if before.best_move else None,
             best_san=board.san(before.best_move) if before.best_move else None,
         )
+        extras = extras_for(board, move, before.best_move, engine, depth) if mode == "full" else None
         board.push(move)
         after = evaluate()
+        if extras is not None:
+            apply_extras(row, extras)
 
         row.eval_before_cp, row.eval_before_mate = before.evaluation.cp, before.evaluation.mate
         row.eval_after_cp, row.eval_after_mate = after.evaluation.cp, after.evaluation.mate

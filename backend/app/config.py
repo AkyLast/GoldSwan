@@ -7,12 +7,14 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from app.security import parse_allowed_hosts
+from app.services.classes import ClassRules
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR.parent / ".env"
 DEFAULT_DATABASE_URL = "sqlite:///data/treinador.db"
 PUZZLE_CLASSES = ("inaccuracy", "mistake", "blunder")
 LLM_PROVIDERS = ("none", "openai_compat", "anthropic")
+ANALYSIS_MODES = ("full", "fast")
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,9 @@ class Settings:
     stockfish_path: str | None = None  # None: procura no PATH e em /usr/games
     analysis_depth: int = 12
     analysis_workers: int = 2
+    analysis_mode: str = "full"  # full | fast: padrão da análise (docs/API.md, "Etapa 9")
+    # Cortes das classes novas: valem na consulta, sem reanalisar (services/classes.py).
+    class_rules: ClassRules = ClassRules()
     # Geração de puzzles (etapa 5). Mudar qualquer um conta como nova versão de geração:
     # os puzzles são refeitos (ver services/puzzles.py, generation_version).
     puzzle_min_class: str = "mistake"  # inaccuracy | mistake | blunder: pior ou igual a esta vira candidato
@@ -71,6 +76,8 @@ def _load_settings(env_file: Path) -> Settings:
         stockfish_path=(values.get("STOCKFISH_PATH") or "").strip() or None,
         analysis_depth=read_int(values, "ANALYSIS_DEPTH", default=12, maximum=20),
         analysis_workers=read_int(values, "ANALYSIS_WORKERS", default=2, maximum=16),
+        analysis_mode=read_analysis_mode(values),
+        class_rules=read_class_rules(values),
         puzzle_min_class=read_choice(values, "PUZZLE_MIN_CLASS", "mistake", PUZZLE_CLASSES),
         puzzle_max_per_game=read_int(values, "PUZZLE_MAX_PER_GAME", default=3, maximum=50),
         puzzle_margin=read_float(values, "PUZZLE_MARGIN", default=10.0, maximum=100, minimum=0.1),
@@ -97,6 +104,19 @@ def _load_settings(env_file: Path) -> Settings:
     )
 
 
+def read_class_rules(values: dict) -> ClassRules:
+    default = ClassRules()
+    return ClassRules(
+        excellent_loss=read_float(values, "CLASS_EXCELLENT_LOSS", default.excellent_loss, maximum=4.9, minimum=0.1),
+        great_margin=read_float(values, "CLASS_GREAT_MARGIN", default.great_margin, maximum=100, minimum=1),
+        brilliant_band=read_float(values, "CLASS_BRILLIANT_BAND", default.brilliant_band, maximum=49, minimum=0),
+        brilliant_min_after=read_float(values, "CLASS_BRILLIANT_MIN_AFTER", default.brilliant_min_after, maximum=100, minimum=0),
+        brilliant_min_sacrifice=read_int(values, "CLASS_BRILLIANT_MIN_SACRIFICE", default.brilliant_min_sacrifice, maximum=9, minimum=2),
+        missed_opponent_loss=read_float(values, "CLASS_MISSED_OPPONENT_LOSS", default.missed_opponent_loss, maximum=100, minimum=1),
+        missed_min_chance=read_float(values, "CLASS_MISSED_MIN_CHANCE", default.missed_min_chance, maximum=100, minimum=0),
+    )
+
+
 def read_int(values: dict, name: str, default: int, maximum: int, minimum: int = 1) -> int:
     text = (values.get(name) or "").strip()
     if not text:
@@ -117,6 +137,16 @@ def read_float(values: dict, name: str, default: float, maximum: float, minimum:
     if not minimum <= number <= maximum:  # também recusa "nan" e "inf"
         raise ValueError(f"{name} no .env deve ser um número de {minimum:g} a {maximum:g}, não {text!r}")
     return number
+
+
+def read_analysis_mode(values: dict) -> str:
+    """Só "full" ou "fast", em minúsculas, como na API (`?mode=`): o mesmo valor vale nos dois lugares."""
+    text = (values.get("ANALYSIS_MODE") or "").strip()
+    if not text:
+        return "full"
+    if text not in ANALYSIS_MODES:
+        raise ValueError(f"ANALYSIS_MODE no .env deve ser {' ou '.join(repr(m) for m in ANALYSIS_MODES)} (minúsculas); não {text!r}")
+    return text
 
 
 def read_choice(values: dict, name: str, default: str, choices: tuple[str, ...]) -> str:
