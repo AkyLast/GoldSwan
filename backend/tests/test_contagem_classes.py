@@ -166,6 +166,7 @@ def test_a_lista_continua_com_quatro_consultas_qualquer_que_seja_a_pagina(tmp_pa
     app, _ = seeded(tmp_path, count=6)
     with TestClient(app) as client:
         settle(app)
+        app.state.index_manager.wait(30)  # nenhuma thread de fundo consultando durante a contagem
         engine = app.state.session_factory.kw["bind"]
         counts = []
         for limit in (1, 6):
