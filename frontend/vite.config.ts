@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import { TEST_TIMEOUT } from './src/test/timeouts'
 
 export default defineConfig({
   plugins: [react()],
@@ -15,7 +16,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     passWithNoTests: true,
     restoreMocks: true,
-    // Folga para máquina ocupada (ver src/test/setup.ts).
-    testTimeout: 20_000,
+    // Folga para máquina ocupada; os valores ficam em src/test/timeouts.ts.
+    testTimeout: TEST_TIMEOUT,
+    hookTimeout: TEST_TIMEOUT,
   },
 })
