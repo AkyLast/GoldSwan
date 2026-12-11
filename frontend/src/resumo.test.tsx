@@ -577,12 +577,14 @@ describe('Revisão: precisão da partida', () => {
   const withAccuracy = (accuracy: { user: number | null; opponent: number | null } | null) =>
     gameDetail({ moves, game: { ...gameItem(), accuracy } as never })
 
-  it('mostra a precisão dos dois lados, discreta, com o título que explica', async () => {
+  it('mostra a precisão dos dois lados, discreta, com a explicação visível', async () => {
     stubGame(withAccuracy({ user: 91.1, opponent: 79.2 }))
     renderApp('/partidas/1?tab=resumo')
     const text = await screen.findByText('Precisão: 91,1% (você) · 79,2% (adversário)')
-    expect(text).toHaveClass('support')
-    expect(text).toHaveAttribute('title', 'Média simples da perda por lance; informativo, não é rating')
+    const paragraph = text.closest('p')!
+    expect(paragraph).toHaveClass('support')
+    expect(paragraph.textContent).toBe('Precisão: 91,1% (você) · 79,2% (adversário) Média da precisão por lance (fórmula exponencial), informativo, não é rating.')
+    expect(paragraph).not.toHaveAttribute('title')
   })
 
   it('com uma casa decimal mesmo quando é inteira, e só o lado que existe', async () => {

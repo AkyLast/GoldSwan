@@ -42,8 +42,9 @@ export function SummaryPanel({ game, moves, review, accuracy, classRules, analyz
       <Card title="Resumo da partida">
         <p>{openingSentence(game, moves)}</p>
         {accuracySentence(accuracy) && (
-          <p className="support accuracy" title="Média simples da perda por lance; informativo, não é rating">
-            {accuracySentence(accuracy)}
+          <p className="support accuracy">
+            <span>{accuracySentence(accuracy)}</span>{' '}
+            <span className="accuracy-note">Média da precisão por lance (fórmula exponencial), informativo, não é rating.</span>
           </p>
         )}
       </Card>
