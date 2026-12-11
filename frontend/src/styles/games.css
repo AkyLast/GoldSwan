@@ -688,12 +688,6 @@ a.button-secondary:hover {
   align-items: center;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .move-strip-list {
-    scroll-behavior: auto;
-  }
-}
-
 .move-card-head {
   display: flex;
   flex-wrap: wrap;

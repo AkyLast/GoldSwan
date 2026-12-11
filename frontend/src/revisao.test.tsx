@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
@@ -192,6 +192,17 @@ describe('Revisão: faixa de lances', () => {
     expect(document.activeElement).toBe(chips()[11])
     fireEvent.keyDown(chips()[11], { key: 'Home' })
     expect(screen.getByText('Posição inicial')).toBeInTheDocument()
+    expect(document.activeElement).toBe(chips()[0])
+    expect(chips()[0].tabIndex).toBe(0)
+    expect(chips()[11].tabIndex).toBe(-1)
+  })
+
+  it('o nome do lance tem lado, separador e classe: "Lance 3 das brancas: m5, Erro"', async () => {
+    stubGame(gameDetail({ moves: manyMoves(12) }))
+    renderApp('/partidas/1')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    expect(chips()[4]).toHaveAccessibleName('Lance 3 das brancas: m5, Erro')
+    expect(chips()[5]).toHaveAccessibleName('Lance 3 das pretas: m6')
   })
 
   it('não rouba o foco da faixa quando o lance muda por outro controle', async () => {
@@ -242,9 +253,7 @@ describe('Revisão: faixa de lances', () => {
       stubGame(gameDetail({ moves: manyMoves(30) }))
       renderApp('/partidas/1?ply=11')
       await screen.findByRole('list', { name: 'Faixa de lances' })
-      await waitFor(() =>
-        expect(scrollTo).toHaveBeenLastCalledWith({ left: 10 * 90 - (400 - 80) / 2, behavior: 'auto' }),
-      )
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 10 * 90 - (400 - 80) / 2, behavior: 'auto' })
       fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
       expect(scrollTo).toHaveBeenLastCalledWith({ left: 11 * 90 - (400 - 80) / 2, behavior: 'smooth' })
     })
@@ -254,7 +263,41 @@ describe('Revisão: faixa de lances', () => {
       stubGame(gameDetail({ moves: manyMoves(30) }))
       renderApp('/partidas/1?ply=1')
       await screen.findByRole('list', { name: 'Faixa de lances' })
-      await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' }))
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' })
+    })
+
+    it('ir ao começo (Home) leva a faixa a 0 e o foco ao primeiro lance', async () => {
+      stubLayout()
+      stubGame(gameDetail({ moves: manyMoves(30) }))
+      renderApp('/partidas/1?ply=20')
+      await screen.findByRole('list', { name: 'Faixa de lances' })
+      await act(async () => {})
+      chips()[19].focus()
+      scrollTo.mockClear()
+      fireEvent.keyDown(chips()[19], { key: 'Home' })
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'smooth' })
+      expect(document.activeElement).toBe(chips()[0])
+      fireEvent.click(screen.getByRole('button', { name: 'Último lance' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Primeiro lance' }))
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'smooth' })
+    })
+
+    it('com movimento reduzido a rolagem é direta, ao navegar e ao paginar', async () => {
+      stubLayout()
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+      stubGame(gameDetail({ moves: manyMoves(30) }))
+      renderApp('/partidas/1?ply=11')
+      await screen.findByRole('list', { name: 'Faixa de lances' })
+      await act(async () => {})
+      fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 11 * 90 - (400 - 80) / 2, behavior: 'auto' })
+      fireEvent.click(screen.getByRole('button', { name: 'Rolar a faixa de lances para a frente' }))
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 320, behavior: 'auto' })
     })
 
     it('as setas das pontas rolam a faixa em páginas, sem entrar na ordem do Tab', async () => {
@@ -264,8 +307,8 @@ describe('Revisão: faixa de lances', () => {
       await screen.findByRole('list', { name: 'Faixa de lances' })
       await act(async () => {})
       scrollTo.mockClear()
-      const forward = screen.getByRole('button', { name: 'Rolar a faixa de lances para o fim' })
-      const back = screen.getByRole('button', { name: 'Rolar a faixa de lances para o começo' })
+      const forward = screen.getByRole('button', { name: 'Rolar a faixa de lances para a frente' })
+      const back = screen.getByRole('button', { name: 'Rolar a faixa de lances para trás' })
       expect(forward.tabIndex).toBe(-1)
       expect(back.tabIndex).toBe(-1)
       fireEvent.click(forward)

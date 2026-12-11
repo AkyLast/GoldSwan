@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import type { GameMove } from '../api/types'
 import { classInfo } from '../classes'
 import { ClassificationMark } from './ClassificationMark'
@@ -10,27 +10,31 @@ interface MoveStripProps {
   onSelect: (ply: number) => void
 }
 
+const reducedMotion = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
 export function MoveStrip({ moves, selectedPly, onSelect }: MoveStripProps) {
   const scroller = useRef<HTMLOListElement>(null)
   const first = useRef(true)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = scroller.current
-    const current = list?.querySelector<HTMLElement>('[aria-current]')
-    if (!list || !current) return
-    const left = current.offsetLeft - (list.clientWidth - current.offsetWidth) / 2
-    const behavior = first.current ? 'auto' : 'smooth'
+    const target =
+      list?.querySelector<HTMLElement>('[aria-current]') ?? list?.querySelector<HTMLElement>('[tabindex="0"]')
+    if (!list || !target) return
+    const left = target.offsetLeft - (list.clientWidth - target.offsetWidth) / 2
+    const behavior = first.current || reducedMotion() ? 'auto' : 'smooth'
     first.current = false
     if (typeof list.scrollTo === 'function') list.scrollTo({ left: Math.max(0, left), behavior })
     else list.scrollLeft = Math.max(0, left)
-    if (list.contains(document.activeElement)) current.focus({ preventScroll: true })
+    if (list.contains(document.activeElement)) target.focus({ preventScroll: true })
   }, [selectedPly])
 
   function page(direction: -1 | 1) {
     const list = scroller.current
     if (!list) return
     const by = direction * list.clientWidth * 0.8
-    if (typeof list.scrollBy === 'function') list.scrollBy({ left: by, behavior: 'smooth' })
+    if (typeof list.scrollBy === 'function') list.scrollBy({ left: by, behavior: reducedMotion() ? 'auto' : 'smooth' })
     else list.scrollLeft += by
   }
 
@@ -45,7 +49,7 @@ export function MoveStrip({ moves, selectedPly, onSelect }: MoveStripProps) {
       <button
         type="button"
         className="button button-secondary move-strip-page"
-        aria-label="Rolar a faixa de lances para o começo"
+        aria-label="Rolar a faixa de lances para trás"
         tabIndex={-1}
         onClick={() => page(-1)}
       >
@@ -65,7 +69,7 @@ export function MoveStrip({ moves, selectedPly, onSelect }: MoveStripProps) {
       <button
         type="button"
         className="button button-secondary move-strip-page"
-        aria-label="Rolar a faixa de lances para o fim"
+        aria-label="Rolar a faixa de lances para a frente"
         tabIndex={-1}
         onClick={() => page(1)}
       >
@@ -90,6 +94,7 @@ const MoveChip = memo(function MoveChip({ move, current, focusable, onSelect }: 
       <button
         type="button"
         className={`move-chip${move.by_user ? ' move-chip-user' : ''}`}
+        aria-label={`Lance ${move.move_number} ${white ? 'das brancas' : 'das pretas'}: ${move.san}${mark ? `, ${classInfo(mark).label}` : ''}`}
         aria-current={current ? 'step' : undefined}
         tabIndex={focusable ? 0 : -1}
         title={mark ? classInfo(mark).label : undefined}
@@ -100,7 +105,6 @@ const MoveChip = memo(function MoveChip({ move, current, focusable, onSelect }: 
             {move.move_number}.
           </span>
         ) : null}
-        <span className="visually-hidden">{`Lance ${move.move_number}${white ? '' : ' das pretas'}: `}</span>
         <span>{move.san}</span>
         {mark && <ClassificationMark classification={mark} />}
       </button>

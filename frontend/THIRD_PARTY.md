@@ -2,10 +2,11 @@
 
 ## Ícones
 
-Os ícones de `src/components/Icon.tsx` são desenhos próprios do GoldFish (licença do projeto), feitos
-na mesma linguagem visual do Lucide (grade de 24 px, traço de 2, pontas e junções arredondadas).
-Nenhum arquivo, caminho SVG ou código do Lucide foi copiado: o pacote não estava disponível
-(sem rede e sem cópia local), então nada de terceiros entrou aqui.
+Os ícones de `src/components/Icon.tsx` são desenhos próprios do GoldFish (licença do projeto), em traço
+simples (grade de 24 px, traço de 2, pontas e junções arredondadas). Formas triviais, como as setas
+(chevrons) e os retângulos do painel, coincidem com as de conjuntos livres como Lucide e Feather, porque
+não há outro jeito de desenhar uma seta. Nenhum arquivo ou pacote desses conjuntos foi copiado ou
+instalado: o Lucide não estava disponível (sem rede e sem cópia local).
 
 Se os ícones forem trocados pelos do Lucide (licença ISC, github.com/lucide-icons/lucide), o aviso
 exato do `LICENSE` do pacote instalado precisa ser acrescentado a este arquivo no mesmo commit.
