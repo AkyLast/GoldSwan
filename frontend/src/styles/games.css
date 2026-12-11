@@ -863,3 +863,82 @@ a.button-secondary:hover {
 .class-counts td {
   font-variant-numeric: tabular-nums;
 }
+
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-gap);
+}
+
+.today-grid > .card {
+  min-width: 0;
+}
+
+.today-tip-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.today-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-plan li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.today-streak {
+  margin: 0;
+}
+
+.today-streak strong {
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.streak-dots {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.streak-dot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.streak-dot-mark {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-primary);
+  border-radius: 50%;
+}
+
+.streak-dot-on .streak-dot-mark {
+  background: var(--color-primary);
+}
+
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.status-line p {
+  margin: 0;
+}

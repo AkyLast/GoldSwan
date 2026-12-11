@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { AnalysisPanel } from '../components/AnalysisPanel'
 import { CriticalPosition } from '../components/CriticalPosition'
 import {
@@ -19,6 +19,7 @@ import { PageHeader } from '../components/PageHeader'
 import { PhaseErrors } from '../components/PhaseErrors'
 import { SyncButton } from '../components/SyncButton'
 import { SyncPanel } from '../components/SyncPanel'
+import { TodayCards } from '../components/TodayCards'
 import { EMPTY_KPIS, formatDateTime, toBlunderKpi, toKpis, toOpeningRows } from '../format'
 import { useAnalysis } from '../hooks/useAnalysis'
 import { useErrorStats } from '../hooks/useErrorStats'
@@ -82,12 +83,6 @@ export function Painel() {
         <>
           <SyncPanel status={sync.status} requestError={sync.requestError} />
 
-          <p className="support">
-            <Link className="text-link" to="/dicas">
-              Ver as dicas do treinador
-            </Link>
-          </p>
-
           {emptyDatabase && !sync.syncing && (
             <Notice title="Nenhuma partida por aqui ainda">
               <p>
@@ -99,6 +94,8 @@ export function Painel() {
           )}
 
           <IndexNotice index={index} />
+
+          <TodayCards enabled={enabled} refreshKey={`${reloadKey}:${analysisEnds}`} />
 
           <AnalysisPanel
             status={analysis.status}

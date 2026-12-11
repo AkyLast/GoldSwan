@@ -713,7 +713,7 @@ describe('Nomes de abertura da etapa 4', () => {
 
     fireEvent.click(await screen.findByRole('link', { name }))
     await screen.findByText('Nenhuma partida com esses filtros')
-    const games = calls.find((c) => c.path === '/api/games')!
+    const games = calls.find((c) => c.path === '/api/games' && c.params.has('opening'))!
     expect(games.params.get('opening')).toBe(name)
     expect(screen.getByLabelText('Abertura')).toHaveValue(name)
   })

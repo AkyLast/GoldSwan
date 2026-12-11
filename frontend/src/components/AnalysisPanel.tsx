@@ -32,6 +32,18 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
     onStart({ limit: limitNumber, time_class: timeClass || undefined })
   }
 
+  if (status && !active && !requestError && status.pending_games === 0 && status.engine.available && status.state !== 'failed') {
+    return (
+      <section className="status-line" aria-label="Análise das partidas">
+        <p className="muted">
+          Nenhuma partida pendente de análise. {status.engine.version ?? 'Stockfish'}, profundidade{' '}
+          {status.engine.depth}.
+        </p>
+        <Outcome status={status} />
+      </section>
+    )
+  }
+
   return (
     <Card title="Análise das partidas">
       {/* Sem role="alert": é um bloco secundário e não deve interromper quem usa leitor de tela. */}
