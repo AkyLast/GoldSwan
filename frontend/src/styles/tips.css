@@ -209,3 +209,30 @@
     max-width: none;
   }
 }
+
+.model-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.tip-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tip-evidence strong {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.tip-actions .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

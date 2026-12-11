@@ -11,6 +11,8 @@ export type IconName =
   | 'chevron-right'
   | 'chevrons-left'
   | 'chevrons-right'
+  | 'check'
+  | 'x'
   | 'theme-mate'
   | 'theme-fork'
   | 'theme-skewer'
@@ -55,6 +57,8 @@ const GLYPHS: Record<IconName, ReactNode> = {
   'chevron-right': <path d="M9 6l6 6-6 6" />,
   'chevrons-left': <path d="M11 6l-6 6 6 6M18 6l-6 6 6 6" />,
   'chevrons-right': <path d="M6 6l6 6-6 6M13 6l6 6-6 6" />,
+  check: <path d="M5 12l5 5 9-10" />,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
   'theme-mate': <path d="M4 19h16M5 19L4 8l5 4 3-6 3 6 5-4-1 11" />,
   'theme-fork': <path d="M6 4v5a6 6 0 0 0 12 0V4M12 4v5M12 15v6" />,
   'theme-skewer': (

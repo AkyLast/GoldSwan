@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { getTips, getTipsSummary, setTipFeedback, toApiError } from '../../api/client'
 import type { Tip, TipFeedback, TipsList, TimeClass } from '../../api/types'
 import { formatCount, formatDateTime } from '../../format'
+import { firstSentence } from '../../today'
 import { useLiveResource } from '../../hooks/useLiveResource'
 import { useResource } from '../../hooks/useResource'
 import {
@@ -15,6 +16,8 @@ import {
   type TipsShow,
 } from '../../tips'
 import { Card } from '../Card'
+import { Disclosure } from '../Disclosure'
+import { Icon } from '../Icon'
 import { Notice } from '../Notice'
 import { Loading } from '../Loading'
 import { RequestError } from '../openings/shared'
@@ -232,6 +235,9 @@ function TipCard({
   }
 
   const href = actionHref(tip.action)
+  const lead = firstSentence(tip.explanation)
+  const rest = tip.explanation.replace(/\s+/g, ' ').trim().slice(lead.length).trim()
+  const evidence = tip.sources.map((source) => describeStat(source.key, source.stat).facts[0]).find(Boolean)
   const useful = tip.feedback === 'useful'
   return (
     <li className="tip">
@@ -239,10 +245,16 @@ function TipCard({
         <h3>{tip.title}</h3>
         <span className={`badge priority-${tip.priority}`}>{PRIORITY_LABEL[tip.priority]}</span>
       </div>
-      <p>{tip.explanation}</p>
+      <p>{lead}</p>
+      {evidence && (
+        <p className="tip-evidence">
+          <strong>{evidence.value}</strong> <span className="support">{evidence.label}</span>
+        </p>
+      )}
 
-      {tip.sources.length > 0 && (
-        <div className="tip-sources">
+      {(rest || tip.sources.length > 0) && (
+        <Disclosure summary="Ver os números" className="tip-sources">
+          {rest && <p>{rest}</p>}
           <p className="tip-sources-title">Números em que esta dica se apoia</p>
           <ul className="plain-list">
             {tip.sources.map((source) => {
@@ -260,7 +272,7 @@ function TipCard({
               )
             })}
           </ul>
-        </div>
+        </Disclosure>
       )}
 
       <div className="tip-actions">
@@ -277,6 +289,7 @@ function TipCard({
           aria-disabled={busy}
           onClick={() => void vote(useful ? null : 'useful')}
         >
+          <Icon name="check" size={16} />
           {useful ? 'Marcada como útil' : 'Foi útil'}
         </button>
         <button
@@ -287,6 +300,7 @@ function TipCard({
           aria-disabled={busy}
           onClick={() => void vote(tip.feedback === 'dismissed' ? null : 'dismissed')}
         >
+          <Icon name="x" size={16} />
           {tip.feedback === 'dismissed' ? 'Voltar a mostrar' : 'Dispensar'}
         </button>
       </div>

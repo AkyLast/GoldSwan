@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { App } from './App'
 import type {
   Tip,
@@ -1189,5 +1190,77 @@ describe('Dicas: correções da QA (B5 a D6)', () => {
     await screen.findByText('O que nunca sai')
     expect(screen.getByText(/Datas: só o dia/)).toBeInTheDocument()
     expect(screen.queryByText(/Datas: Só/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Dicas: versão compacta', () => {
+  it('o estado do modelo é uma linha com selos e os detalhes ficam recolhidos', async () => {
+    stubApi({ status: EXTERNAL })
+    renderApp('/dicas')
+    const card = await screen.findByRole('region', { name: 'Modelo de linguagem' })
+    const line = card.querySelector('.model-line')!
+    expect(line).toHaveTextContent('Ligado')
+    expect(line).toHaveTextContent('Fora desta máquina')
+    expect(line).toHaveTextContent('Anthropic · claude-sonnet-5-5')
+    const details = card.querySelector('details')!
+    expect(details.open).toBe(false)
+    expect(within(card).getByText('Detalhes')).toBeInTheDocument()
+    fireEvent.click(within(card).getByText('Detalhes'))
+  })
+
+  it('destino local mostra o selo Local; desligado mostra o problema na linha e o exemplo nos detalhes', async () => {
+    stubApi({ status: LOCAL })
+    const view = renderApp('/dicas')
+    expect((await screen.findByRole('region', { name: 'Modelo de linguagem' })).querySelector('.model-line')).toHaveTextContent('Local')
+    view.unmount()
+    stubApi({ status: OFF, list: { batch: null, tips: [], generation: IDLE } })
+    renderApp('/dicas')
+    const card = await screen.findByRole('region', { name: 'Modelo de linguagem' })
+    expect(card.querySelector('.model-line')).toHaveTextContent(/Defina LLM_PROVIDER no .env/)
+    expect(card.querySelector('.model-line')).not.toHaveTextContent('Local')
+    expect(card.querySelector('.model-line')).not.toHaveTextContent('Fora desta máquina')
+    expect(card.querySelector('details')!.contains(screen.getByLabelText('Exemplos de configuração do .env'))).toBe(true)
+  })
+
+  it('cada dica mostra título, selo, uma frase e uma evidência; o resto fica em "Ver os números"', async () => {
+    const long: Tip = { ...TIP, explanation: 'Em 56% dos seus erros o lance foi no meio-jogo. Revise antes de mover cada peça.' }
+    stubApi({ list: { ...LIST, tips: [long] } })
+    renderApp('/dicas')
+    const list = await screen.findByRole('list', { name: 'Dicas do lote 3' })
+    const item = list.querySelector<HTMLElement>(':scope > li')!
+    const visible = item.querySelector('details')!
+    expect(visible.open).toBe(false)
+    expect(within(item).getByText('Em 56% dos seus erros o lance foi no meio-jogo.')).toBeInTheDocument()
+    const evidence = item.querySelector('.tip-evidence')!
+    expect(evidence).toHaveTextContent('185')
+    expect(within(visible).getByText('Revise antes de mover cada peça.')).toBeInTheDocument()
+    expect(within(item).getByText('Ver os números')).toBeInTheDocument()
+    expect(within(visible).getByText('Números em que esta dica se apoia')).toBeInTheDocument()
+    expect(item.querySelector(':scope > p')!.textContent).not.toContain('Revise')
+  })
+
+  it('dica sem números e de uma frase não tem "Ver os números"', async () => {
+    stubApi({ list: { ...LIST, tips: [{ ...TIP, sources: [], explanation: 'Só uma frase.' }] } })
+    renderApp('/dicas')
+    const list = await screen.findByRole('list', { name: 'Dicas do lote 3' })
+    expect(within(list).queryByText('Ver os números')).toBeNull()
+    expect(list.querySelector('.tip-evidence')).toBeNull()
+  })
+
+  it('"Foi útil" e "Dispensar" têm ícone e continuam com o nome completo', async () => {
+    stubApi()
+    renderApp('/dicas')
+    const list = await screen.findByRole('list', { name: 'Dicas do lote 3' })
+    for (const name of [`Foi útil: ${TIP.title}`, `Dispensar: ${TIP.title}`]) {
+      const button = within(list).getByRole('button', { name })
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    }
+  })
+})
+
+describe('Dicas: estilo compacto', () => {
+  it('os botões com ícone alinham ícone e texto', () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/tips.css`, 'utf8')
+    expect(css).toMatch(/\.tip-actions \.button\s*\{[^}]*display:\s*inline-flex[^}]*align-items:\s*center/)
   })
 })
