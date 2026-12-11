@@ -98,4 +98,3 @@ export function lineNotation(moves: MoveRef[]): string {
     .map((move, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${move.san}` : move.san))
     .join(' ')
 }
-
