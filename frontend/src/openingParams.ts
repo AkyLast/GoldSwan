@@ -99,26 +99,12 @@ export function lineNotation(moves: MoveRef[]): string {
     .join(' ')
 }
 
-export interface RepertoireProgress {
-  marks: number
-  followed: number
-  deviated: number
-}
-
-const startsWith = (path: string[], prefix: string[]) => prefix.every((uci, index) => path[index] === uci)
+const isPrefix = (path: string[], line: string[]) => path.every((uci, index) => line[index] === uci)
 
 /**
- * Quanto do repertório marcado cai nesta abertura: conta as marcas cujo caminho (posição + lance marcado)
- * é parte da linha da abertura ou continua depois dela, e soma as partidas que seguiram ou saíram.
+ * Quantos lances do repertório estão nesta linha: conta as marcas cujo caminho (posição + lance marcado) é prefixo
+ * da linha. Não soma partidas: seguiu/saiu da API é por posição, e a mesma partida aparece em marcas encadeadas.
  */
-export function repertoireProgress(line: string[], entries: RepertoireEntry[]): RepertoireProgress {
-  const progress: RepertoireProgress = { marks: 0, followed: 0, deviated: 0 }
-  for (const entry of entries) {
-    const path = [...entry.line.map((move) => move.uci), entry.move.uci]
-    if (!startsWith(line, path) && !startsWith(path, line)) continue
-    progress.marks += 1
-    progress.followed += entry.followed
-    progress.deviated += entry.deviated
-  }
-  return progress
+export function repertoireMarksOnLine(line: string[], entries: RepertoireEntry[]): number {
+  return entries.filter((entry) => isPrefix([...entry.line.map((move) => move.uci), entry.move.uci], line)).length
 }

@@ -4,7 +4,7 @@ import type { Color, PeriodFilters } from '../../api/types'
 import { COLOR_NAME } from '../../chess'
 import { LOW_SCORE, formatCount } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
-import { lineNotation, openingsLink, repertoireProgress, type RepertoireProgress } from '../../openingParams'
+import { lineNotation, openingsLink, repertoireMarksOnLine } from '../../openingParams'
 import { replay, START_FEN } from '../../play/rules'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
@@ -90,7 +90,7 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
                   <span className="support">Aproveitamento</span>
                   <ScoreBar score={opening.score * 100} tone={opening.score < LOW_SCORE ? 'danger' : 'success'} />
                 </div>
-                {entries && <RepertoireBar progress={repertoireProgress(ucis, entries)} />}
+                {entries && <RepertoireNote marks={repertoireMarksOnLine(ucis, entries)} />}
               </div>
             </li>
           )
@@ -103,28 +103,7 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
   )
 }
 
-function RepertoireBar({ progress }: { progress: RepertoireProgress }) {
-  const total = progress.followed + progress.deviated
-  if (progress.marks === 0) return <p className="support opening-repertoire">Sem lance marcado no repertório.</p>
-  if (total === 0) {
-    return (
-      <p className="support opening-repertoire">
-        {formatCount(progress.marks, 'lance marcado', 'lances marcados')} no repertório, ainda sem partidas.
-      </p>
-    )
-  }
-  const percent = Math.round((progress.followed / total) * 100)
-  return (
-    <div className="opening-repertoire">
-      <span className="support">
-        Repertório seguido em {progress.followed} de {formatCount(total, 'partida', 'partidas')}
-      </span>
-      <div className="score">
-        <div className="score-track" aria-hidden="true">
-          <div className="score-fill score-fill-success" style={{ width: `${percent}%` }} />
-        </div>
-        <span className="score-value">{percent}%</span>
-      </div>
-    </div>
-  )
+function RepertoireNote({ marks }: { marks: number }) {
+  if (marks === 0) return null
+  return <p className="support opening-repertoire">{formatCount(marks, 'lance marcado', 'lances marcados')} nesta linha</p>
 }

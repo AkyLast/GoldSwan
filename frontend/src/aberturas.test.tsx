@@ -3,7 +3,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { App } from './App'
-import { repertoireProgress } from './openingParams'
+import { repertoireMarksOnLine } from './openingParams'
 import type {
   IndexStatus,
   Position,
@@ -232,7 +232,7 @@ describe('Aberturas: cartões do ranking', () => {
     expect(mini.at(-1).boardOrientation).toBe('black')
   })
 
-  it('barra do repertório: soma as marcas que casam com a linha da abertura e ignora as de outra', async () => {
+  it('o cartão diz quantos lances marcados há na linha, sem razão nem porcentagem de partidas', async () => {
     ranking({
       color: 'white', index: IDLE,
       entries: [
@@ -244,41 +244,68 @@ describe('Aberturas: cartões do ranking', () => {
     })
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
-    await waitFor(() => expect(within(cards[0]).getByText('Repertório seguido em 84 de 119 partidas')).toBeInTheDocument())
-    expect(within(cards[0]).getByText('71%')).toBeInTheDocument()
-    expect(within(cards[1]).getByText('Repertório seguido em 5 de 10 partidas')).toBeInTheDocument()
-    expect(within(cards[1]).getByText('50%')).toBeInTheDocument()
+    await waitFor(() => expect(within(cards[0]).getByText('1 lance marcado nesta linha')).toBeInTheDocument())
+    expect(within(cards[1]).getByText('1 lance marcado nesta linha')).toBeInTheDocument()
+    for (const card of cards) {
+      expect(card.textContent).not.toMatch(/Repertório seguido|decisões|119|71%/)
+      expect(card.querySelectorAll('.score-value')).toHaveLength(1)
+    }
   })
 
-  it('sem marcas dessa abertura diz isso; marca sem partidas não inventa percentual', async () => {
-    ranking({ color: 'white', index: IDLE, entries: [entry([], { uci: 'd2d4', san: 'd4' }, 0, 0)] })
+  it('marcas encadeadas na mesma linha são contadas uma vez cada, sem somar as partidas', async () => {
+    const LONDON = [{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }]
+    stubApi((call) => {
+      if (call.path === '/api/openings/ranking') return { color: 'white', index: IDLE, openings: [opening('London System', LONDON, { games: 40 })] }
+      if (call.path === '/api/repertoire') {
+        return {
+          color: 'white', index: IDLE,
+          entries: [
+            entry([], { uci: 'd2d4', san: 'd4' }, 300, 100),
+            entry([LONDON[0]], { uci: 'd7d5', san: 'd5' }, 250, 50),
+            entry(LONDON.slice(0, 2), { uci: 'c1f4', san: 'Bf4' }, 200, 40),
+          ],
+        }
+      }
+      return undefined
+    })
+    renderApp('/aberturas?color=white')
+    const card = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')[0]
+    expect(await within(card).findByText('3 lances marcados nesta linha')).toBeInTheDocument()
+    expect(card.textContent).not.toMatch(/400|290|240|%.*%/)
+    expect(card.textContent).not.toContain('de 40 partidas')
+  })
+
+  it('sem marcas dessa abertura, ou sem repertório, o cartão não fala de repertório', async () => {
+    ranking({ color: 'white', index: IDLE, entries: [entry([], { uci: 'c2c4', san: 'c4' }, 3, 3)] })
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
-    await waitFor(() => expect(within(cards[1]).getByText('Sem lance marcado no repertório.')).toBeInTheDocument())
-    expect(within(cards[0]).getByText('1 lance marcado no repertório, ainda sem partidas.')).toBeInTheDocument()
-    expect(within(cards[0]).queryByText(/Repertório seguido/)).toBeNull()
-    expect(cards[0].querySelectorAll('.score-value')).toHaveLength(1)
+    await act(async () => {})
+    for (const card of cards) expect(within(card).queryByText(/marcado|repertório/i)).toBeNull()
   })
 
-  it('se o repertório não carrega, os cartões aparecem sem a barra', async () => {
+  it('se o repertório não carrega, os cartões aparecem como antes, sem aviso', async () => {
     ranking()
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
     await act(async () => {})
     expect(within(cards[0]).queryByText(/Repertório|repertório/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
     expect(within(cards[0]).getByRole('link', { name: "Queen's Pawn Game" })).toBeInTheDocument()
   })
 
-  it('repertoireProgress compara caminhos nos dois sentidos', () => {
+  it('repertoireMarksOnLine conta só as marcas cujo caminho é prefixo da linha', () => {
     const marks = [
       entry([], { uci: 'd2d4', san: 'd4' }, 1, 2),
       entry(D4, { uci: 'c1f4', san: 'Bf4' }, 3, 4),
       entry([{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }], { uci: 'g8f6', san: 'Nf6' }, 5, 6),
       entry([], { uci: 'e2e4', san: 'e4' }, 100, 100),
     ] as never
-    expect(repertoireProgress(['d2d4', 'd7d5'], marks)).toEqual({ marks: 3, followed: 9, deviated: 12 })
-    expect(repertoireProgress(['e2e4'], marks)).toEqual({ marks: 1, followed: 100, deviated: 100 })
-    expect(repertoireProgress(['c2c4'], marks)).toEqual({ marks: 0, followed: 0, deviated: 0 })
+    expect(repertoireMarksOnLine(['d2d4', 'd7d5'], marks)).toBe(1)
+    expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4'], marks)).toBe(2)
+    expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4', 'g8f6'], marks)).toBe(3)
+    expect(repertoireMarksOnLine(['e2e4'], marks)).toBe(1)
+    expect(repertoireMarksOnLine(['c2c4'], marks)).toBe(0)
+    expect(repertoireMarksOnLine([], marks)).toBe(0)
   })
 })
 
