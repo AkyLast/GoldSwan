@@ -19,7 +19,7 @@ export function Layout() {
       <a className="skip-link" href="#conteudo">
         Pular para o conteúdo
       </a>
-      <Sidebar user={sidebarUser(health)} />
+      <Sidebar user={sidebarUser(health)} streakEnabled={health.kind === 'ok' && Boolean(health.username)} />
       <main id="conteudo" className="content" tabIndex={-1}>
         <Outlet context={context} />
       </main>

@@ -60,5 +60,6 @@
 
   --size-target: 44px;
   --size-sidebar: 248px;
+  --size-sidebar-collapsed: 64px;
   --size-content-max: 1200px;
 }

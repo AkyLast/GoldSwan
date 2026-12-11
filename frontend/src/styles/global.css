@@ -508,10 +508,110 @@ a:hover {
   color: var(--color-danger);
 }
 
+/* Menu lateral recolhível (só em telas largas) e sequência no rodapé. */
+.menu-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.menu-toggle:hover {
+  background: var(--color-bg);
+  color: var(--color-primary-strong);
+}
+
+.menu-streak {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: auto 0 12px;
+  padding: 0 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-support);
+}
+
+.menu-streak strong {
+  color: var(--color-text);
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.menu-streak + .user {
+  margin-top: 0;
+}
+
+@media (min-width: 901px) {
+  .sidebar {
+    transition: flex-basis 0.15s ease;
+  }
+
+  .sidebar-collapsed {
+    flex-basis: var(--size-sidebar-collapsed);
+    padding-inline: 10px;
+  }
+
+  .sidebar-collapsed .brand {
+    flex-direction: column;
+    gap: 12px;
+    padding-inline: 0;
+  }
+
+  .sidebar-collapsed .menu-toggle {
+    margin-left: 0;
+  }
+
+  .sidebar-collapsed .brand-name,
+  .sidebar-collapsed .nav-label,
+  .sidebar-collapsed .user-info,
+  .sidebar-collapsed .menu-streak-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .sidebar-collapsed .nav-link {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sidebar-collapsed .user {
+    justify-content: center;
+    padding: 6px;
+  }
+
+  .sidebar-collapsed .menu-streak {
+    justify-content: center;
+    padding: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+
 /* Telas estreitas: o menu lateral vira uma barra no topo e o conteúdo fica em uma coluna. */
 @media (max-width: 900px) {
   .app {
     flex-direction: column;
+  }
+
+  .menu-toggle,
+  .menu-streak {
+    display: none;
   }
 
   .sidebar {

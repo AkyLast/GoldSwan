@@ -67,3 +67,20 @@ describe('layout: barra de navegação inferior no celular', () => {
     expect(css).not.toMatch(/repeat\(3, minmax\(0, 1fr\)\);\s*\}\s*\}\s*$/)
   })
 })
+
+describe('layout: menu recolhível no computador', () => {
+  const tokens = readFileSync(`${process.cwd()}/src/styles/tokens.css`, 'utf8')
+  const wide = css.slice(css.indexOf('@media (min-width: 901px)'), css.indexOf('/* Telas estreitas'))
+
+  it('recolhido ocupa 64 px, só com ícones, e os rótulos seguem para leitor de tela', () => {
+    expect(tokens).toMatch(/--size-sidebar-collapsed:\s*64px/)
+    expect(wide).toMatch(/\.sidebar-collapsed\s*\{[^}]*flex-basis:\s*var\(--size-sidebar-collapsed\)/)
+    expect(wide).toMatch(/\.sidebar-collapsed \.nav-label,[^{]*\{[^}]*clip-path:\s*inset\(50%\)/)
+    expect(wide).toMatch(/\.sidebar-collapsed \.user-info,/)
+  })
+
+  it('o botão e a sequência somem na barra do topo (até 900 px) e a animação respeita movimento reduzido', () => {
+    expect(css).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.menu-toggle,\s*\.menu-streak\s*\{\s*display:\s*none/)
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.sidebar\s*\{\s*transition:\s*none/)
+  })
+})

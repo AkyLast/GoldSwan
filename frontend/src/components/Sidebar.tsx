@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router'
+import { getTrainingStats } from '../api/client'
+import { formatCount } from '../format'
 import { useMediaQuery } from '../hooks/useMediaQuery'
+import { useMenuCollapsed } from '../hooks/useMenuCollapsed'
+import { useResource } from '../hooks/useResource'
+import { localToday } from '../training'
 import { Icon, type IconName } from './Icon'
 
 export interface SidebarUser {
@@ -30,31 +35,61 @@ const ITEMS: NavItem[] = [
   { to: '/jogar', label: 'Jogar', icon: 'play', phone: true },
 ]
 
-export function Sidebar({ user }: { user: SidebarUser }) {
+export function Sidebar({ user, streakEnabled = false }: { user: SidebarUser; streakEnabled?: boolean }) {
   const phone = useMediaQuery(PHONE_QUERY)
+  const [collapsed, toggle] = useMenuCollapsed()
   const items = phone ? ITEMS.filter((item) => item.phone) : ITEMS
   const overflow = ITEMS.filter((item) => !item.phone)
 
   return (
-    <div className="sidebar">
+    <div className={collapsed && !phone ? 'sidebar sidebar-collapsed' : 'sidebar'}>
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
           T
         </span>
         <span className="brand-name">Treinador</span>
+        {!phone && (
+          <button
+            type="button"
+            className="menu-toggle"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expandir o menu' : 'Recolher o menu'}
+            title={collapsed ? 'Expandir o menu' : 'Recolher o menu'}
+            onClick={toggle}
+          >
+            <Icon name={collapsed ? 'chevrons-right' : 'chevrons-left'} size={16} />
+          </button>
+        )}
       </div>
 
       <nav className="nav" aria-label="Principal">
         {items.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link">
+          <NavLink key={item.to} to={item.to} end={item.to === '/'} className="nav-link" title={collapsed && !phone ? item.label : undefined}>
             <Icon name={item.icon} />
-            {item.label}
+            <span className="nav-label">{item.label}</span>
           </NavLink>
         ))}
       </nav>
 
+      {!phone && <MenuStreak enabled={streakEnabled} />}
       {phone ? <UserMenu user={user} items={overflow} /> : <UserPill user={user} />}
     </div>
+  )
+}
+
+function MenuStreak({ enabled }: { enabled: boolean }) {
+  const today = localToday()
+  const stats = useResource(enabled, `menu-streak:${today}`, () => getTrainingStats({ days: 30, today }))
+  const days = stats.data?.streak_days
+  if (typeof days !== 'number') return null
+  const text = days > 0 ? `Sequência de treino: ${formatCount(days, 'dia seguido', 'dias seguidos')}` : 'Sequência de treino: nenhum dia ainda'
+  return (
+    <p className="menu-streak" aria-label={text} title={text}>
+      <strong aria-hidden="true">{days}</strong>
+      <span className="menu-streak-label" aria-hidden="true">
+        {days === 1 ? 'dia seguido' : 'dias seguidos'}
+      </span>
+    </p>
   )
 }
 

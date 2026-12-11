@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Sidebar } from './components/Sidebar'
@@ -105,5 +105,132 @@ describe('navegação no celular (barra inferior)', () => {
     expect(await screen.findByRole('heading', { name: 'Dicas' })).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Mais telas' })).toBeNull()
     expect(screen.getByRole('button', { name: /Carregando|alice/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+import { MENU_COLLAPSED_KEY } from './hooks/useMenuCollapsed'
+
+describe('menu lateral recolhível', () => {
+  afterEach(() => window.localStorage.clear())
+
+  const toggle = () => screen.getByRole('button', { name: /(Recolher|Expandir) o menu/ })
+  const sidebar = () => document.querySelector('.sidebar')!
+
+  it('começa aberto, recolhe e expande pelo botão, e o estado fica no navegador', () => {
+    setPhone(false)
+    renderSidebar()
+    expect(sidebar()).not.toHaveClass('sidebar-collapsed')
+    expect(toggle()).toHaveAccessibleName('Recolher o menu')
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(toggle())
+    expect(sidebar()).toHaveClass('sidebar-collapsed')
+    expect(toggle()).toHaveAccessibleName('Expandir o menu')
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+    expect(window.localStorage.getItem(MENU_COLLAPSED_KEY)).toBe('on')
+    fireEvent.click(toggle())
+    expect(sidebar()).not.toHaveClass('sidebar-collapsed')
+    expect(window.localStorage.getItem(MENU_COLLAPSED_KEY)).toBe('off')
+  })
+
+  it('lembra o estado ao abrir de novo e mantém os nomes dos itens quando só há ícones', () => {
+    window.localStorage.setItem(MENU_COLLAPSED_KEY, 'on')
+    setPhone(false)
+    renderSidebar()
+    expect(sidebar()).toHaveClass('sidebar-collapsed')
+    const links = within(nav()).getAllByRole('link')
+    expect(links.map((a) => a.getAttribute('title'))).toEqual(['Painel', 'Partidas', 'Aberturas', 'Treino', 'Dicas', 'Jogar'])
+    expect(within(nav()).getByRole('link', { name: 'Dicas' })).toBeInTheDocument()
+  })
+
+  it('aberto não põe title nos itens (o texto já aparece)', () => {
+    setPhone(false)
+    renderSidebar()
+    expect(within(nav()).getByRole('link', { name: 'Painel' })).not.toHaveAttribute('title')
+  })
+
+  it('no celular não há botão de recolher nem a classe, mesmo com o estado salvo', () => {
+    window.localStorage.setItem(MENU_COLLAPSED_KEY, 'on')
+    setPhone(true)
+    renderSidebar()
+    expect(screen.queryByRole('button', { name: /o menu/ })).toBeNull()
+    expect(sidebar()).not.toHaveClass('sidebar-collapsed')
+  })
+
+  it('localStorage indisponível não quebra', () => {
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('bloqueado')
+    })
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('bloqueado')
+    })
+    setPhone(false)
+    renderSidebar()
+    fireEvent.click(toggle())
+    expect(sidebar()).toHaveClass('sidebar-collapsed')
+    spy.mockRestore()
+    set.mockRestore()
+  })
+})
+
+describe('sequência no rodapé do menu', () => {
+  const stats = (streak: unknown) => ({ streak_days: streak, by_day: [], generation: {} })
+  const renderWith = (streak: unknown, enabled = true) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(stats(streak)), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Sidebar user={{ name: 'alice' }} streakEnabled={enabled} />
+      </MemoryRouter>,
+    )
+  }
+
+  it('mostra os dias seguidos com nome acessível completo', async () => {
+    setPhone(false)
+    renderWith(4)
+    const widget = await screen.findByTitle('Sequência de treino: 4 dias seguidos')
+    expect(widget).toHaveAccessibleName('Sequência de treino: 4 dias seguidos')
+    expect(widget).toHaveTextContent('4dias seguidos')
+  })
+
+  it('1 dia usa o singular e 0 diz que não há dia ainda', async () => {
+    setPhone(false)
+    renderWith(1)
+    expect(await screen.findByTitle('Sequência de treino: 1 dia seguido')).toHaveTextContent('1dia seguido')
+    cleanup()
+    renderWith(0)
+    expect(await screen.findByTitle('Sequência de treino: nenhum dia ainda')).toBeInTheDocument()
+  })
+
+  it('sem permissão, no celular ou com resposta sem número, não aparece e nem consulta', async () => {
+    setPhone(false)
+    renderWith(4, false)
+    await act(async () => {})
+    expect(document.querySelector('.menu-streak')).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+    cleanup()
+    renderWith('x')
+    await act(async () => {})
+    expect(document.querySelector('.menu-streak')).toBeNull()
+    cleanup()
+    setPhone(true)
+    renderWith(4)
+    await act(async () => {})
+    expect(document.querySelector('.menu-streak')).toBeNull()
+  })
+})
+
+describe('sequência no menu dentro do app', () => {
+  it('só consulta o treino quando há usuário configurado', async () => {
+    setPhone(false)
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: 'ok', username: '' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(
+      <MemoryRouter initialEntries={['/dicas']}>
+        <App />
+      </MemoryRouter>,
+    )
+    await screen.findByText('Sem usuário')
+    await act(async () => {})
+    const urls = fetchMock.mock.calls.map((call) => String((call as unknown[])[0]))
+    expect(urls.some((url) => url.includes('/api/training/stats'))).toBe(false)
   })
 })

@@ -210,7 +210,8 @@ describe('Painel: dica, plano e sequência', () => {
   it('1 dia seguido usa o singular', async () => {
     stub({ stats: STATS({ streak_days: 1 }) })
     renderApp('/')
-    expect(await screen.findByText('dia seguido')).toBeInTheDocument()
+    const seq = await screen.findByRole('region', { name: 'Sequência' })
+    expect(await within(seq).findByText('dia seguido')).toBeInTheDocument()
   })
 
   it('erro de uma parte não derruba as outras', async () => {
