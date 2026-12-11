@@ -31,15 +31,6 @@
   color: var(--color-primary-strong);
 }
 
-.ranking-table {
-  min-width: 0;
-}
-
-.ranking-table th,
-.ranking-table td {
-  vertical-align: top;
-}
-
 .ranking-line {
   display: block;
   margin-top: 12px;
@@ -324,5 +315,76 @@
 
   .result-bar {
     min-width: 0;
+  }
+}
+
+.opening-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opening-card {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.opening-mini {
+  flex: none;
+  width: 112px;
+}
+
+.lazy-board {
+  aspect-ratio: 1;
+  width: 100%;
+  background: var(--color-surface-alt);
+}
+
+.opening-mini .board {
+  max-width: 112px;
+}
+
+.opening-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.opening-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.opening-body .ranking-line {
+  margin-top: 0;
+}
+
+.opening-games,
+.opening-score,
+.opening-repertoire {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+@media (max-width: 400px) {
+  .opening-mini {
+    width: 84px;
+  }
+
+  .opening-mini .board {
+    max-width: 84px;
   }
 }

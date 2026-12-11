@@ -696,24 +696,19 @@ a:hover {
   /* Abertura, Partidas e Aproveitamento precisam caber sem rolar: a cor sai da coluna e vai
      para baixo do nome (data-color), e o aproveitamento encolhe. */
   .openings-table,
-  .ranking-table,
   .stats-table {
     min-width: 0;
   }
 
   .openings-table th,
   .openings-table td,
-  .ranking-table th,
-  .ranking-table td,
   .stats-table th,
   .stats-table td {
     padding-right: 8px;
   }
 
   .openings-table th:last-child,
-  .openings-table td:last-child,
-  .ranking-table th:last-child,
-  .ranking-table td:last-child {
+  .openings-table td:last-child {
     padding-right: 0;
   }
 

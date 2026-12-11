@@ -1,6 +1,6 @@
 // Estado da tela de aberturas na URL: cor, linha, visão e filtros (mesmos nomes da API).
 import { Chess } from 'chess.js'
-import type { Color, MoveRef, PeriodFilters } from './api/types'
+import type { Color, MoveRef, PeriodFilters, RepertoireEntry } from './api/types'
 import { readGameFilters } from './gameFilters'
 
 /** Máximo de meios-lances de uma linha (docs/API.md). */
@@ -97,4 +97,28 @@ export function lineNotation(moves: MoveRef[]): string {
   return moves
     .map((move, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${move.san}` : move.san))
     .join(' ')
+}
+
+export interface RepertoireProgress {
+  marks: number
+  followed: number
+  deviated: number
+}
+
+const startsWith = (path: string[], prefix: string[]) => prefix.every((uci, index) => path[index] === uci)
+
+/**
+ * Quanto do repertório marcado cai nesta abertura: conta as marcas cujo caminho (posição + lance marcado)
+ * é parte da linha da abertura ou continua depois dela, e soma as partidas que seguiram ou saíram.
+ */
+export function repertoireProgress(line: string[], entries: RepertoireEntry[]): RepertoireProgress {
+  const progress: RepertoireProgress = { marks: 0, followed: 0, deviated: 0 }
+  for (const entry of entries) {
+    const path = [...entry.line.map((move) => move.uci), entry.move.uci]
+    if (!startsWith(line, path) && !startsWith(path, line)) continue
+    progress.marks += 1
+    progress.followed += entry.followed
+    progress.deviated += entry.deviated
+  }
+  return progress
 }

@@ -1,15 +1,17 @@
 import { Link } from 'react-router'
-import { getRanking } from '../../api/client'
+import { getRanking, getRepertoire } from '../../api/client'
 import type { Color, PeriodFilters } from '../../api/types'
 import { COLOR_NAME } from '../../chess'
-import { LOW_SCORE, formatNumber } from '../../format'
+import { LOW_SCORE, formatCount } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
-import { lineNotation, openingsLink } from '../../openingParams'
+import { lineNotation, openingsLink, repertoireProgress, type RepertoireProgress } from '../../openingParams'
+import { replay, START_FEN } from '../../play/rules'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
 import { Loading } from '../Loading'
 import { ScoreBar } from '../OpeningsTable'
-import { RequestError, resultsText, useObserveIndex, type IndexProps } from './shared'
+import { LazyBoard } from './LazyBoard'
+import { RequestError, ResultBar, useObserveIndex, type IndexProps } from './shared'
 
 const RANKING_LIMIT = 50
 
@@ -22,6 +24,7 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
   const query = { color, ...filters, limit: RANKING_LIMIT }
   const ranking = useLiveResource(true, JSON.stringify(query), version, () => getRanking(query))
   useObserveIndex(ranking.data, observe)
+  const repertoire = useLiveResource(true, `ranking-repertoire:${color}`, version, () => getRepertoire(color))
   const data = ranking.data
 
   if (ranking.error) {
@@ -56,62 +59,72 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
     )
   }
 
+  const entries = repertoire.data?.entries ?? null
   return (
     <Card title={`Suas aberturas de ${COLOR_NAME[color]}`}>
-      <div className="table-scroll" role="region" aria-label="Ranking de aberturas" tabIndex={0}>
-        <table className="data-table ranking-table">
-          <thead>
-            <tr>
-              <th scope="col">Abertura</th>
-              <th scope="col">Partidas</th>
-              <th scope="col">Aproveitamento</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.openings.map((opening) => (
-              <tr key={opening.family}>
-                <th scope="row">
-                  <Link
-                    className="cell-link"
-                    to={openingsLink({
-                      color,
-                      filters,
-                      line: opening.line.map((move) => move.uci),
-                    })}
-                  >
-                    {opening.family}
-                  </Link>
-                  <span className="support ranking-line">
-                    {opening.eco && `${opening.eco} · `}
-                    {lineNotation(opening.line)}
-                  </span>
-                </th>
-                <td>
-                  <span className="cell-count">{formatNumber(opening.games)}</span>
-                  <span className="visually-hidden">{resultsText(opening)}</span>
-                  {/* Em tela estreita cada resultado ocupa uma linha, sem quebrar no meio. */}
-                  <span className="support record" aria-hidden="true">
-                    <span>{opening.wins} V</span>
-                    <span className="sep"> · </span>
-                    <span>{opening.draws} E</span>
-                    <span className="sep"> · </span>
-                    <span>{opening.losses} D</span>
-                  </span>
-                </td>
-                <td>
-                  <ScoreBar
-                    score={opening.score * 100}
-                    tone={opening.score < LOW_SCORE ? 'danger' : 'success'}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="opening-cards" aria-label="Ranking de aberturas">
+        {data.openings.map((opening) => {
+          const ucis = opening.line.map((move) => move.uci)
+          return (
+            <li key={opening.family} className="opening-card">
+              <div className="opening-mini">
+                <LazyBoard
+                  fen={replay(START_FEN, ucis).fen}
+                  orientation={color}
+                  label={`Posição da linha principal de ${opening.family}`}
+                />
+              </div>
+              <div className="opening-body">
+                <Link className="opening-name" to={openingsLink({ color, filters, line: ucis })}>
+                  {opening.family}
+                </Link>
+                <span className="support ranking-line">
+                  {opening.eco && `${opening.eco} · `}
+                  {lineNotation(opening.line)}
+                </span>
+                <div className="opening-games">
+                  <span className="cell-count">{formatCount(opening.games, 'partida', 'partidas')}</span>
+                  <ResultBar wins={opening.wins} draws={opening.draws} losses={opening.losses} />
+                </div>
+                <div className="opening-score">
+                  <span className="support">Aproveitamento</span>
+                  <ScoreBar score={opening.score * 100} tone={opening.score < LOW_SCORE ? 'danger' : 'success'} />
+                </div>
+                {entries && <RepertoireBar progress={repertoireProgress(ucis, entries)} />}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
       {data.openings.length === RANKING_LIMIT && (
         <p className="support">Mostrando as {RANKING_LIMIT} famílias mais jogadas.</p>
       )}
     </Card>
+  )
+}
+
+function RepertoireBar({ progress }: { progress: RepertoireProgress }) {
+  const total = progress.followed + progress.deviated
+  if (progress.marks === 0) return <p className="support opening-repertoire">Sem lance marcado no repertório.</p>
+  if (total === 0) {
+    return (
+      <p className="support opening-repertoire">
+        {formatCount(progress.marks, 'lance marcado', 'lances marcados')} no repertório, ainda sem partidas.
+      </p>
+    )
+  }
+  const percent = Math.round((progress.followed / total) * 100)
+  return (
+    <div className="opening-repertoire">
+      <span className="support">
+        Repertório seguido em {progress.followed} de {formatCount(total, 'partida', 'partidas')}
+      </span>
+      <div className="score">
+        <div className="score-track" aria-hidden="true">
+          <div className="score-fill score-fill-success" style={{ width: `${percent}%` }} />
+        </div>
+        <span className="score-value">{percent}%</span>
+      </div>
+    </div>
   )
 }

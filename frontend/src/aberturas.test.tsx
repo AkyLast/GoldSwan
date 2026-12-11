@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { App } from './App'
+import { repertoireProgress } from './openingParams'
 import type {
   IndexStatus,
   Position,
@@ -183,6 +184,101 @@ describe('Aberturas: ranking', () => {
     expect(ranking.params.get('time_class')).toBe('rapid')
     expect(lineOf(calls)).toContain('d2d4,d7d5')
     expect(board().boardOrientation).toBe('black')
+  })
+})
+
+describe('Aberturas: cartões do ranking', () => {
+  const opening = (family: string, line: { uci: string; san: string }[], extra = {}) => ({
+    family, eco: 'D00', games: 84, wins: 45, draws: 6, losses: 33, score: 0.5714, line, ...extra,
+  })
+  const D4 = [{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }]
+  const E4 = [{ uci: 'e2e4', san: 'e4' }, { uci: 'e7e5', san: 'e5' }]
+  const entry = (line: { uci: string; san: string }[], move: { uci: string; san: string }, followed: number, deviated: number) => ({
+    line, fen: 'x', move, opening: null, followed, deviated, updated_at: '2026-12-08T14:30:00Z',
+  })
+  const ranking = (repertoire?: unknown) => stubApi((call) => {
+    if (call.path === '/api/openings/ranking') return { color: 'white', index: IDLE, openings: [opening("Queen's Pawn Game", D4), opening("King's Pawn Game", E4, { eco: 'C20' })] }
+    if (call.path === '/api/repertoire') return repertoire === undefined ? new Response('{}', { status: 500 }) : repertoire
+    return undefined
+  })
+
+  it('cada família é um cartão com miniatura da linha principal, partidas, V/E/D e aproveitamento', async () => {
+    ranking({ color: 'white', index: IDLE, entries: [] })
+    renderApp('/aberturas?color=white')
+    const list = await screen.findByRole('list', { name: 'Ranking de aberturas' })
+    const cards = within(list).getAllByRole('listitem')
+    expect(cards).toHaveLength(2)
+    expect(within(cards[0]).getByRole('link', { name: "Queen's Pawn Game" })).toBeInTheDocument()
+    expect(within(cards[0]).getByText('D00 · 1. d4 d5')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('84 partidas')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('45 vitórias, 6 empates, 33 derrotas')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('57%')).toBeInTheDocument()
+    expect(within(cards[0]).getByRole('img', { name: /^Posição da linha principal de Queen's Pawn Game\./ })).toBeInTheDocument()
+    const boards = ((Chessboard as any).calls as any[]).filter((options) => options.position?.includes('3p4'))
+    expect(boards.length).toBeGreaterThan(0)
+    expect(boards[0].position).toBe('rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2')
+    expect(boards[0].showNotation).toBe(false)
+  })
+
+  it('a miniatura fica do lado de quem joga', async () => {
+    stubApi((call) =>
+      call.path === '/api/openings/ranking'
+        ? { color: 'black', index: IDLE, openings: [opening('Sicilian Defense', [{ uci: 'e2e4', san: 'e4' }, { uci: 'c7c5', san: 'c5' }])] }
+        : call.path === '/api/repertoire' ? { color: 'black', index: IDLE, entries: [] } : undefined,
+    )
+    renderApp('/aberturas?color=black')
+    await screen.findByRole('list', { name: 'Ranking de aberturas' })
+    const mini = ((Chessboard as any).calls as any[]).filter((options) => options.position?.includes('2p5'))
+    expect(mini.at(-1).boardOrientation).toBe('black')
+  })
+
+  it('barra do repertório: soma as marcas que casam com a linha da abertura e ignora as de outra', async () => {
+    ranking({
+      color: 'white', index: IDLE,
+      entries: [
+        entry([], { uci: 'd2d4', san: 'd4' }, 60, 20),
+        entry(D4, { uci: 'c1f4', san: 'Bf4' }, 24, 15),
+        entry([], { uci: 'e2e4', san: 'e4' }, 5, 5),
+        entry([{ uci: 'g1f3', san: 'Nf3' }], { uci: 'd7d5', san: 'd5' }, 99, 99),
+      ],
+    })
+    renderApp('/aberturas?color=white')
+    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
+    await waitFor(() => expect(within(cards[0]).getByText('Repertório seguido em 84 de 119 partidas')).toBeInTheDocument())
+    expect(within(cards[0]).getByText('71%')).toBeInTheDocument()
+    expect(within(cards[1]).getByText('Repertório seguido em 5 de 10 partidas')).toBeInTheDocument()
+    expect(within(cards[1]).getByText('50%')).toBeInTheDocument()
+  })
+
+  it('sem marcas dessa abertura diz isso; marca sem partidas não inventa percentual', async () => {
+    ranking({ color: 'white', index: IDLE, entries: [entry([], { uci: 'd2d4', san: 'd4' }, 0, 0)] })
+    renderApp('/aberturas?color=white')
+    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
+    await waitFor(() => expect(within(cards[1]).getByText('Sem lance marcado no repertório.')).toBeInTheDocument())
+    expect(within(cards[0]).getByText('1 lance marcado no repertório, ainda sem partidas.')).toBeInTheDocument()
+    expect(within(cards[0]).queryByText(/Repertório seguido/)).toBeNull()
+    expect(cards[0].querySelectorAll('.score-value')).toHaveLength(1)
+  })
+
+  it('se o repertório não carrega, os cartões aparecem sem a barra', async () => {
+    ranking()
+    renderApp('/aberturas?color=white')
+    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
+    await act(async () => {})
+    expect(within(cards[0]).queryByText(/Repertório|repertório/)).toBeNull()
+    expect(within(cards[0]).getByRole('link', { name: "Queen's Pawn Game" })).toBeInTheDocument()
+  })
+
+  it('repertoireProgress compara caminhos nos dois sentidos', () => {
+    const marks = [
+      entry([], { uci: 'd2d4', san: 'd4' }, 1, 2),
+      entry(D4, { uci: 'c1f4', san: 'Bf4' }, 3, 4),
+      entry([{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }], { uci: 'g8f6', san: 'Nf6' }, 5, 6),
+      entry([], { uci: 'e2e4', san: 'e4' }, 100, 100),
+    ] as never
+    expect(repertoireProgress(['d2d4', 'd7d5'], marks)).toEqual({ marks: 3, followed: 9, deviated: 12 })
+    expect(repertoireProgress(['e2e4'], marks)).toEqual({ marks: 1, followed: 100, deviated: 100 })
+    expect(repertoireProgress(['c2c4'], marks)).toEqual({ marks: 0, followed: 0, deviated: 0 })
   })
 })
 
