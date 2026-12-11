@@ -52,7 +52,10 @@ export function EvalBar({
         role={pending ? 'status' : 'img'}
         aria-label={pending ? 'Avaliação da posição: calculando' : 'Avaliação da posição: indisponível'}
       >
-        <div className={`eval-bar eval-bar-${orientation}${pending ? ' eval-bar-pending' : ''}`} aria-hidden="true" />
+        <div
+          className={`eval-bar eval-bar-${orientation} eval-bar-neutral${pending ? ' eval-bar-pending' : ''}`}
+          aria-hidden="true"
+        />
         {showChance && (
           <span className="eval-bar-caption" aria-hidden="true">
             {text}

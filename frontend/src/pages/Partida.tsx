@@ -187,6 +187,11 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
       ? move.fen_before
       : move.fen_after
   const shownEval = !analyzed ? null : move ? (showBefore ? move.eval_before : move.eval_after) : { cp: 0, mate: null }
+  const serverChance = analyzed && move ? (showBefore ? move.win_chance_before : move.win_chance_after) : null
+  const userChance =
+    serverChance === null || !move ? serverChance : move.by_user ? serverChance : 100 - serverChance
+  const barCp = shownEval && game.color === 'black' && shownEval.cp !== null ? -shownEval.cp : shownEval?.cp
+  const barMate = shownEval && game.color === 'black' && shownEval.mate !== null ? -shownEval.mate : shownEval?.mate
   const [showClasses, setShowClasses] = useShowClasses()
   const classified = Boolean(move?.classification) && showClasses
   const tone: SquareHighlight['tone'] = classified ? 'class' : move?.classification ? 'error' : 'move'
@@ -261,9 +266,11 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
             <div className="board-with-eval">
               <EvalBar
                 orientation={game.color}
-                status={shownEval ? 'ready' : 'unavailable'}
-                cp={shownEval?.cp}
-                mate={shownEval?.mate}
+                pov={game.color}
+                status={userChance !== null || shownEval ? 'ready' : 'unavailable'}
+                winPct={userChance}
+                cp={barCp}
+                mate={barMate}
               />
               <div className="board-slot">
                 <Board

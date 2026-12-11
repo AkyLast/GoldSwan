@@ -25,10 +25,55 @@ const bar = () => screen.getByRole('meter', { name: /Avaliação da posição/ }
 
 describe('Revisão: barra de avaliação', () => {
   const moves = [
-    gameMove({ ply: 1, eval_before: { cp: 20, mate: null }, eval_after: { cp: 150, mate: null }, classification: null }),
-    gameMove({ ply: 2, san: 'c5', uci: 'c7c5', eval_before: { cp: 150, mate: null }, eval_after: { cp: null, mate: 3 }, classification: null }),
-    gameMove({ ply: 3, san: 'Nf3', uci: 'g1f3', eval_before: { cp: null, mate: 3 }, eval_after: null, classification: null }),
+    gameMove({ ply: 1, eval_before: { cp: 20, mate: null }, eval_after: { cp: 150, mate: null }, win_chance_before: 51.8, win_chance_after: 63.5, classification: null }),
+    gameMove({ ply: 2, san: 'c5', uci: 'c7c5', by_user: false, eval_before: { cp: 150, mate: null }, eval_after: { cp: null, mate: 3 }, win_chance_before: 36.5, win_chance_after: 0, classification: null }),
+    gameMove({ ply: 3, san: 'Nf3', uci: 'g1f3', eval_before: { cp: null, mate: 3 }, eval_after: null, win_chance_before: 100, win_chance_after: null, classification: null }),
   ]
+  const asBlack = (list: typeof moves) => list.map((m) => ({ ...m, by_user: !m.by_user }))
+  const mating = (color: 'white' | 'black', byUser: boolean) =>
+    gameMove({
+      ply: color === 'white' ? 1 : 2,
+      color,
+      by_user: byUser,
+      eval_before: { cp: null, mate: color === 'white' ? 1 : -1 },
+      eval_after: { cp: null, mate: 0 },
+      win_chance_before: 100,
+      win_chance_after: 100,
+      classification: null,
+    })
+
+  it('xeque-mate no tabuleiro (mate 0): 100% para quem deu e 0% para quem levou, sem texto de mate', async () => {
+    stubGame(gameDetail({ moves: [mating('white', true)] }))
+    const first = renderApp('/partidas/1?ply=1')
+    await screen.findByRole('meter')
+    expect(bar()).toHaveAttribute('aria-valuenow', '100')
+    expect(barText()).toBeUndefined()
+    expect(screen.queryByText(/M0/)).toBeNull()
+    first.unmount()
+
+    stubGame(gameDetail({ moves: [gameMove({ ply: 1 }), mating('black', false)] }))
+    const second = renderApp('/partidas/1?ply=2')
+    await screen.findByRole('meter')
+    expect(bar()).toHaveAttribute('aria-valuenow', '0')
+    expect(screen.queryByText(/M0/)).toBeNull()
+    second.unmount()
+
+    stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves: [gameMove({ ply: 1, by_user: false }), mating('black', true)] }))
+    renderApp('/partidas/1?ply=2')
+    await screen.findByRole('meter')
+    expect(bar()).toHaveAttribute('aria-valuenow', '100')
+  })
+
+  it('a barra usa a chance pronta do servidor, do ponto de vista do usuário', async () => {
+    stubGame(
+      gameDetail({
+        moves: [gameMove({ ply: 1, eval_after: { cp: 10, mate: null }, win_chance_after: 71, classification: null })],
+      }),
+    )
+    renderApp('/partidas/1?ply=1')
+    await screen.findByRole('meter')
+    expect(bar()).toHaveAttribute('aria-valuenow', '71')
+  })
 
   it('mostra 0,0 na posição inicial e acompanha o lance em que a revisão está', async () => {
     stubGame(gameDetail({ moves }))
@@ -50,7 +95,7 @@ describe('Revisão: barra de avaliação', () => {
   })
 
   it('é sempre do ponto de vista de quem joga: de pretas o valor troca de sinal', async () => {
-    stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves }))
+    stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves: asBlack(moves) }))
     renderApp('/partidas/1?ply=1')
     await screen.findByRole('meter')
     expect(barText()).toBe('-1,5')
@@ -62,12 +107,14 @@ describe('Revisão: barra de avaliação', () => {
     renderApp('/partidas/1?ply=3')
     expect(await screen.findByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
     expect(screen.queryByRole('meter')).toBeNull()
+    expect(document.querySelector('.eval-bar')).toHaveClass('eval-bar-neutral')
+    expect(screen.getByText('Sem avaliação')).toBeInTheDocument()
   })
 
   it('numa classificação, "ver antes do lance" mostra a avaliação de antes', async () => {
     stubGame(
       gameDetail({
-        moves: [gameMove({ ply: 1, eval_before: { cp: 20, mate: null }, eval_after: { cp: -300, mate: null }, classification: 'blunder' })],
+        moves: [gameMove({ ply: 1, eval_before: { cp: 20, mate: null }, eval_after: { cp: -300, mate: null }, win_chance_before: 51.8, win_chance_after: 24.9, classification: 'blunder' })],
       }),
     )
     renderApp('/partidas/1?ply=1')

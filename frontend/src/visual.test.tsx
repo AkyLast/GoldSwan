@@ -406,3 +406,19 @@ describe('Selo de classe no tabuleiro', () => {
     for (const id of CLASS_ORDER) expect(tokens).toMatch(new RegExp(`--color-class-${id}:`))
   })
 })
+
+describe('Barra de avaliação: estados e contraste', () => {
+  it('sem avaliação a barra é neutra, uma cor só, sem a cor escura de um lado', () => {
+    const play = css('play.css')
+    expect(play).toMatch(/\.eval-bar-neutral\s*\{\s*background-color:\s*var\(--color-track\)/)
+    const { container } = render(<EvalBar orientation="white" status="unavailable" />)
+    expect(container.querySelector('.eval-bar')).toHaveClass('eval-bar-neutral')
+    expect(container.querySelector('.eval-bar-fill')).toBeNull()
+  })
+
+  it('a metade clara tem contorno escuro: aparece sobre o fundo claro do tema', () => {
+    expect(css('play.css')).toMatch(/\.eval-bar\s*\{[^}]*border:\s*2px solid var\(--color-eval-black\)/)
+    expect(contrast(token('color-eval-black'), token('color-bg'))).toBeGreaterThanOrEqual(3)
+    expect(contrast(token('color-eval-white'), token('color-eval-black'))).toBeGreaterThanOrEqual(3)
+  })
+})

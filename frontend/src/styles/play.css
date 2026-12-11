@@ -17,13 +17,17 @@
   min-height: 160px;
   overflow: hidden;
   background: var(--color-eval-black);
-  border: 1px solid var(--color-border);
+  border: 2px solid var(--color-eval-black);
   border-radius: 6px;
 }
 
 /* A cor do usuário ocupa a parte de baixo; o resto é a cor do adversário. */
 .eval-bar-black {
   background: var(--color-eval-white);
+}
+
+.eval-bar-neutral {
+  background-color: var(--color-track);
 }
 
 .eval-bar-fill {
