@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RULES,
   THREE_MOVES,
+  best,
   childPending,
   childReady,
   evals,
@@ -50,9 +51,21 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     expect(items[0]).toHaveTextContent('55,6%')
     expect(items[0]).toHaveTextContent('Melhor do motor')
     expect(items[1]).toHaveTextContent('Melhor do motor')
-    expect(items[1]).toHaveTextContent('0,4 pontos abaixo do melhor')
+    expect(items[1]).not.toHaveTextContent('abaixo do melhor')
+    expect(items[1]).toHaveAttribute('title', 'Perda em relação ao melhor lance: 0,4 ponto')
     expect(items[2]).not.toHaveTextContent('Melhor do motor')
-    expect(items[2]).toHaveTextContent('Perde 2,4 pontos em relação ao melhor')
+    expect(items[2]).toHaveTextContent('Perde 2,4 pontos')
+  })
+
+  it('o cartão segue a regra da coluna: perda abaixo de rules.notable_loss não é escrita', async () => {
+    const position = ready({
+      best_moves: [best(1, 'e2e4', 'e4', 55.6, 0), best(2, 'd2d4', 'd4', 54.5, 1.1), best(3, 'c2c4', 'c4', 53.2, 2)],
+    })
+    stubTreeApi({ position: () => treePosition(position, THREE_MOVES), evalsFor: () => evals(position, []) })
+    renderTree()
+    const items = within(await screen.findByRole('list', { name: 'Melhores lances do motor' })).getAllByRole('listitem')
+    expect(items[1]).not.toHaveTextContent(/Perde|perde/)
+    expect(items[2]).toHaveTextContent('Perde 2,0 pontos')
   })
 
   it('de pretas, quem joga na posição é o adversário: o título e a nota dizem isso', async () => {
@@ -62,7 +75,7 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     })
     renderTree()
     expect(await screen.findByText(/Os melhores lances do adversário/)).toBeInTheDocument()
-    expect(await screen.findByText('O adversário perde 2,4 pontos em relação ao melhor')).toBeInTheDocument()
+    expect(await screen.findByText('O adversário perde 2,4 pontos')).toBeInTheDocument()
   })
 
   it('a posição pendente vira pronta pelo polling, sem repetir depois de completa', async () => {
@@ -100,7 +113,7 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     renderTree()
     const bar = await screen.findByRole('meter')
     expect(bar).toHaveAttribute('aria-valuetext', expect.stringContaining('xeque-mate, o adversário vence'))
-    expect(screen.getByText('Xeque-mate: o adversário vence')).toBeInTheDocument()
+    expect(screen.getByText('Xeque-mate')).toHaveClass('eval-bar-caption-terminal')
     expect(screen.getByText('Xeque-mate, o adversário vence.')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Melhores lances do motor' })).toBeNull()
   })
@@ -109,7 +122,8 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     const stale = ready({ cp: 0, mate: null, win_pct: 50, terminal: 'stalemate', source: 'rules', depth: 0, best_moves: [] })
     stubTreeApi({ position: () => treePosition(stale, []), evalsFor: () => evals(stale, []) })
     renderTree()
-    expect(await screen.findByText('Afogamento: empate')).toBeInTheDocument()
+    expect(await screen.findByText('Afogamento, empate.')).toBeInTheDocument()
+    expect(screen.getByText('Afogamento')).toHaveClass('eval-bar-caption-terminal')
   })
 
   it('mate a favor "M5" e mate contra "-M3", do ponto de vista do usuário', async () => {
@@ -117,7 +131,7 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     stubTreeApi({ position: () => treePosition(mateFor, []), evalsFor: () => evals(mateFor, []) })
     const { unmount } = renderTree()
     expect(await screen.findByRole('meter')).toHaveTextContent('M5')
-    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', expect.stringContaining('chance de vitória 100%'))
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', expect.stringContaining('chance de vitória 100,0%'))
     unmount()
 
     const mateAgainst = ready({ cp: null, mate: -3, win_pct: 0 })
@@ -131,18 +145,24 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     let fail = true
     const api = stubTreeApi({
       position: () => treePosition(pending(), THREE_MOVES),
-      evalsFor: () =>
+      evalsFor: (call) =>
         fail
           ? json({ error: { code: 'internal_error', message: 'Erro interno.' } }, 500)
-          : evals(ready(), THREE_MOVES.map((m) => childReady(m.uci, m.san, true))),
+          : evals(
+              ready(),
+              (call.params.get('moves') ?? '').split(',').filter(Boolean).map((uci) => childReady(uci, uci, true)),
+            ),
     })
     renderTree()
     expect(await screen.findByText(/O motor está demorando/)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
+    // Passa o tempo em que os lances visíveis são escolhidos: parado por erro, nada é pedido sozinho.
+    await quiet(500)
+    expect(api.evalsCalls()).toHaveLength(1)
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(await screen.findByRole('meter')).toHaveTextContent('+0,6')
-    expect(api.evalsCalls()).toHaveLength(2)
+    expect(api.evalsCalls().length).toBeGreaterThan(1)
   })
 
   it('desiste depois de 60 s sem terminar e oferece tentar de novo', async () => {
@@ -158,6 +178,96 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     expect(calls).toBeLessThan(8)
     await quiet(600)
     expect(api.evalsCalls()).toHaveLength(calls)
+  })
+})
+
+describe('Árvore com o motor: depois de desistir', () => {
+  const stuck = () =>
+    stubTreeApi({
+      position: () => treePosition(ready(), THREE_MOVES),
+      evalsFor: () => evals(ready(), [childReady('e2e4', 'e4', true), childPending('d2d4', 'd4'), childPending('a2a3', 'a3')], false),
+    })
+
+  it('com a posição pronta e filhos que não terminam: aviso, "Tentar de novo" e células sem "calculando"', async () => {
+    let clock = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 20_000))
+    const api = stuck()
+    renderTree()
+    expect(await screen.findByText(/O motor não respondeu a todos os lances/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument()
+    await waitFor(() => expect(row(/1\. d4/)).toHaveTextContent('O motor não respondeu'))
+    expect(row(/1\. d4/)).not.toHaveTextContent('Calculando')
+    expect(row(/1\. e4/)).toHaveTextContent('Motor, depois do lance')
+    const calls = api.evalsCalls().length
+    await quiet(700)
+    expect(api.evalsCalls()).toHaveLength(calls)
+  })
+
+  it('a barra fica cinza ao desistir e "Tentar de novo" leva o foco para o título do cartão', async () => {
+    let clock = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 20_000))
+    stubTreeApi({ position: () => treePosition(pending(), THREE_MOVES), evalsFor: () => evals(pending(), [], false) })
+    renderTree()
+    await screen.findByText(/O motor está demorando/)
+    expect(screen.getByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Avaliação da posição: calculando' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    expect(screen.getByRole('heading', { name: 'O que o motor acha' })).toHaveFocus()
+  })
+
+  it('depois de um erro, rolar a tabela não volta a consultar sem "Tentar de novo"', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    const api = stubTreeApi({
+      position: () => treePosition(pending(), THREE_MOVES),
+      evalsFor: () => json({ error: { code: 'internal_error', message: 'Erro interno.' } }, 500),
+    })
+    renderTree()
+    await screen.findByText(/O motor está demorando/)
+    expect(api.evalsCalls()).toHaveLength(1)
+    await waitFor(() => expect(FakeObserver.instances.at(-1)!.targets.size).toBe(3))
+    FakeObserver.instances.at(-1)!.show(['e2e4', 'd2d4'])
+    await quiet(900)
+    expect(api.evalsCalls()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
+    await waitFor(() => expect(api.evalsCalls()).toHaveLength(2))
+  })
+
+  it('o prazo de 60 s é da posição: rolar a tabela enquanto espera não o recomeça', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    let clock = 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    const api = stuck()
+    renderTree()
+    await waitFor(() => expect(FakeObserver.instances.at(-1)!.targets.size).toBe(3))
+    FakeObserver.instances.at(-1)!.show(['e2e4', 'd2d4'])
+    await waitFor(() => expect(api.evalsCalls().length).toBeGreaterThan(0))
+    clock += 40_000
+    FakeObserver.instances.at(-1)!.show(['e2e4', 'd2d4', 'a2a3'])
+    await quiet(700)
+    expect(screen.queryByText(/O motor não respondeu a todos os lances/)).toBeNull()
+    clock += 30_000
+    expect(await screen.findByText(/O motor não respondeu a todos os lances/)).toBeInTheDocument()
+  })
+
+  it('um lance truncado com loss nulo, numa resposta completa, não é pedido de novo ao rolar', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    const api = stubTreeApi({
+      position: () => treePosition(ready(), THREE_MOVES),
+      evalsFor: (call) =>
+        evals(
+          ready(),
+          (call.params.get('moves') ?? '').split(',').filter(Boolean).map((uci) =>
+            childReady(uci, uci, true, { loss: null, best: null, truncated: true }),
+          ),
+        ),
+    })
+    renderTree()
+    await waitFor(() => expect(FakeObserver.instances.at(-1)!.targets.size).toBe(3))
+    FakeObserver.instances.at(-1)!.show(['e2e4'])
+    await waitFor(() => expect(api.evalsCalls()).toHaveLength(1))
+    FakeObserver.instances.at(-1)!.show(['e2e4', 'd2d4'])
+    await waitFor(() => expect(api.evalsCalls()).toHaveLength(2))
+    expect(api.evalsCalls()[1].params.get('moves')).toBe('d2d4')
   })
 })
 
@@ -186,7 +296,7 @@ describe('Árvore com o motor: a coluna e o selo de cada lance', () => {
     await waitFor(() => expect(row(/1\. e4/)).toHaveTextContent('Perde 2,3 pontos'))
     expect(row(/1\. d4/)).toHaveTextContent('+0,1')
     expect(row(/1\. d4/)).not.toHaveTextContent('Perde')
-    expect(row(/1\. d4/).querySelector('.eval-value')).toHaveAttribute('title', expect.stringContaining('1,9 pontos'))
+    expect(row(/1\. d4/).querySelector('.eval-value')).toHaveAttribute('title', expect.stringContaining('1,9 ponto'))
   })
 
   it('o corte vem de rules, não do front: com notable_loss 3, perder 2,3 não ganha selo', async () => {

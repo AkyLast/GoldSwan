@@ -26,20 +26,6 @@ interface Args {
   visible: string[]
 }
 
-/** Espera `ms`, ou acaba na hora se for cancelado. */
-function wait(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve()
-    const timer = setTimeout(done, ms)
-    function done() {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', done)
-      resolve()
-    }
-    signal.addEventListener('abort', done)
-  })
-}
-
 /**
  * Barra e coluna de avaliação da árvore. Parte do `eval` que veio com a posição e repete
  * `GET /api/openings/position/evals` (a cada `retry_after_ms`) só enquanto houver o que esperar:
@@ -53,6 +39,9 @@ export function useTreeEval({ color, line, initial, visible }: Args) {
   const settled = useRef({ key: '', ucis: new Set<string>() })
   // O estado da posição segundo o último /evals, lido pelo laço sem reiniciá-lo a cada resposta.
   const positionStatus = useRef({ key: '', status: '' })
+  // Por posição: `halted` (erro ou 60 s) só sai com "Tentar de novo"; `since` é quando a espera começou e só zera
+  // quando uma resposta completa, então rolar a tabela não adia a desistência.
+  const control = useRef<{ key: string; halted: boolean; since: number | null }>({ key: '', halted: false, since: null })
 
   const own = state.key === key ? state : null
   // O que o /evals trouxe vale mais que um `pending` antigo de /position, mas nunca o contrário.
@@ -65,18 +54,30 @@ export function useTreeEval({ color, line, initial, visible }: Args) {
   const visibleKey = visible.join(',')
   const initialStatus = initial?.status
 
+  // O laço lê os lances visíveis daqui a cada volta: rolar a tabela nunca o reinicia nem aborta uma chamada em curso.
+  const visibleRef = useRef(visible)
+  useEffect(() => {
+    visibleRef.current = visible
+  })
+  // Acorda o laço (ou o liga, se estava parado) quando os lances visíveis mudam.
+  const nudge = useRef<(() => void) | null>(null)
+
   useEffect(() => {
     if (!initialStatus || initialStatus === 'unavailable') return
     if (settled.current.key !== key) settled.current = { key, ucis: new Set() }
     if (positionStatus.current.key !== key) positionStatus.current = { key, status: '' }
+    if (control.current.key !== key) control.current = { key, halted: false, since: null }
+    if (control.current.halted) return
     if (positionStatus.current.status === 'unavailable') return
-    const positionKnown = initialStatus === 'ready' || positionStatus.current.status === 'ready'
-    const ucis = visibleKey ? visibleKey.split(',') : []
-    if (positionKnown && unsettledMoves(ucis, settled.current.ucis).length === 0) return
 
     const controller = new AbortController()
     const { signal } = controller
-    const started = Date.now()
+    let running = false
+    let wake: (() => void) | null = null
+
+    const positionKnown = () => initialStatus === 'ready' || positionStatus.current.status === 'ready'
+    const wanted = () => unsettledMoves(visibleRef.current, settled.current.ucis)
+    const needed = () => positionStatus.current.status !== 'unavailable' && (!positionKnown() || wanted().length > 0)
 
     const apply = (response: PositionEvals, final: boolean) => {
       positionStatus.current = { key, status: response.position.status }
@@ -98,41 +99,79 @@ export function useTreeEval({ color, line, initial, visible }: Args) {
       })
     }
 
+    const halt = (phase: 'error' | 'gave-up', error: ApiError | null) => {
+      control.current.halted = true
+      setState((current) => ({
+        ...(current.key === key ? current : { ...EMPTY, key }),
+        phase,
+        error,
+      }))
+    }
+
     async function run() {
-      while (!signal.aborted) {
-        const ask = unsettledMoves(ucis, settled.current.ucis)
-        let response: PositionEvals
-        try {
-          response = await getPositionEvals(
-            { color, ...(line && { line }), ...(ask.length > 0 && { moves: ask.join(',') }) },
-            signal,
-          )
-        } catch (caught) {
+      if (running) return
+      running = true
+      if (control.current.since === null) control.current.since = Date.now()
+      try {
+        while (!signal.aborted && !control.current.halted && needed()) {
+          const ask = wanted()
+          let response: PositionEvals
+          try {
+            response = await getPositionEvals(
+              { color, ...(line && { line }), ...(ask.length > 0 && { moves: ask.join(',') }) },
+              signal,
+            )
+          } catch (caught) {
+            if (!signal.aborted) halt('error', toApiError(caught))
+            return
+          }
           if (signal.aborted) return
-          setState((current) => ({
-            ...(current.key === key ? current : { ...EMPTY, key }),
-            phase: 'error',
-            error: toApiError(caught),
-          }))
-          return
+          apply(response, response.complete)
+          if (response.complete) {
+            control.current.since = null
+            if (!needed()) return
+            // Só volta já se rolaram lances novos durante a chamada; o resto da espera é a de sempre.
+            if (wanted().some((uci) => !ask.includes(uci))) continue
+          } else if (Date.now() - (control.current.since ?? Date.now()) >= GIVE_UP_MS) {
+            halt('gave-up', null)
+            return
+          }
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(done, retryDelay(response.retry_after_ms))
+            function done() {
+              clearTimeout(timer)
+              signal.removeEventListener('abort', done)
+              wake = null
+              resolve()
+            }
+            wake = done
+            signal.addEventListener('abort', done)
+          })
         }
-        if (signal.aborted) return
-        apply(response, response.complete)
-        if (response.complete) return
-        if (Date.now() - started >= GIVE_UP_MS) {
-          setState((current) => (current.key === key ? { ...current, phase: 'gave-up' } : current))
-          return
-        }
-        await wait(retryDelay(response.retry_after_ms), signal)
+      } finally {
+        running = false
       }
     }
-    void run()
-    return () => controller.abort()
-  }, [key, color, line, visibleKey, initialStatus, attempt])
+
+    nudge.current = () => {
+      if (running) wake?.()
+      else if (!control.current.halted && needed()) void run()
+    }
+    if (needed()) void run()
+    return () => {
+      controller.abort()
+      nudge.current = null
+    }
+  }, [key, color, line, initialStatus, attempt])
+
+  useEffect(() => {
+    nudge.current?.()
+  }, [visibleKey])
 
   const retry = useCallback(() => {
     settled.current = { key: '', ucis: new Set() }
     positionStatus.current = { key: '', status: '' }
+    control.current = { key: '', halted: false, since: null }
     setState(EMPTY)
     setAttempt((n) => n + 1)
   }, [])

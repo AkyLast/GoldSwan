@@ -76,6 +76,7 @@ export function Study({ color, filters, position, move, page, version, observe }
     items: engine.items,
     rules: engine.rules,
     requested: rows.visible,
+    stalled: engine.phase === 'gave-up' || engine.phase === 'error',
     rowRef: rows.rowRef,
   }
 

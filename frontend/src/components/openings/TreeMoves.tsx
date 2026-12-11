@@ -13,6 +13,8 @@ export interface TreeEngine {
   rules: EvalRules | null
   /** Os lances que a tela está pedindo ao servidor agora (visíveis, até 12). */
   requested: readonly string[]
+  /** A espera acabou (60 s ou erro): lance pendente vira "o motor não respondeu". */
+  stalled: boolean
   /** `ref` de cada linha, para saber quais estão na tela. */
   rowRef: (uci: string) => (element: Element | null) => void
 }
@@ -148,6 +150,7 @@ function MoveTable({
                       item={engine!.items[move.uci]}
                       requested={engine!.requested.includes(move.uci)}
                       rules={engine!.rules}
+                      stalled={engine!.stalled}
                     />
                   </td>
                 )}
@@ -220,6 +223,7 @@ function MoveItems({
                   item={engine.items[move.uci]}
                   requested={engine.requested.includes(move.uci)}
                   rules={engine.rules}
+                  stalled={engine.stalled}
                 />
               </p>
             )}
