@@ -3,7 +3,8 @@ import type { MoveEvalItem } from './api/types'
 import {
   GIVE_UP_MS,
   MAX_EVAL_MOVES,
-  bestMoveNote,
+  formatPoints,
+  lossSeal,
   evalText,
   formatLoss,
   isSettledMove,
@@ -27,7 +28,7 @@ describe('moveSeal', () => {
   it('o limite é notable_loss, inclusive: 2,0 escreve, 1,9 não', () => {
     expect(moveSeal(item(2, true), rules)).toEqual({ kind: 'loss', text: 'Perde 2,0 pontos' })
     expect(moveSeal(item(1.9, true), rules)).toBeNull()
-    expect(moveSeal(item(1.9, true), { best_loss: 0.5, notable_loss: 1.5 })?.text).toBe('Perde 1,9 pontos')
+    expect(moveSeal(item(1.9, true), { best_loss: 0.5, notable_loss: 1.5 })?.text).toBe('Perde 1,9 ponto')
   })
 
   it('lance do adversário: a perda é dele, o texto diz isso', () => {
@@ -66,13 +67,38 @@ describe('evalText', () => {
   })
 })
 
-describe('bestMoveNote', () => {
-  it('o 1º e os empates exatos não têm nota; os outros dizem a perda por quem joga', () => {
-    expect(bestMoveNote({ rank: 1, loss: 0, best: true }, true)).toBeNull()
-    expect(bestMoveNote({ rank: 2, loss: 0, best: true }, true)).toBeNull()
-    expect(bestMoveNote({ rank: 2, loss: 0.4, best: true }, true)).toBe('0,4 pontos abaixo do melhor')
-    expect(bestMoveNote({ rank: 3, loss: 1.1, best: false }, true)).toBe('Perde 1,1 pontos em relação ao melhor')
-    expect(bestMoveNote({ rank: 3, loss: 1.1, best: false }, false)).toBe('O adversário perde 1,1 pontos em relação ao melhor')
+describe('lossSeal: a regra única do selo (coluna Motor e cartão de melhores lances)', () => {
+  it('abaixo de notable_loss nada é escrito, nem para quem não é o melhor', () => {
+    expect(lossSeal(1.1, false, true, rules)).toBeNull()
+    expect(lossSeal(0.8, false, true, rules)).toBeNull()
+    expect(lossSeal(1.9, false, false, rules)).toBeNull()
+  })
+
+  it('a partir de notable_loss escreve a perda de quem jogou', () => {
+    expect(lossSeal(2.4, false, true, rules)).toEqual({ kind: 'loss', text: 'Perde 2,4 pontos' })
+    expect(lossSeal(2.4, false, false, rules)).toEqual({ kind: 'opponent-loss', text: 'O adversário perde 2,4 pontos' })
+  })
+
+  it('best verdadeiro é "melhor do motor" mesmo com perda; sem loss ou sem rules, nada', () => {
+    expect(lossSeal(0.4, true, true, rules)).toEqual({ kind: 'best', text: 'Melhor do motor' })
+    expect(lossSeal(0, true, false, rules)?.kind).toBe('best')
+    expect(lossSeal(null, true, true, rules)).toBeNull()
+    expect(lossSeal(5, false, true, null)).toBeNull()
+  })
+
+  it('o corte vem de rules', () => {
+    expect(lossSeal(1.1, false, true, { best_loss: 0.5, notable_loss: 1 })?.text).toBe('Perde 1,1 ponto')
+    expect(lossSeal(1.1, false, true, { best_loss: 0.5, notable_loss: 1.2 })).toBeNull()
+  })
+})
+
+describe('formatPoints', () => {
+  it('o plural começa em 2', () => {
+    expect(formatPoints(0.8)).toBe('0,8 ponto')
+    expect(formatPoints(1)).toBe('1,0 ponto')
+    expect(formatPoints(1.9)).toBe('1,9 ponto')
+    expect(formatPoints(2)).toBe('2,0 pontos')
+    expect(formatPoints(8.9)).toBe('8,9 pontos')
   })
 })
 

@@ -7,7 +7,7 @@ import {
   winPercent,
   type EvalInput,
 } from '../evaluation'
-import { formatChance } from '../chess'
+import { formatChance, formatChanceExact } from '../chess'
 
 export type EvalBarStatus = 'ready' | 'pending' | 'unavailable'
 
@@ -82,7 +82,7 @@ export function EvalBar({
   const rounded = Math.round(percent)
   const value = formatEval(view)
   const side = percent >= 50 ? 'fill' : 'track'
-  const chance = formatChance(precise ? percent : rounded)
+  const chance = precise ? formatChanceExact(percent) : formatChance(rounded)
   const label = terminal ? TERMINAL_LABEL[terminal] : null
   const spoken = label
     ? `${label.toLowerCase()}, ${terminalOutcome(percent)}, chance de vitória ${chance}`
@@ -108,8 +108,8 @@ export function EvalBar({
         )}
       </div>
       {showChance && (
-        <span className="eval-bar-caption" aria-hidden="true">
-          {label ? `${label}: ${terminalOutcome(percent)}` : `chance de vitória ${chance}`}
+        <span className={`eval-bar-caption${label ? ' eval-bar-caption-terminal' : ''}`} aria-hidden="true">
+          {label ?? `chance de vitória ${chance}`}
         </span>
       )}
     </div>

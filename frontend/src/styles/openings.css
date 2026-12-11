@@ -164,13 +164,7 @@
 }
 
 .tree-col-actions .button-link {
-  min-height: 36px;
-}
-
-@media (pointer: coarse) {
-  .tree-col-actions .button-link {
-    min-height: var(--size-target);
-  }
+  min-height: var(--size-target);
 }
 
 /* As duas ações empilhadas: com a coluna Motor a tabela não cabe em uma linha. */
@@ -276,10 +270,6 @@
 .engine-chance {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-}
-
-.engine-note {
-  flex: 1 1 100%;
 }
 
 .engine-waiting {

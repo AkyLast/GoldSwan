@@ -90,6 +90,11 @@
   overflow-wrap: break-word;
 }
 
+/* "Xeque-mate" e "Afogamento" cabem na coluna da barra numa linha só; quem vence está na barra e no texto lido. */
+.eval-bar-caption-terminal {
+  white-space: nowrap;
+}
+
 @keyframes eval-pending {
   to {
     background-position: 22px 0;

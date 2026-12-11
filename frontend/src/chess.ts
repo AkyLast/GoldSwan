@@ -30,6 +30,11 @@ export function formatChance(value: number): string {
   return `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
 }
 
+/** Sempre com uma casa ("55,0%"), como o back manda `win_pct`. */
+export function formatChanceExact(value: number): string {
+  return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+}
+
 /** "1 imprecisão", "2 erros", "0 capivaradas" */
 export function errorCounts({ inaccuracies, mistakes, blunders }: NonNullable<GameItem['errors']>) {
   return {
