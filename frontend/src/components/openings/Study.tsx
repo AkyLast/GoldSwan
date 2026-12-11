@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   getPosition,
@@ -10,6 +10,8 @@ import type { Color, MoveRef, PeriodFilters, Position } from '../../api/types'
 import { uciSquares } from '../../chess'
 import { formatCount } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
+import { useTreeEval } from '../../hooks/useTreeEval'
+import { useVisibleRows } from '../../hooks/useVisibleRows'
 import {
   MAX_LINE,
   legalMoves,
@@ -19,10 +21,12 @@ import {
 } from '../../openingParams'
 import { Board } from '../Board'
 import { Card } from '../Card'
+import { EvalBar } from '../EvalBar'
 import { Loading } from '../Loading'
+import { EngineCard } from './EngineCard'
 import { PositionGames } from './PositionGames'
 import { TheoryExits } from './TheoryExits'
-import { TreeMoves } from './TreeMoves'
+import { TreeMoves, type TreeEngine } from './TreeMoves'
 import {
   RequestError,
   TheoryBadge,
@@ -46,10 +50,34 @@ export function Study({ color, filters, position, move, page, version, observe }
   const line = ucis.join(',')
   const positionKey = `${color}|${line}`
 
-  const query = { color, ...filters, ...(line && { line }) }
+  // A avaliação do motor só é pedida aqui, na tela da árvore (eval=on); nenhuma outra tela chama /position.
+  const query = { color, ...filters, ...(line && { line }), eval: 'on' as const }
   const resource = useLiveResource(true, JSON.stringify(query), version, () => getPosition(query))
   useObserveIndex(resource.data, observe)
   const data = resource.data
+
+  // Na ordem da tela: os jogados e, abaixo, a teoria que ainda não foi jogada.
+  const rowOrder = useMemo(
+    () => [...(data?.moves.filter((m) => m.games > 0) ?? []), ...(data?.moves.filter((m) => m.games === 0) ?? [])].map((m) => m.uci),
+    [data?.moves],
+  )
+  const rows = useVisibleRows(rowOrder)
+  const engine = useTreeEval({ color, line, initial: data?.eval, visible: data ? rows.visible : [] })
+  const engineView = engine.position
+  const engineOff = engineView?.status === 'unavailable'
+  const barStatus =
+    engineView?.status === 'ready'
+      ? 'ready'
+      : engineView?.status === 'unavailable' || engine.phase === 'gave-up' || engine.phase === 'error' || (data && !data.eval)
+        ? 'unavailable'
+        : 'pending'
+  const treeEngine: TreeEngine = {
+    enabled: Boolean(data) && !engineOff && data?.eval !== undefined,
+    items: engine.items,
+    rules: engine.rules,
+    requested: rows.visible,
+    rowRef: rows.rowRef,
+  }
 
   const legal = legalMoves(position.fen)
   const canAdvance = ucis.length < MAX_LINE
@@ -111,17 +139,31 @@ export function Study({ color, filters, position, move, page, version, observe }
             </p>
           )}
           <LinePath color={color} filters={filters} moves={position.moves} />
-          <Board
-            fen={position.fen}
-            orientation={color}
-            label={boardLabel}
-            highlights={
-              lastMove
-                ? Object.values(uciSquares(lastMove)).map((square) => ({ square, tone: 'move' }))
-                : []
-            }
-            onMove={canAdvance ? advance : undefined}
-          />
+          <div className="board-with-eval">
+            <EvalBar
+              orientation={color}
+              pov={color}
+              precise
+              status={barStatus}
+              cp={engineView?.status === 'ready' ? engineView.cp : undefined}
+              mate={engineView?.status === 'ready' ? engineView.mate : undefined}
+              winPct={engineView?.status === 'ready' ? engineView.win_pct : undefined}
+              terminal={engineView?.status === 'ready' ? engineView.terminal : null}
+            />
+            <div className="board-slot">
+              <Board
+                fen={position.fen}
+                orientation={color}
+                label={boardLabel}
+                highlights={
+                  lastMove
+                    ? Object.values(uciSquares(lastMove)).map((square) => ({ square, tone: 'move' }))
+                    : []
+                }
+                onMove={canAdvance ? advance : undefined}
+              />
+            </div>
+          </div>
           <div className="board-actions">
             <button
               type="button"
@@ -182,6 +224,17 @@ export function Study({ color, filters, position, move, page, version, observe }
                 </p>
               </Card>
 
+              {data.eval !== undefined && (
+                <EngineCard
+                  position={engineView}
+                  phase={engine.phase}
+                  ply={ply}
+                  userToMove={data.user_to_move}
+                  onRetry={engine.retry}
+                  onPlay={canAdvance ? advance : undefined}
+                />
+              )}
+
               {canMark && data.user_to_move && (
                 <Repertoire
                   mark={data.repertoire_move}
@@ -203,6 +256,7 @@ export function Study({ color, filters, position, move, page, version, observe }
           ply={ply}
           filtered={Object.keys(filters).length > 0}
           saving={repertoire.saving}
+          engine={treeEngine}
           onPlay={canAdvance ? advance : undefined}
           onMark={canMark && data.user_to_move ? mark : undefined}
           onShowGames={(uci) => {

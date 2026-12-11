@@ -32,14 +32,11 @@ function setup(moves: TreeMove[], extra: Partial<Parameters<typeof TreeMoves>[0]
 const table = () => screen.getByRole('table', { name: 'Lances jogados' })
 
 describe('Árvore de aberturas: tabela', () => {
-  it('tem as colunas do plano e uma coluna de avaliação reservada fora da leitura de tela', () => {
+  it('tem as colunas do plano; a coluna "Motor" só existe quando a árvore tem avaliação', () => {
     setup([move()])
     const headers = within(table()).getAllByRole('columnheader').map((th) => th.textContent)
     expect(headers).toEqual(['Lance', 'Partidas', 'Vitórias, empates e derrotas', 'Aproveitamento', 'Na base', 'Ações'])
-    const hidden = table().querySelectorAll('.tree-eval')
-    expect(hidden).toHaveLength(2)
-    hidden.forEach((cell) => expect(cell).toHaveAttribute('aria-hidden', 'true'))
-    expect(hidden[1]).toBeEmptyDOMElement()
+    expect(table().querySelector('.tree-eval')).toBeNull()
   })
 
   it('a barra diz as três contagens por extenso e mostra os números sem depender da cor', () => {
@@ -138,7 +135,7 @@ describe('Árvore de aberturas: estilo', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 700px)'))
     expect(phone).toMatch(/\.tree-table tr\s*\{[^}]*display:\s*flex/)
     expect(phone).toMatch(/\.tree-table thead\s*\{[^}]*position:\s*absolute[^}]*clip-path:\s*inset\(50%\)/)
-    expect(phone).toMatch(/\.tree-eval\s*\{\s*display:\s*none/)
+    expect(phone).toMatch(/\.tree-eval\s*\{\s*flex:\s*1 1 100%/)
     expect(css).toMatch(/\.tree-table\s*\{\s*min-width:\s*0/)
     expect(phone).toMatch(/\.tree-col-bar\s*\{\s*flex:\s*1 1 100%/)
     expect(phone).toMatch(/\.tree-col-score\s*\{[^}]*min-width:\s*0[^}]*white-space:\s*normal/)

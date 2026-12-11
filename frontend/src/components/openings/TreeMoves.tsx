@@ -1,9 +1,21 @@
-import type { Position, TreeMove } from '../../api/types'
+import type { EvalRules, MoveEvalItem, Position, TreeMove } from '../../api/types'
 import { formatChance } from '../../chess'
 import { formatCount, formatScore } from '../../format'
 import { plyNotation } from '../../openingParams'
 import { Card } from '../Card'
+import { MoveEvalContent } from './EngineCard'
 import { ResultBar, TheoryBadge, recordText } from './shared'
+
+/** O que a árvore sabe do motor; sem isto (ou com `enabled` falso) a coluna "Motor" não aparece. */
+export interface TreeEngine {
+  enabled: boolean
+  items: Record<string, MoveEvalItem>
+  rules: EvalRules | null
+  /** Os lances que a tela está pedindo ao servidor agora (visíveis, até 12). */
+  requested: readonly string[]
+  /** `ref` de cada linha, para saber quais estão na tela. */
+  rowRef: (uci: string) => (element: Element | null) => void
+}
 
 interface TreeMovesProps {
   position: Position
@@ -14,6 +26,7 @@ interface TreeMovesProps {
   onPlay?: (uci: string) => void
   onMark?: (uci: string) => void
   onShowGames: (uci: string) => void
+  engine?: TreeEngine
 }
 
 export function TreeMoves({ position, filtered, ...actions }: TreeMovesProps) {
@@ -54,7 +67,9 @@ function MoveTable({
   onPlay,
   onMark,
   onShowGames,
+  engine,
 }: Omit<TreeMovesProps, 'position' | 'filtered'> & { label: string; moves: TreeMove[] }) {
+  const withEngine = Boolean(engine?.enabled)
   return (
     <div className="tree-table-wrap">
       <table className="data-table tree-table" aria-label={label}>
@@ -67,7 +82,11 @@ function MoveTable({
             <th scope="col">Vitórias, empates e derrotas</th>
             <th scope="col">Aproveitamento</th>
             <th scope="col">Na base</th>
-            <th scope="col" className="tree-eval" aria-hidden="true" />
+            {withEngine && (
+              <th scope="col" className="tree-eval">
+                Motor<span className="visually-hidden">: avaliação depois do lance</span>
+              </th>
+            )}
             <th scope="col">
               <span className="visually-hidden">Ações</span>
             </th>
@@ -77,7 +96,7 @@ function MoveTable({
           {moves.map((move) => {
             const text = plyNotation(ply, move.san)
             return (
-              <tr key={move.uci}>
+              <tr key={move.uci} ref={engine?.rowRef(move.uci)}>
                 <th scope="row" className="tree-col-move">
                   <button
                     type="button"
@@ -118,7 +137,20 @@ function MoveTable({
                 <td className="tree-col-theory">
                   <TheoryBadge inTheory={move.in_theory} />
                 </td>
-                <td className="tree-eval" aria-hidden="true" />
+                {withEngine && (
+                  <td className="tree-eval">
+                    {engine!.items[move.uci] || engine!.requested.includes(move.uci) ? (
+                      <span className="tree-label" aria-hidden="true">
+                        Motor:{' '}
+                      </span>
+                    ) : null}
+                    <MoveEvalContent
+                      item={engine!.items[move.uci]}
+                      requested={engine!.requested.includes(move.uci)}
+                      rules={engine!.rules}
+                    />
+                  </td>
+                )}
                 <td className="tree-col-actions">
                   <button
                     type="button"
@@ -157,13 +189,14 @@ function MoveItems({
   onPlay,
   onMark,
   onShowGames,
+  engine,
 }: Omit<TreeMovesProps, 'position' | 'filtered'> & { label: string; moves: TreeMove[] }) {
   return (
     <ul className="tree-moves" aria-label={label}>
       {moves.map((move) => {
         const text = plyNotation(ply, move.san)
         return (
-          <li key={move.uci} className="tree-move">
+          <li key={move.uci} className="tree-move" ref={engine?.rowRef(move.uci)}>
             <div className="tree-move-head">
               <button
                 type="button"
@@ -178,6 +211,18 @@ function MoveItems({
               {move.in_repertoire && <span className="badge">No repertório</span>}
             </div>
             {move.opening && <p className="support">{move.opening.name}</p>}
+            {engine?.enabled && (engine.items[move.uci] || engine.requested.includes(move.uci)) && (
+              <p className="tree-engine">
+                <span className="support" aria-hidden="true">
+                  Motor:{' '}
+                </span>
+                <MoveEvalContent
+                  item={engine.items[move.uci]}
+                  requested={engine.requested.includes(move.uci)}
+                  rules={engine.rules}
+                />
+              </p>
+            )}
             {move.games > 0 && (
               <>
                 <p>{recordText(move)}</p>

@@ -22,6 +22,18 @@ interface EvalBarProps extends EvalInput {
   layout?: 'auto' | 'vertical' | 'horizontal'
   /** Mostra o texto "chance de vitória 56%" junto da barra. */
   showChance?: boolean
+  /** Escreve a chance como veio (até uma casa, "51,7%") em vez de arredondá-la. */
+  precise?: boolean
+  /** Fim de partida no tabuleiro: a legenda diz "xeque-mate" ou "afogamento" no lugar da chance. */
+  terminal?: 'checkmate' | 'stalemate' | null
+}
+
+const TERMINAL_LABEL = { checkmate: 'Xeque-mate', stalemate: 'Afogamento' } as const
+
+function terminalOutcome(percent: number): string {
+  if (percent >= 100) return 'você vence'
+  if (percent <= 0) return 'o adversário vence'
+  return 'empate'
 }
 
 /**
@@ -35,6 +47,8 @@ export function EvalBar({
   status = 'ready',
   layout = 'auto',
   showChance = true,
+  precise = false,
+  terminal = null,
   cp,
   mate,
   winPct,
@@ -68,7 +82,11 @@ export function EvalBar({
   const rounded = Math.round(percent)
   const value = formatEval(view)
   const side = percent >= 50 ? 'fill' : 'track'
-  const spoken = `${advantageText(percent)}${value ? ` (${value})` : ''}, chance de vitória ${rounded}%`
+  const chance = formatChance(precise ? percent : rounded)
+  const label = terminal ? TERMINAL_LABEL[terminal] : null
+  const spoken = label
+    ? `${label.toLowerCase()}, ${terminalOutcome(percent)}, chance de vitória ${chance}`
+    : `${advantageText(percent)}${value ? ` (${value})` : ''}, chance de vitória ${chance}`
 
   return (
     <div className={className}>
@@ -91,7 +109,7 @@ export function EvalBar({
       </div>
       {showChance && (
         <span className="eval-bar-caption" aria-hidden="true">
-          chance de vitória {formatChance(rounded)}
+          {label ? `${label}: ${terminalOutcome(percent)}` : `chance de vitória ${chance}`}
         </span>
       )}
     </div>
