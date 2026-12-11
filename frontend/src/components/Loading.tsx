@@ -1,3 +1,5 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+
 export type LoadingVariant = 'lines' | 'list' | 'table' | 'cards' | 'review' | 'board' | 'game'
 
 const SHAPES: Record<Exclude<LoadingVariant, 'game'>, string[]> = {
@@ -9,9 +11,34 @@ const SHAPES: Record<Exclude<LoadingVariant, 'game'>, string[]> = {
   board: ['board'],
 }
 
-export function Loading({ label, variant = 'lines' }: { label: string; variant?: LoadingVariant }) {
+const LoadingRegistry = createContext<((delta: number) => void) | null>(null)
+
+/**
+ * Uma única região de status por página: as telas com vários carregamentos (o Painel tem sete)
+ * anunciariam cada um. Dentro do provedor os esqueletos ficam fora do leitor de tela.
+ */
+export function LoadingStatus({ children }: { children: ReactNode }) {
+  const [count, setCount] = useState(0)
+  const register = useCallback((delta: number) => setCount((n) => n + delta), [])
   return (
-    <div className={`loading loading-${variant}`} role="status">
+    <LoadingRegistry.Provider value={register}>
+      {children}
+      <div className="visually-hidden" role="status">
+        {count > 0 ? 'Carregando…' : ''}
+      </div>
+    </LoadingRegistry.Provider>
+  )
+}
+
+export function Loading({ label, variant = 'lines' }: { label: string; variant?: LoadingVariant }) {
+  const register = useContext(LoadingRegistry)
+  useEffect(() => {
+    if (!register) return
+    register(1)
+    return () => register(-1)
+  }, [register])
+  return (
+    <div className={`loading loading-${variant}`} role={register ? undefined : 'status'} aria-hidden={register ? true : undefined}>
       <span className="visually-hidden">{label}</span>
       {variant === 'game' ? <GameShapes /> : <Shapes variant={variant} />}
     </div>

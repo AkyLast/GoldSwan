@@ -6,7 +6,7 @@
 
 .skeleton {
   display: block;
-  background: var(--color-track);
+  background: var(--color-skeleton);
   border-radius: var(--radius-control);
   animation: skeleton-pulse 1.4s ease-in-out infinite;
 }
@@ -109,7 +109,7 @@
 
 @keyframes skeleton-pulse {
   50% {
-    opacity: 0.55;
+    opacity: 0.7;
   }
 }
 

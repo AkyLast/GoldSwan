@@ -97,7 +97,6 @@ function PlanCard({
   return (
     <Card title="Plano de hoje">
       {loading && <Loading label="Carregando o plano de hoje…" />}
-      {!loading && queue.error && !items.length && <Unavailable what="o plano de hoje" onRetry={queue.reload} />}
       {!loading && items.length > 0 && (
         <>
           <ul className="today-plan">
@@ -110,9 +109,10 @@ function PlanCard({
               </li>
             ))}
           </ul>
-          <p className="support">{`Total: ${minutesText(total)}. Os minutos são uma estimativa.`}</p>
+          {!queue.error && <p className="support">{`Total: ${minutesText(total)}. Os minutos são uma estimativa.`}</p>}
         </>
       )}
+      {!loading && queue.error && <Unavailable what="os puzzles de hoje" onRetry={queue.reload} />}
       {!loading && !queue.error && items.length === 0 && (
         <p className="muted">Nada pendente para hoje.</p>
       )}

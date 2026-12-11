@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { Disclosure } from './components/Disclosure'
 import { Icon, ICON_NAMES } from './components/Icon'
-import { Loading, type LoadingVariant } from './components/Loading'
+import { Loading, LoadingStatus, type LoadingVariant } from './components/Loading'
 import { Sidebar } from './components/Sidebar'
 import { renderApp } from './test/revisao'
 
@@ -139,11 +139,37 @@ describe('Telas mostram o esqueleto enquanto a API responde', () => {
     stubApi(false)
     const { container } = renderApp('/')
     await screen.findByText('Carregando as aberturas…')
-    const labels = screen.getAllByRole('status').map((node) => node.textContent)
-    expect(new Set(labels).size).toBe(labels.length)
-    expect(labels).toEqual(expect.arrayContaining(['Carregando o estado da análise…', 'Carregando os erros por fase…', 'Carregando a posição crítica…']))
+    const regions = screen.getAllByRole('status')
+    expect(regions.map((node) => node.textContent)).toEqual(['Carregando…'])
+    const shapes = Array.from(container.querySelectorAll('.loading'))
+    expect(shapes.length).toBeGreaterThanOrEqual(4)
+    for (const shape of shapes) {
+      expect(shape).toHaveAttribute('aria-hidden', 'true')
+      expect(shape).not.toHaveAttribute('role')
+    }
     expect(container.querySelector('.card .loading-table')).not.toBeNull()
     expect(screen.queryByText('Carregando…', { selector: 'p' })).toBeNull()
+  })
+
+  it('a região única conta os carregamentos e esvazia quando o último termina', () => {
+    const page = (first: boolean, second: boolean) => (
+      <LoadingStatus>
+        {first && <Loading label="Primeiro" />}
+        {second && <Loading label="Segundo" />}
+      </LoadingStatus>
+    )
+    const { rerender } = render(page(true, true))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando…')
+    rerender(page(false, true))
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando…')
+    rerender(page(false, false))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('fora de uma página (sem a região), o carregamento se anuncia sozinho', () => {
+    render(<Loading label="Carregando isolado…" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando isolado…')
   })
 })
 

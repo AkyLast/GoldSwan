@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Tip, TrainingStats } from './api/types'
 import { firstSentence, minutesText, planItems, streakDots, topTip } from './today'
@@ -169,12 +169,27 @@ describe('Painel: dica, plano e sequência', () => {
     expect(seen).toContain('GET /api/games?analyzed=true&limit=1')
   })
 
-  it('erro na fila: o plano avisa e não diz que não há nada pendente', async () => {
-    stub({ queue: json({ error: { code: 'internal_error', message: 'x' } }, 500) })
+  it('erro só na fila: avisa dos puzzles com tentar de novo, mantém a revisão da última partida e não soma o total', async () => {
+    const seen: string[] = []
+    stub({ queue: json({ error: { code: 'internal_error', message: 'x' } }, 500), games: { total: 1, limit: 1, offset: 0, games: [gameItem({ id: 42 })] } }, seen)
     renderApp('/')
     const plano = await screen.findByRole('region', { name: 'Plano de hoje' })
-    expect(await within(plano).findByText('Não foi possível carregar o plano de hoje.')).toBeInTheDocument()
+    expect(await within(plano).findByText('Não foi possível carregar os puzzles de hoje.')).toBeInTheDocument()
+    expect(within(plano).getByRole('link', { name: 'Revisar a última partida' })).toHaveAttribute('href', '/partidas/42')
+    expect(within(plano).queryByText(/^Total:/)).toBeNull()
     expect(within(plano).queryByText('Nada pendente para hoje.')).toBeNull()
+    const before = seen.filter((call) => call.includes('/api/training/queue')).length
+    fireEvent.click(within(plano).getByRole('button', { name: 'Tentar de novo: os puzzles de hoje' }))
+    await waitFor(() => expect(seen.filter((call) => call.includes('/api/training/queue')).length).toBe(before + 1))
+  })
+
+  it('erro na fila sem nenhuma partida analisada: só o aviso, sem lista nem total', async () => {
+    stub({ queue: json({ error: { code: 'internal_error', message: 'x' } }, 500), games: { total: 0, limit: 1, offset: 0, games: [] } })
+    renderApp('/')
+    const plano = await screen.findByRole('region', { name: 'Plano de hoje' })
+    expect(await within(plano).findByText('Não foi possível carregar os puzzles de hoje.')).toBeInTheDocument()
+    expect(within(plano).queryByRole('list')).toBeNull()
+    expect(within(plano).queryByText(/^Total:/)).toBeNull()
   })
 
   it('sem nada pendente o plano diz isso', async () => {

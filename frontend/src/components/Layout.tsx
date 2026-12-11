@@ -1,5 +1,6 @@
 import { Outlet, useOutletContext } from 'react-router'
 import { useHealth, type HealthState } from '../hooks/useHealth'
+import { LoadingStatus } from './Loading'
 import { Sidebar, type SidebarUser } from './Sidebar'
 
 export interface LayoutContext {
@@ -21,7 +22,9 @@ export function Layout() {
       </a>
       <Sidebar user={sidebarUser(health)} streakEnabled={health.kind === 'ok' && Boolean(health.username)} />
       <main id="conteudo" className="content" tabIndex={-1}>
-        <Outlet context={context} />
+        <LoadingStatus>
+          <Outlet context={context} />
+        </LoadingStatus>
       </main>
     </div>
   )
