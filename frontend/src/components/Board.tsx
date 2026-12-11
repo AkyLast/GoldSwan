@@ -19,6 +19,11 @@ export interface BoardBadge {
   classification: string
 }
 
+const ARROW_TEXT: Record<BoardArrow['role'], string> = {
+  best: 'Seta do melhor lance',
+  bad: 'Seta vermelha do lance jogado',
+}
+
 export interface BoardArrow {
   from: string
   to: string
@@ -128,7 +133,6 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
   const id = `board${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   const surface = useRef<HTMLDivElement>(null)
-  const arrowText = arrow ? ` Seta do melhor lance: de ${arrow.from} para ${arrow.to}.` : ''
 
   // A seleção vale só para a posição em que foi feita.
   const [picked, setPicked] = useState<{ fen: string; square: string } | null>(null)
@@ -189,6 +193,9 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
     ]),
   )
   const allArrows: BoardArrow[] = [...(arrow ? [{ ...arrow, role: 'best' as const }] : []), ...arrows]
+  const arrowText = allArrows
+    .map((item) => ` ${ARROW_TEXT[item.role]}: de ${item.from} para ${item.to}.`)
+    .join('')
   if (selected) squareStyles[selected] = { ...squareStyles[selected], ...SELECTED }
   for (const { to } of targets) squareStyles[to] = { ...squareStyles[to], ...TARGET }
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
@@ -20,6 +20,7 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
+const barText = () => document.querySelector('.eval-bar-value')?.textContent
 const bar = () => screen.getByRole('meter', { name: /Avaliação da posição/ })
 
 describe('Revisão: barra de avaliação', () => {
@@ -34,23 +35,25 @@ describe('Revisão: barra de avaliação', () => {
     renderApp('/partidas/1')
     await screen.findByText('Posição inicial. Avance para ver os lances.')
     expect(bar()).toHaveAttribute('aria-valuenow', '50')
-    expect(screen.getByText('0,0')).toBeInTheDocument()
+    expect(barText()).toBe('0,0')
     fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
-    expect(screen.getByText('+1,5')).toBeInTheDocument()
+    expect(barText()).toBe('+1,5')
     expect(Number(bar().getAttribute('aria-valuenow'))).toBeGreaterThan(50)
   })
 
   it('mate aparece como M3 e o outro lado como -M3', async () => {
     stubGame(gameDetail({ moves }))
     renderApp('/partidas/1?ply=2')
-    expect(await screen.findByText('M3')).toBeInTheDocument()
+    await screen.findByRole('meter')
+    expect(barText()).toBe('M3')
     expect(bar()).toHaveAttribute('aria-valuenow', '100')
   })
 
   it('é sempre do ponto de vista de quem joga: de pretas o valor troca de sinal', async () => {
     stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves }))
     renderApp('/partidas/1?ply=1')
-    expect(await screen.findByText('-1,5')).toBeInTheDocument()
+    await screen.findByRole('meter')
+    expect(barText()).toBe('-1,5')
     expect(Number(bar().getAttribute('aria-valuenow'))).toBeLessThan(50)
   })
 
@@ -68,9 +71,10 @@ describe('Revisão: barra de avaliação', () => {
       }),
     )
     renderApp('/partidas/1?ply=1')
-    expect(await screen.findByText('+0,2')).toBeInTheDocument()
+    await screen.findByRole('meter')
+    expect(barText()).toBe('+0,2')
     fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
-    expect(screen.getByText('-3,0')).toBeInTheDocument()
+    expect(barText()).toBe('-3,0')
   })
 
   it('partida não analisada: barra indisponível', async () => {
@@ -191,7 +195,9 @@ describe('Revisão: faixa de lances', () => {
       stubGame(gameDetail({ moves: manyMoves(30) }))
       renderApp('/partidas/1?ply=11')
       await screen.findByRole('list', { name: 'Faixa de lances' })
-      expect(scrollTo).toHaveBeenLastCalledWith({ left: 10 * 90 - (400 - 80) / 2, behavior: 'auto' })
+      await waitFor(() =>
+        expect(scrollTo).toHaveBeenLastCalledWith({ left: 10 * 90 - (400 - 80) / 2, behavior: 'auto' }),
+      )
       fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
       expect(scrollTo).toHaveBeenLastCalledWith({ left: 11 * 90 - (400 - 80) / 2, behavior: 'smooth' })
     })
@@ -201,7 +207,7 @@ describe('Revisão: faixa de lances', () => {
       stubGame(gameDetail({ moves: manyMoves(30) }))
       renderApp('/partidas/1?ply=1')
       await screen.findByRole('list', { name: 'Faixa de lances' })
-      expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' })
+      await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' }))
     })
 
     it('as setas das pontas rolam a faixa em páginas, sem entrar na ordem do Tab', async () => {
@@ -209,6 +215,7 @@ describe('Revisão: faixa de lances', () => {
       stubGame(gameDetail({ moves: manyMoves(30) }))
       renderApp('/partidas/1?ply=11')
       await screen.findByRole('list', { name: 'Faixa de lances' })
+      await act(async () => {})
       scrollTo.mockClear()
       const forward = screen.getByRole('button', { name: 'Rolar a faixa de lances para o fim' })
       const back = screen.getByRole('button', { name: 'Rolar a faixa de lances para o começo' })
@@ -342,5 +349,127 @@ describe('Revisão: classes e setas no tabuleiro', () => {
     renderApp('/partidas/1?ply=5')
     await screen.findByText('Mostrar classes no tabuleiro')
     expect(lastOptions().arrows).toEqual([])
+  })
+})
+
+describe('Revisão: cartão do lance', () => {
+  const moves = [
+    gameMove({ ply: 1, san: 'e4', uci: 'e2e4', classification: null, best: { san: 'e4', uci: 'e2e4' }, win_chance_before: 50, win_chance_after: 50, eval_after: { cp: 40, mate: null } }),
+    gameMove({
+      ply: 2,
+      san: 'e5',
+      uci: 'e7e5',
+      by_user: false,
+      classification: null,
+      best: { san: 'c5', uci: 'c7c5' },
+      win_chance_before: 50,
+      win_chance_after: 50,
+    }),
+    gameMove({
+      ply: 3,
+      san: 'Qh5',
+      uci: 'd1h5',
+      classification: 'blunder',
+      best: { san: 'Nf3', uci: 'g1f3' },
+      win_chance_before: 52,
+      win_chance_after: 31.5,
+      eval_after: { cp: -90, mate: null },
+    }),
+  ]
+  const card = () => screen.getByRole('heading', { name: 'Lance atual' }).closest('section, div.card')! as HTMLElement
+
+  it('mostra classe, lance, chip de avaliação do ponto de vista do usuário e as frases', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    const c = within(card())
+    expect(c.getByText('2. Qh5')).toBeInTheDocument()
+    expect(c.getByText('Capivarada')).not.toHaveClass('visually-hidden')
+    expect(c.getByText('Avaliação do motor, do seu ponto de vista:').parentElement).toHaveTextContent('+0,2')
+    fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
+    expect(c.getByText('Avaliação do motor, do seu ponto de vista:').parentElement).toHaveTextContent('-0,9')
+    expect(c.getByText('Sua chance de vitória caiu de 52,0% para 31,5% (\u221220,5).')).toBeInTheDocument()
+    expect(c.getByText('O melhor era Nf3.')).toBeInTheDocument()
+    expect(c.getByText('Você jogou este lance.')).toBeInTheDocument()
+  })
+
+  it('o chip troca de sinal quando o usuário joga de pretas', async () => {
+    stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves }))
+    renderApp('/partidas/1?ply=1')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(within(card()).getByText('Avaliação do motor, do seu ponto de vista:').parentElement).toHaveTextContent('-0,4')
+  })
+
+  it('"Ver o melhor lance" leva à posição de antes, com a seta e a legenda; some quando o lance foi o melhor', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=2')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(document.querySelector('.board-legend')).toBeNull()
+    const show = within(card()).getByRole('button', { name: 'Ver o melhor lance' })
+    expect(show).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(show)
+    expect(screen.getByText('Seta verde: melhor lance.')).toBeInTheDocument()
+    expect(lastOptions().arrows).toEqual([{ startSquare: 'c7', endSquare: 'c5', color: 'var(--color-arrow-best)' }])
+    expect(within(card()).getByRole('button', { name: 'Ver o melhor lance' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('erro: a legenda cita as duas setas e o cartão tem o equivalente para leitor de tela', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(screen.getByText('Seta verde: melhor lance. Seta vermelha: lance jogado.')).toBeInTheDocument()
+    expect(within(card()).getByText('Setas no tabuleiro: verde, melhor lance Nf3; vermelha, lance jogado Qh5.')).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: /Seta do melhor lance: de g1 para f3\. Seta vermelha do lance jogado: de d1 para h5\./ }),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
+    expect(document.querySelector('.board-legend')).toBeNull()
+    expect(within(card()).queryByText(/Setas no tabuleiro/)).toBeNull()
+  })
+
+  it('lance que já foi o melhor não oferece "Ver o melhor lance"', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=1')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(within(card()).queryByRole('button', { name: 'Ver o melhor lance' })).toBeNull()
+    expect(within(card()).getByText('Foi o melhor lance segundo o motor.')).toBeInTheDocument()
+  })
+
+  it('"Explicar" fica desligado, sem ação, e diz por quê', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    const explain = within(card()).getByRole('button', { name: 'Explicar' })
+    expect(explain).toHaveAttribute('aria-disabled', 'true')
+    expect(explain).toHaveAccessibleDescription('A explicação escrita do lance ainda não está disponível.')
+    const url = window.location.href
+    fireEvent.click(explain)
+    expect(window.location.href).toBe(url)
+  })
+
+  it('partida sem análise: só o lance, sem frases, sem chip e sem botões de análise', async () => {
+    stubGame(
+      gameDetail({
+        game: gameItem({ analysis_status: 'pending' }),
+        moves: [gameMove({ ply: 1, eval_before: null, eval_after: null, best: null, classification: null, win_chance_before: null, win_chance_after: null })],
+      }),
+    )
+    renderApp('/partidas/1?ply=1')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    const c = within(card())
+    expect(c.getByText('1. e4')).toBeInTheDocument()
+    expect(document.querySelector('.eval-chip')).toBeNull()
+    expect(c.queryByText(/Sua chance de vitória/)).toBeNull()
+    expect(c.queryByRole('button', { name: 'Ver o melhor lance' })).toBeNull()
+  })
+
+  it('partida não analisada ignora números que cheguem na resposta', async () => {
+    stubGame(gameDetail({ game: gameItem({ analysis_status: 'pending' }), moves }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    const c = within(card())
+    expect(c.queryByText(/Sua chance de vitória/)).toBeNull()
+    expect(c.queryByText(/O melhor era/)).toBeNull()
+    expect(c.queryByText(/Setas no tabuleiro/)).toBeNull()
   })
 })

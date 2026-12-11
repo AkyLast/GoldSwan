@@ -6,25 +6,25 @@ import {
   RESULT_LABEL,
   TIME_CLASS_LABEL,
   errorCounts,
-  formatChance,
   notation,
   uciSquares,
 } from '../chess'
 import { Board, type BoardArrow, type SquareHighlight } from '../components/Board'
 import { Card } from '../components/Card'
-import { ClassificationMark } from '../components/ClassificationMark'
 import { EvalBar } from '../components/EvalBar'
 import { HealthNotices } from '../components/HealthNotices'
 import { Icon, type IconName } from '../components/Icon'
 import { useLayoutContext } from '../components/Layout'
+import { MoveCard } from '../components/MoveCard'
 import { MoveList } from '../components/MoveList'
 import { MoveStrip } from '../components/MoveStrip'
 import { Notice } from '../components/Notice'
 import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
 import { ChartLegend, WinChart } from '../components/WinChart'
-import { formatDateTime, formatNumber } from '../format'
+import { formatDateTime } from '../format'
 import { useGame } from '../hooks/useGame'
+import { arrowLegendText } from '../moveText'
 import { useShowClasses } from '../hooks/useShowClasses'
 import { ERROR_CLASSES, isClassId } from '../classes'
 
@@ -203,6 +203,8 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     move && showBefore && isClassId(move.classification) && ERROR_CLASSES.includes(move.classification)
       ? [{ ...uciSquares(move.uci), role: 'bad' }]
       : []
+  const arrowsShown = { best: Boolean(bestArrow), bad: badArrows.length > 0 }
+  const arrowLegend = arrowLegendText(arrowsShown)
   const badge =
     move && classified && move.classification
       ? { square: uciSquares(move.uci).to, classification: move.classification }
@@ -285,6 +287,8 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
               <span>Mostrar classes no tabuleiro</span>
             </label>
 
+            {arrowLegend && <p className="support board-legend">{arrowLegend}</p>}
+
             <div className="board-caption">
               <span>{boardLabel}</span>
               {move && (
@@ -342,7 +346,15 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
 
             <Card title="Lance atual">
               <div aria-live="polite">
-                <MoveDetail move={move} analyzed={analyzed} />
+                <MoveCard
+                  move={move}
+                  analyzed={analyzed}
+                  userColor={game.color}
+                  shownEval={shownEval}
+                  arrows={arrowsShown}
+                  showingBest={showBefore}
+                  onShowBest={() => setOverride({ ply, before: true })}
+                />
               </div>
             </Card>
 
@@ -371,45 +383,6 @@ function NavButton(props: { label: string; icon: IconName; onClick: () => void; 
     >
       <Icon name={props.icon} size={20} />
     </button>
-  )
-}
-
-/** O que dá para afirmar sobre o lance, sem explicar a tática. */
-function MoveDetail({ move, analyzed }: { move: GameMove | undefined; analyzed: boolean }) {
-  if (!move) return <p className="muted">Posição inicial. Avance para ver os lances.</p>
-
-  const who = move.by_user ? 'Você jogou' : 'O adversário jogou'
-  const chanceOf = move.by_user ? 'Sua chance de vitória' : 'A chance de vitória do adversário'
-  const { win_chance_before: before, win_chance_after: after, win_chance_loss: loss } = move
-
-  return (
-    <div className="stack">
-      <p>
-        {who} <strong>{notation(move)}</strong>.
-      </p>
-      {move.classification && (
-        <p>
-          <ClassificationMark classification={move.classification} showLabel />
-        </p>
-      )}
-      {analyzed && before !== null && after !== null && (
-        <p>
-          {chanceOf} foi de {formatChance(before)} para {formatChance(after)}
-          {loss !== null && loss > 0 && `, perda de ${formatNumber(loss)} pontos`}.
-        </p>
-      )}
-      {analyzed && move.best && (
-        <p>
-          {move.best.uci === move.uci ? (
-            'Foi o melhor lance segundo o motor.'
-          ) : (
-            <>
-              O melhor era <strong>{move.best.san}</strong>.
-            </>
-          )}
-        </p>
-      )}
-    </div>
   )
 }
 
