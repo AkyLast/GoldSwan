@@ -120,6 +120,7 @@ function UserMenu({ user, items }: { user: SidebarUser; items: NavItem[] }) {
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const location = useLocation()
+  const overflowActive = items.some((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))
 
   useEffect(() => {
     setOpen(false)
@@ -153,7 +154,8 @@ function UserMenu({ user, items }: { user: SidebarUser; items: NavItem[] }) {
       <button
         ref={button}
         type="button"
-        className="user user-button"
+        className={overflowActive ? 'user user-button user-button-active' : 'user user-button'}
+        aria-label={`Mais telas e conta: ${user.name}`}
         aria-expanded={open}
         aria-controls="user-menu-list"
         onClick={() => setOpen((value) => !value)}
@@ -165,7 +167,7 @@ function UserMenu({ user, items }: { user: SidebarUser; items: NavItem[] }) {
         <ul id="user-menu-list" className="user-menu-list" aria-label="Mais telas">
           {items.map((item) => (
             <li key={item.to}>
-              <NavLink to={item.to} className="nav-link">
+              <NavLink to={item.to} className="nav-link" onClick={() => setOpen(false)}>
                 <Icon name={item.icon} />
                 {item.label}
               </NavLink>

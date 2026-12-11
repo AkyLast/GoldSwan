@@ -807,6 +807,11 @@ a:hover {
     cursor: pointer;
   }
 
+  .user-button-active {
+    border-color: var(--color-primary);
+    background: var(--color-primary-soft);
+  }
+
   .user-menu-icon {
     flex: none;
     transform: rotate(90deg);

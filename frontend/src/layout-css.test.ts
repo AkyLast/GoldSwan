@@ -58,6 +58,7 @@ describe('layout: barra de navegação inferior no celular', () => {
 
   it('o topo não corta a lista do menu do usuário (overflow visível)', () => {
     expect(block('.sidebar')).toMatch(/overflow:\s*visible/)
+    expect(block('.user-button-active')).toMatch(/background:\s*var\(--color-primary-soft\)/)
     expect(block('.user-menu-list')).toMatch(/position:\s*absolute/)
     expect(block('.user-menu-list .nav-link')).toMatch(/flex-direction:\s*row/)
   })

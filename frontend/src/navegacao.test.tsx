@@ -51,7 +51,7 @@ describe('navegação no celular (barra inferior)', () => {
   it('o usuário vira um botão que abre a lista com Dicas', () => {
     setPhone(true)
     renderSidebar()
-    const button = screen.getByRole('button', { name: /alice/ })
+    const button = screen.getByRole('button', { name: 'Mais telas e conta: alice' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(button).toHaveAttribute('aria-controls', 'user-menu-list')
     expect(screen.queryByRole('list', { name: 'Mais telas' })).toBeNull()
@@ -73,6 +73,28 @@ describe('navegação no celular (barra inferior)', () => {
     fireEvent.keyDown(link, { key: 'Escape' })
     expect(screen.queryByRole('list', { name: 'Mais telas' })).toBeNull()
     expect(document.activeElement).toBe(button)
+  })
+
+  it('escolher a página atual também fecha a lista', () => {
+    setPhone(true)
+    renderSidebar('/dicas')
+    const button = screen.getByRole('button', { name: /Mais telas/ })
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('link', { name: 'Dicas' }))
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: 'Mais telas' })).toBeNull()
+  })
+
+  it('o botão fica marcado quando a rota é de um item do menu, e só então', () => {
+    setPhone(true)
+    renderSidebar('/dicas')
+    expect(screen.getByRole('button', { name: /Mais telas/ })).toHaveClass('user-button-active')
+    cleanup()
+    renderSidebar('/partidas/12')
+    expect(screen.getByRole('button', { name: /Mais telas/ })).not.toHaveClass('user-button-active')
+    cleanup()
+    renderSidebar('/dicas/')
+    expect(screen.getByRole('button', { name: /Mais telas/ })).toHaveClass('user-button-active')
   })
 
   it('apertar dentro do menu não o fecha', () => {
