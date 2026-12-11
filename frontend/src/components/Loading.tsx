@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
-export type LoadingVariant = 'lines' | 'list' | 'table' | 'cards' | 'review' | 'board' | 'game'
+export type LoadingVariant = 'lines' | 'list' | 'table' | 'cards' | 'review' | 'board' | 'game' | 'game-summary'
 
-const SHAPES: Record<Exclude<LoadingVariant, 'game'>, string[]> = {
+const SHAPES: Record<Exclude<LoadingVariant, 'game' | 'game-summary'>, string[]> = {
   lines: ['w60', 'w90', 'w75'],
   list: ['row', 'row', 'row', 'row', 'row'],
   table: ['head', 'line', 'line', 'line', 'line', 'line', 'line', 'line'],
@@ -38,14 +38,14 @@ export function Loading({ label, variant = 'lines' }: { label: string; variant?:
     return () => register(-1)
   }, [register])
   return (
-    <div className={`loading loading-${variant}`} role={register ? undefined : 'status'} aria-hidden={register ? true : undefined}>
+    <div className={variant === 'game-summary' ? 'loading loading-game loading-game-summary' : `loading loading-${variant}`} role={register ? undefined : 'status'} aria-hidden={register ? true : undefined}>
       <span className="visually-hidden">{label}</span>
-      {variant === 'game' ? <GameShapes /> : <Shapes variant={variant} />}
+      {variant === 'game' || variant === 'game-summary' ? <GameShapes summary={variant === 'game-summary'} /> : <Shapes variant={variant} />}
     </div>
   )
 }
 
-function Shapes({ variant }: { variant: Exclude<LoadingVariant, 'game'> }) {
+function Shapes({ variant }: { variant: Exclude<LoadingVariant, 'game' | 'game-summary'> }) {
   return (
     <div className="loading-shapes" aria-hidden="true">
       {SHAPES[variant].map((shape, index) => (
@@ -56,7 +56,7 @@ function Shapes({ variant }: { variant: Exclude<LoadingVariant, 'game'> }) {
 }
 
 /** A forma da revisão: tabuleiro com barra e faixa à esquerda, três cartões à direita. */
-function GameShapes() {
+function GameShapes({ summary }: { summary: boolean }) {
   return (
     <div className="game-layout" aria-hidden="true">
       <div className="card game-board">
@@ -73,15 +73,34 @@ function GameShapes() {
         <span className="skeleton skeleton-w60" />
       </div>
       <div className="game-side">
-        <div className="card">
-          <span className="skeleton skeleton-chart" />
-        </div>
-        <div className="card">
-          <span className="skeleton skeleton-card-text" />
-        </div>
-        <div className="card">
-          <span className="skeleton skeleton-card-text" />
-        </div>
+        {summary ? (
+          <>
+            <div className="card">
+              <span className="skeleton skeleton-w90" />
+              <span className="skeleton skeleton-w60" />
+            </div>
+            <div className="card">
+              <span className="skeleton skeleton-phase" />
+              <span className="skeleton skeleton-phase" />
+              <span className="skeleton skeleton-phase" />
+            </div>
+            <div className="card">
+              <span className="skeleton skeleton-card-text" />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="card">
+              <span className="skeleton skeleton-chart" />
+            </div>
+            <div className="card">
+              <span className="skeleton skeleton-card-text" />
+            </div>
+            <div className="card">
+              <span className="skeleton skeleton-card-text" />
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

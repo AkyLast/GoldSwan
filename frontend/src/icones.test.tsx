@@ -151,6 +151,25 @@ describe('Telas mostram o esqueleto enquanto a API responde', () => {
     expect(screen.queryByText('Carregando…', { selector: 'p' })).toBeNull()
   })
 
+  it('/partidas/1?tab=resumo: o esqueleto tem a forma do Resumo, sem o gráfico da aba Lance', async () => {
+    stubApi(false)
+    const { container } = renderApp('/partidas/1?tab=resumo')
+    await screen.findAllByText('Carregando a partida…')
+    expect(container.querySelector('.loading-game-summary')).not.toBeNull()
+    expect(container.querySelector('.loading-game-summary .skeleton-phase')).not.toBeNull()
+    expect(container.querySelector('.loading-game-summary .skeleton-chart')).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('/partidas/1 sem aba: o esqueleto segue com o gráfico', async () => {
+    stubApi(false)
+    const { container } = renderApp('/partidas/1')
+    await screen.findAllByText('Carregando a partida…')
+    expect(container.querySelector('.loading-game-summary')).toBeNull()
+    expect(container.querySelector('.loading-game .skeleton-chart')).not.toBeNull()
+    vi.unstubAllGlobals()
+  })
+
   it('a região única conta os carregamentos e esvazia quando o último termina', () => {
     const page = (first: boolean, second: boolean) => (
       <LoadingStatus>

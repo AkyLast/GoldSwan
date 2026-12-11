@@ -6,7 +6,7 @@ import { notation } from '../chess'
 import { formatCount } from '../format'
 import { useResource } from '../hooks/useResource'
 import { trainingLink } from '../training'
-import { classCounts, criticalMoments, openingSentence, phaseLosses } from '../summary'
+import { accuracySentence, classCounts, criticalMoments, openingSentence, phaseLosses } from '../summary'
 import { Board } from './Board'
 import { Card } from './Card'
 import { ClassificationMark } from './ClassificationMark'
@@ -15,6 +15,7 @@ interface SummaryPanelProps {
   game: GameItem
   moves: GameMove[]
   review?: GameDetail['review']
+  accuracy?: NonNullable<GameDetail['game']['accuracy']> | null
   classRules?: GameDetail['class_rules']
   analyzed: boolean
   onPick: (ply: number) => void
@@ -22,7 +23,7 @@ interface SummaryPanelProps {
 
 const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-export function SummaryPanel({ game, moves, review, classRules, analyzed, onPick }: SummaryPanelProps) {
+export function SummaryPanel({ game, moves, review, accuracy, classRules, analyzed, onPick }: SummaryPanelProps) {
   if (!analyzed) {
     return (
       <Card title="Resumo da partida">
@@ -40,6 +41,11 @@ export function SummaryPanel({ game, moves, review, classRules, analyzed, onPick
     <div className="stack summary-panel">
       <Card title="Resumo da partida">
         <p>{openingSentence(game, moves)}</p>
+        {accuracySentence(accuracy) && (
+          <p className="support accuracy" title="Média simples da perda por lance; informativo, não é rating">
+            {accuracySentence(accuracy)}
+          </p>
+        )}
       </Card>
 
       <Card title="Perda média por lance em cada fase">

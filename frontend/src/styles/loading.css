@@ -103,6 +103,11 @@
   height: 150px;
 }
 
+.skeleton-phase {
+  height: 22px;
+  margin-top: 10px;
+}
+
 .skeleton-panel {
   height: 120px;
 }

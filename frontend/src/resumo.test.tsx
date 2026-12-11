@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router'
 import { App } from './App'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { markClassOf, MARKED_CLASSES, moveClassOf } from './classes'
-import { classCounts, criticalMoments, openingSentence, phaseLosses } from './summary'
+import { accuracySentence, classCounts, criticalMoments, openingSentence, phaseLosses } from './summary'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
 
 let where = ''
@@ -178,6 +178,18 @@ describe('Revisão: abas', () => {
     await screen.findByRole('tablist')
     await waitFor(() => expect(where).toBe('/partidas/1?ply=3'))
     expect(within(tabs()).getByRole('tab', { name: 'Lance' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('?tab repetido vira um só: valor válido fica, inválido sai', async () => {
+    stubGame(gameDetail({ moves }))
+    renderTracked('/partidas/1?tab=resumo&tab=xyz&ply=3')
+    await screen.findByRole('tablist')
+    await waitFor(() => expect(where).toBe('/partidas/1?tab=resumo&ply=3'))
+    cleanup()
+    stubGame(gameDetail({ moves }))
+    renderTracked('/partidas/1?tab=a&tab=b&ply=3')
+    await screen.findByRole('tablist')
+    await waitFor(() => expect(where).toBe('/partidas/1?ply=3'))
   })
 
   it('?tab=resumo válido não é reescrito', async () => {
@@ -558,5 +570,37 @@ describe('Revisão: quais classes levam marca', () => {
     renderApp('/partidas/1?ply=5')
     await screen.findByRole('tablist')
     expect(document.querySelector('.board-badge')).toBeNull()
+  })
+})
+
+describe('Revisão: precisão da partida', () => {
+  const withAccuracy = (accuracy: { user: number | null; opponent: number | null } | null) =>
+    gameDetail({ moves, game: { ...gameItem(), accuracy } as never })
+
+  it('mostra a precisão dos dois lados, discreta, com o título que explica', async () => {
+    stubGame(withAccuracy({ user: 91.1, opponent: 79.2 }))
+    renderApp('/partidas/1?tab=resumo')
+    const text = await screen.findByText('Precisão: 91,1% (você) · 79,2% (adversário)')
+    expect(text).toHaveClass('support')
+    expect(text).toHaveAttribute('title', 'Média simples da perda por lance; informativo, não é rating')
+  })
+
+  it('com uma casa decimal mesmo quando é inteira, e só o lado que existe', async () => {
+    stubGame(withAccuracy({ user: 90, opponent: null }))
+    renderApp('/partidas/1?tab=resumo')
+    expect(await screen.findByText('Precisão: 90,0% (você)')).toBeInTheDocument()
+  })
+
+  it('sem precisão (null ou ausente) não aparece nada', async () => {
+    stubGame(withAccuracy(null))
+    renderApp('/partidas/1?tab=resumo')
+    await screen.findByRole('tablist')
+    expect(screen.queryByText(/Precisão/)).toBeNull()
+    cleanup()
+    stubGame(withAccuracy({ user: null, opponent: null }))
+    renderApp('/partidas/1?tab=resumo')
+    await screen.findByRole('tablist')
+    expect(screen.queryByText(/Precisão/)).toBeNull()
+    expect(accuracySentence(undefined)).toBeNull()
   })
 })

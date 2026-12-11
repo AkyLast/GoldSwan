@@ -82,7 +82,7 @@ function GamePage({ id }: { id: string }) {
         {back}
         <PageHeader title="Partida" />
         <HealthNotices loading="game" />
-        {enabled && !game.error && <Loading label="Carregando a partida…" variant="game" />}
+        {enabled && !game.error && <Loading label="Carregando a partida…" variant={new URLSearchParams(location.search).get('tab') === 'resumo' ? 'game-summary' : 'game'} />}
         {enabled && notFound && (
           <Notice title="Partida não encontrada">
             <p>Confira o endereço ou escolha uma partida na lista.</p>
@@ -166,19 +166,20 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   )
 
   const tab = parseReviewTab(params.get('tab'))
-  const rawTab = params.get('tab')
-  const tabIsClean = rawTab === null || rawTab === tab
+  const rawTabs = params.getAll('tab')
+  const tabIsClean = rawTabs.length === 0 || (rawTabs.length === 1 && rawTabs[0] === tab)
   useEffect(() => {
     if (tabIsClean) return
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        next.delete('tab')
+        if (tab === 'lance') next.delete('tab')
+        else next.set('tab', tab)
         return next
       },
       { replace: true, state: location.state },
     )
-  }, [tabIsClean, setParams, location.state])
+  }, [tabIsClean, tab, setParams, location.state])
   const changeTab = useCallback(
     (next: ReviewTab) => {
       setParams(
@@ -404,7 +405,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
 
             {tab === 'resumo' && (
               <div role="tabpanel" id="review-panel-resumo" aria-labelledby="review-tab-resumo" className="stack">
-                <SummaryPanel game={game} moves={moves} review={detail.review} classRules={detail.class_rules} analyzed={analyzed} onPick={pickMoment} />
+                <SummaryPanel game={game} moves={moves} review={detail.review} accuracy={detail.game.accuracy} classRules={detail.class_rules} analyzed={analyzed} onPick={pickMoment} />
               </div>
             )}
 
