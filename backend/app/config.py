@@ -76,7 +76,7 @@ def _load_settings(env_file: Path) -> Settings:
         stockfish_path=(values.get("STOCKFISH_PATH") or "").strip() or None,
         analysis_depth=read_int(values, "ANALYSIS_DEPTH", default=12, maximum=20),
         analysis_workers=read_int(values, "ANALYSIS_WORKERS", default=2, maximum=16),
-        analysis_mode=read_choice(values, "ANALYSIS_MODE", "full", ANALYSIS_MODES),
+        analysis_mode=read_analysis_mode(values),
         class_rules=read_class_rules(values),
         puzzle_min_class=read_choice(values, "PUZZLE_MIN_CLASS", "mistake", PUZZLE_CLASSES),
         puzzle_max_per_game=read_int(values, "PUZZLE_MAX_PER_GAME", default=3, maximum=50),
@@ -137,6 +137,16 @@ def read_float(values: dict, name: str, default: float, maximum: float, minimum:
     if not minimum <= number <= maximum:  # também recusa "nan" e "inf"
         raise ValueError(f"{name} no .env deve ser um número de {minimum:g} a {maximum:g}, não {text!r}")
     return number
+
+
+def read_analysis_mode(values: dict) -> str:
+    """Só "full" ou "fast", em minúsculas, como na API (`?mode=`): o mesmo valor vale nos dois lugares."""
+    text = (values.get("ANALYSIS_MODE") or "").strip()
+    if not text:
+        return "full"
+    if text not in ANALYSIS_MODES:
+        raise ValueError(f"ANALYSIS_MODE no .env deve ser {' ou '.join(repr(m) for m in ANALYSIS_MODES)} (minúsculas); não {text!r}")
+    return text
 
 
 def read_choice(values: dict, name: str, default: str, choices: tuple[str, ...]) -> str:

@@ -3063,7 +3063,7 @@ Nenhum brilhante verdadeiro apareceu nessa amostra (partidas de motor fraco); o 
 | `fast` | a análise de hoje: uma busca por posição, nenhuma classe nova | 1 | 1,00 × |
 | `full` | a mesma busca **mais**, em cada posição em que o jogador jogou o melhor lance, uma busca restrita aos outros lances (profundidade igual à da análise), e a conferência de sacrifício dos poucos lances que passam na regra estática | 2 | **1,32 ×** |
 
-Padrão: `full`, ou o que estiver em `ANALYSIS_MODE` (`full` ou `fast`; outro valor derruba a subida). `?mode=` de cada chamada vale mais que o `.env`.
+Padrão: `full`, ou o que estiver em `ANALYSIS_MODE` (`full` ou `fast`, só em minúsculas, como em `?mode=`; outro valor, inclusive `FULL`, derruba a subida com o nome da variável). `?mode=` de cada chamada vale mais que o `.env`.
 
 **Medido** (Stockfish 16, profundidade 12, `Threads 1`, `Hash 64`, 24 partidas sintéticas de 65 a 160 lances = 2.352 posições, jogadas pelo próprio Stockfish com `UCI_Elo` de 1320 a 1900;
 máquina de 4 núcleos com `loadavg` 7 a 9 de outros programas, por isso o tempo de parede é ≈ 1,4 × o de CPU; **a razão entre os métodos é o que vale**; os três motores trabalharam alternados posição a posição, para a carga pesar igual):

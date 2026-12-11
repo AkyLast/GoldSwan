@@ -380,8 +380,8 @@ def test_parametros_invalidos_dao_422(tmp_path):
     [game_id] = seed_old(app)
     with TestClient(app) as client:
         for path in (
-            "/api/analysis?mode=turbo", "/api/analysis/complete?limit=0", "/api/analysis/complete?limit=10001",
-            "/api/analysis/complete?time_class=x", f"/api/games/{game_id}/analysis?mode=turbo",
+            "/api/analysis?mode=turbo", "/api/analysis?mode=FULL", "/api/analysis/complete?limit=0", "/api/analysis/complete?limit=10001",
+            "/api/analysis/complete?time_class=x", f"/api/games/{game_id}/analysis?mode=turbo", f"/api/games/{game_id}/analysis?mode=Fast",
         ):
             response = client.post(path)
             assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_parameter", path
