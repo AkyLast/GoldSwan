@@ -76,7 +76,7 @@ export function Painel() {
         action={<SyncButton onSync={sync.ready ? sync.start : undefined} syncing={sync.syncing} />}
       />
 
-      <HealthNotices />
+      <HealthNotices loading="cards" />
 
       {enabled && (
         <>
@@ -132,13 +132,8 @@ export function Painel() {
                     openings={
                       stats.data ? toOpeningRows(stats.data.openings, { from, time_class }) : []
                     }
-                    emptyMessage={
-                      !stats.data
-                        ? 'Carregando…'
-                        : filtered
-                          ? 'Nenhuma partida com esses filtros.'
-                          : undefined
-                    }
+                    loading={!stats.data}
+                    emptyMessage={filtered ? 'Nenhuma partida com esses filtros.' : undefined}
                     footnote={
                       stats.data?.openings.length === OPENINGS_LIMIT
                         ? `Mostrando as ${OPENINGS_LIMIT} aberturas mais jogadas.`

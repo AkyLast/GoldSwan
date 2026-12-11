@@ -39,7 +39,7 @@ export function Treino() {
     return (
       <>
         <title>Puzzle · Treino · Treinador</title>
-        <HealthNotices />
+        <HealthNotices loading="review" />
         {enabled &&
           (isPuzzleId(puzzleParam) ? (
             <PuzzlePage
@@ -65,7 +65,7 @@ export function Treino() {
     <>
       <title>Treino · Treinador</title>
       <PageHeader title="Treino" subtitle="Puzzles feitos com os seus próprios erros." />
-      <HealthNotices />
+      <HealthNotices loading="list" />
 
       {enabled && (
         <>

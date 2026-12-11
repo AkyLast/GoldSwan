@@ -6,6 +6,7 @@ import { useResource } from '../hooks/useResource'
 import { Board } from './Board'
 import { Card } from './Card'
 import { periodStart } from './Filters'
+import { Loading } from './Loading'
 import { WinChart } from './WinChart'
 
 interface Critical {
@@ -47,9 +48,11 @@ export function CriticalPosition({ refreshKey }: { refreshKey: string }) {
       ) : data ? (
         <Position {...data} />
       ) : (
-        <p className="muted">
-          {loading ? 'Carregando…' : 'Analise partidas para ver aqui o seu pior lance.'}
-        </p>
+        loading ? (
+          <Loading label="Carregando a posição crítica…" variant="board" />
+        ) : (
+          <p className="muted">Analise partidas para ver aqui o seu pior lance.</p>
+        )
       )}
     </Card>
   )

@@ -63,6 +63,46 @@
   width: 100%;
 }
 
+.skeleton-evalbar {
+  flex: none;
+  align-self: stretch;
+  width: 34px;
+  margin: 0 19px;
+}
+
+@media (max-width: 640px) {
+  .skeleton-evalbar {
+    width: 100%;
+    height: 22px;
+    margin: 0;
+  }
+}
+
+.loading-game .game-board {
+  gap: 12px;
+}
+
+.loading-game .skeleton-board {
+  aspect-ratio: 1;
+  width: 100%;
+}
+
+.skeleton-strip {
+  height: var(--size-target);
+}
+
+.skeleton-controls {
+  height: var(--size-target);
+}
+
+.skeleton-chart {
+  height: 190px;
+}
+
+.skeleton-card-text {
+  height: 150px;
+}
+
 .skeleton-panel {
   height: 120px;
 }

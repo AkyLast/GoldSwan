@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { Card } from './Card'
+import { Loading } from './Loading'
 
 // Props de apresentação, não o formato da API: a integração converte a resposta para este tipo.
 export interface OpeningRow {
@@ -18,6 +19,8 @@ export interface OpeningRow {
 interface OpeningsTableProps {
   openings: OpeningRow[]
   emptyMessage?: string
+  /** Ainda sem resposta da API: mostra o esqueleto da tabela. */
+  loading?: boolean
   /** Observação abaixo da tabela. */
   footnote?: string
   /** Link para a lista completa, abaixo da tabela. */
@@ -27,12 +30,15 @@ interface OpeningsTableProps {
 export function OpeningsTable({
   openings,
   emptyMessage = 'Ainda não há aberturas para mostrar.',
+  loading = false,
   footnote,
   moreHref,
 }: OpeningsTableProps) {
   return (
     <Card title="Suas aberturas">
-      {openings.length === 0 ? (
+      {loading ? (
+        <Loading label="Carregando as aberturas…" variant="table" />
+      ) : openings.length === 0 ? (
         <p className="empty">{emptyMessage}</p>
       ) : (
         // Rola na horizontal só se faltar espaço; tabIndex permite rolar pelo teclado.

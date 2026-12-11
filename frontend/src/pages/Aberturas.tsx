@@ -48,7 +48,7 @@ export function Aberturas() {
     <>
       <title>Aberturas · Treinador</title>
       <PageHeader title="Aberturas" subtitle="O que você joga, onde sai da teoria e o que treinar." />
-      <HealthNotices />
+      <HealthNotices loading="table" />
 
       {enabled && (
         <>

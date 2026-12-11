@@ -48,7 +48,7 @@ export function Dicas() {
     <>
       <title>Dicas · Treinador</title>
       <PageHeader title="Dicas" subtitle="Sugestões de estudo a partir dos seus números, interpretadas por um modelo de linguagem." />
-      <HealthNotices />
+      <HealthNotices loading="cards" />
 
       {enabled &&
         (status.error ? (

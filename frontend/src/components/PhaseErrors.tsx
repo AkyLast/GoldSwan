@@ -33,7 +33,7 @@ export function PhaseErrors({ errors, requestError, onReload, color }: PhaseErro
         </>
       )}
 
-      {!errors && !requestError && <Loading label="Carregando…" />}
+      {!errors && !requestError && <Loading label="Carregando os erros por fase…" variant="cards" />}
 
       {errors && (
         <>

@@ -90,7 +90,7 @@ export function Partidas() {
     <>
       <title>Partidas · Treinador</title>
       <PageHeader title="Partidas" subtitle="Da mais recente para a mais antiga." />
-      <HealthNotices />
+      <HealthNotices loading="list" />
 
       {enabled && (
         <>

@@ -680,12 +680,33 @@ a.button-secondary:hover {
   outline-offset: 1px;
 }
 
-.full-list > summary {
-  cursor: pointer;
-  font-weight: 600;
-  min-height: var(--size-target);
+.disclosure > summary {
   display: flex;
   align-items: center;
+  gap: 6px;
+  min-height: var(--size-target);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure-icon {
+  flex: none;
+  transition: transform 150ms ease;
+}
+
+.disclosure[open] > summary .disclosure-icon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-icon {
+    transition: none;
+  }
 }
 
 .move-card-head {

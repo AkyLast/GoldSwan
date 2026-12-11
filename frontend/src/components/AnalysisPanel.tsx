@@ -41,7 +41,7 @@ export function AnalysisPanel(props: AnalysisPanelProps) {
         </p>
       )}
 
-      {!status && !requestError && <Loading label="Carregando…" />}
+      {!status && !requestError && <Loading label="Carregando o estado da análise…" />}
 
       {!status && requestError && (
         <button type="button" className="button button-secondary" onClick={onReload}>

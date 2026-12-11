@@ -11,6 +11,7 @@ import {
 } from '../chess'
 import { Board, type BoardArrow, type SquareHighlight } from '../components/Board'
 import { Card } from '../components/Card'
+import { Disclosure } from '../components/Disclosure'
 import { EvalBar } from '../components/EvalBar'
 import { HealthNotices } from '../components/HealthNotices'
 import { Icon, type IconName } from '../components/Icon'
@@ -78,8 +79,8 @@ function GamePage({ id }: { id: string }) {
         <title>Partida · Treinador</title>
         {back}
         <PageHeader title="Partida" />
-        <HealthNotices />
-        {enabled && !game.error && <Loading label="Carregando…" variant="review" />}
+        <HealthNotices loading="game" />
+        {enabled && !game.error && <Loading label="Carregando a partida…" variant="game" />}
         {enabled && notFound && (
           <Notice title="Partida não encontrada">
             <p>Confira o endereço ou escolha uma partida na lista.</p>
@@ -366,10 +367,9 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
             </Card>
 
             <Card title="Lances da partida">
-              <details className="full-list">
-                <summary>Lista completa</summary>
+              <Disclosure summary="Lista completa" className="full-list">
                 <MoveList moves={moves} selectedPly={ply} onSelect={goTo} />
-              </details>
+              </Disclosure>
             </Card>
           </div>
         </div>

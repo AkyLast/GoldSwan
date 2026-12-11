@@ -1,12 +1,12 @@
 import { useLayoutContext } from './Layout'
 import { Notice } from './Notice'
-import { Loading } from './Loading'
+import { Loading, type LoadingVariant } from './Loading'
 
 /** Avisos comuns às páginas: carregando, servidor fora do ar e usuário não configurado. */
-export function HealthNotices() {
+export function HealthNotices({ loading = 'lines' }: { loading?: LoadingVariant }) {
   const { health, retryHealth } = useLayoutContext()
 
-  if (health.kind === 'loading') return <Loading label="Carregando…" />
+  if (health.kind === 'loading') return <Loading label="Carregando…" variant={loading} />
 
   if (health.kind === 'forbidden') {
     return (
