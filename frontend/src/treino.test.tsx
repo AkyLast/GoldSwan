@@ -513,8 +513,8 @@ describe('Treino: mapa e trilhas', () => {
     const worst = await screen.findByRole('list', { name: 'Tipos de erro mais frequentes' })
     expect(within(worst).getAllByRole('listitem')[0]).toHaveTextContent('Peça pendurada · Meio-jogo')
     expect(within(worst).getAllByRole('listitem')[0]).toHaveTextContent('18 erros')
-    expect(screen.getByText('4 de 18 resolvidos · 10 liberados · 3 para rever')).toBeInTheDocument()
-    expect(screen.getByRole('progressbar', { name: 'Resolvidos: Peça pendurada · Meio-jogo' })).toHaveValue(4)
+    expect(screen.getByRole('link', { name: 'Peça pendurada · Meio-jogo: 18 erros, 4 de 18 resolvidos, 10 liberados, 3 para rever' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar', { name: /Resolvidos:/ })).toBeNull()
     expect(calls.find((c) => c.path === '/api/training/map')!.params.get('today')).toBe(TODAY)
 
     fireEvent.click(screen.getAllByRole('link', { name: /Peça pendurada/ })[0])
@@ -955,17 +955,31 @@ describe('Treino: mapa em matriz', () => {
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Mate', 'Peça pendurada'])
     expect(within(table).getAllByRole('rowheader').map((th) => th.textContent)).toEqual(['Abertura', 'Meio-jogo', 'Final'])
     within(table).getAllByRole('columnheader').forEach((th) => expect(th.querySelector('svg[aria-hidden="true"]')).not.toBeNull())
-    expect(region).toHaveAttribute('tabindex', '0')
+    expect(region).not.toHaveAttribute('tabindex')
+    expect(screen.queryByText(/Role a tabela para o lado/)).toBeNull()
+  })
+
+  it('só quando a tabela rola na horizontal a região entra no Tab e aparece a dica de rolagem', async () => {
+    const width = (name: 'scrollWidth' | 'clientWidth', value: number) =>
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('matrix-wrap') ? value : 0
+      })
+    width('scrollWidth', 600)
+    width('clientWidth', 300)
+    const { region } = await open()
+    await waitFor(() => expect(region).toHaveAttribute('tabindex', '0'))
+    expect(screen.getByText('Role a tabela para o lado para ver todos os tipos de erro.')).toBeInTheDocument()
+    vi.restoreAllMocks()
   })
 
   it('cada célula com erros é um link com nome completo, números visíveis e trilha na URL', async () => {
     const { region } = await open()
-    const link = within(region).getByRole('link', { name: 'Peça pendurada · Meio-jogo: 18 erros, 4 de 18 resolvidos' })
+    const link = within(region).getByRole('link', { name: 'Peça pendurada · Meio-jogo: 18 erros, 4 de 18 resolvidos, 10 liberados, 3 para rever' })
     expect(link).toHaveTextContent('184/18')
     expect(link).toHaveAttribute('href', '/treino?view=map&phase=middlegame&theme=hanging')
-    expect(within(region).getByRole('link', { name: 'Mate · Abertura: 4 erros, 0 de 4 resolvidos' })).toBeInTheDocument()
-    expect(screen.getByText('4 de 18 resolvidos · 10 liberados · 3 para rever')).toBeInTheDocument()
-    expect(screen.getByRole('progressbar', { name: 'Resolvidos: Peça pendurada · Meio-jogo' })).toHaveValue(4)
+    expect(within(region).getByRole('link', { name: 'Mate · Abertura: 4 erros, 0 de 4 resolvidos, 4 liberados' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Peça pendurada · Meio-jogo: 18 erros, 4 de 18 resolvidos, 10 liberados, 3 para rever' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar', { name: /Resolvidos:/ })).toBeNull()
   })
 
   it('a cor escurece com os erros e células sem trilha dizem "Sem erros" sem virar link', async () => {
@@ -1005,5 +1019,22 @@ describe('Treino: estilo da matriz', () => {
   it('o contêiner é posicionado para o texto oculto não alargar a página em 320 px', () => {
     const css = readFileSync(`${process.cwd()}/src/styles/training.css`, 'utf8')
     expect(css).toMatch(/\.matrix-wrap\s*\{[^}]*position:\s*relative[^}]*overflow-x:\s*auto/)
+  })
+
+  it('a rolagem tem indício: sombra nas bordas e coluna da fase fixa', () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/training.css`, 'utf8')
+    const wrap = css.match(/\.matrix-wrap \{([^}]*)\}/)![1]
+    expect(wrap).toMatch(/radial-gradient\(farthest-side at 0 50%/)
+    expect(wrap).toMatch(/radial-gradient\(farthest-side at 100% 50%/)
+    expect(wrap).toMatch(/local/)
+    const header = css.match(/\.matrix tbody th \{([^}]*)\}/)![1]
+    expect(header).toMatch(/position:\s*sticky/)
+    expect(header).toMatch(/left:\s*0/)
+    expect(header).toMatch(/background:\s*var\(--color-surface\)/)
+  })
+
+  it('Rever e Resolver têm a mesma largura mínima', () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/training.css`, 'utf8')
+    expect(css.match(/\.puzzle-row \.button \{([^}]*)\}/)![1]).toMatch(/min-width:\s*112px/)
   })
 })

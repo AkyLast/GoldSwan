@@ -59,6 +59,7 @@
 }
 
 .puzzle-row .button {
+  min-width: 112px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -253,6 +254,15 @@ details summary {
 .matrix-wrap {
   position: relative;
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--color-surface) 30%, transparent) left / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--color-surface) 30%, transparent) right / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--color-text) 28%, transparent), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--color-text) 28%, transparent), transparent) right / 12px 100% no-repeat scroll;
+}
+
+.matrix-hint {
+  margin-top: 4px;
 }
 
 .matrix {
@@ -278,6 +288,10 @@ details summary {
 }
 
 .matrix tbody th {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
   width: 84px;
   padding-right: 8px;
   font-size: var(--font-size-support);

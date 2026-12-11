@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { getTrainingMap } from '../../api/client'
 import type { Phase, PuzzleTheme, Trail } from '../../api/types'
 import { formatCount, formatNumber } from '../../format'
+import { useOverflowX } from '../../hooks/useOverflowX'
 import { isGenerating, useTrainingData } from '../../hooks/useTrainingData'
 import { PHASES, PHASE_LABEL, THEMES, THEME_HINT, THEME_ICON, THEME_LABEL, trainingLink } from '../../training'
 import { Icon } from '../Icon'
@@ -116,72 +117,80 @@ export function MapView({ enabled, today }: { enabled: boolean; today: string })
   )
 }
 
+const cellName = (trail: Trail) =>
+  [
+    `${trailName(trail)}: ${formatCount(trail.errors, 'erro', 'erros')}`,
+    `${trail.solved} de ${trail.total} resolvidos`,
+    `${Math.min(trail.unlocked, trail.total)} liberados`,
+    ...(trail.due > 0 ? [`${trail.due} para rever`] : []),
+  ].join(', ')
+
 function TrailMatrix({ trails }: { trails: Trail[] }) {
   const most = Math.max(1, ...trails.map((trail) => trail.errors))
   const find = (phase: Phase, theme: PuzzleTheme) =>
     trails.find((trail) => trail.phase === phase && trail.theme === theme)
   const themes = THEMES.filter((theme) => trails.some((trail) => trail.theme === theme))
+  const { ref, overflowing } = useOverflowX<HTMLDivElement>()
   return (
-    <div className="matrix-wrap" role="region" aria-label="Mapa por fase e tipo de erro" tabIndex={0}>
-      <table className="matrix">
-        <caption className="visually-hidden">
-          Erros que viraram puzzle, por fase da partida e tipo de erro. Escolha uma célula para abrir a trilha.
-        </caption>
-        <thead>
-          <tr>
-            <td />
-            {themes.map((theme) => (
-              <th key={theme} scope="col" title={THEME_HINT[theme]}>
-                <Icon name={THEME_ICON[theme]} size={20} />
-                <span>{THEME_LABEL[theme]}</span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {PHASES.map((phase) => (
-            <tr key={phase}>
-              <th scope="row">{PHASE_LABEL[phase]}</th>
-              {themes.map((theme) => {
-                const trail = find(phase, theme)
-                if (!trail) {
+    <>
+      <div
+        ref={ref}
+        className="matrix-wrap"
+        role="region"
+        aria-label="Mapa por fase e tipo de erro"
+        tabIndex={overflowing ? 0 : undefined}
+      >
+        <table className="matrix">
+          <caption className="visually-hidden">
+            Erros que viraram puzzle, por fase da partida e tipo de erro. Escolha uma célula para abrir a trilha.
+          </caption>
+          <thead>
+            <tr>
+              <td />
+              {themes.map((theme) => (
+                <th key={theme} scope="col" title={THEME_HINT[theme]}>
+                  <Icon name={THEME_ICON[theme]} size={20} />
+                  <span>{THEME_LABEL[theme]}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {PHASES.map((phase) => (
+              <tr key={phase}>
+                <th scope="row">{PHASE_LABEL[phase]}</th>
+                {themes.map((theme) => {
+                  const trail = find(phase, theme)
+                  if (!trail) {
+                    return (
+                      <td key={theme} className="matrix-empty">
+                        <span aria-hidden="true">—</span>
+                        <span className="visually-hidden">Sem erros</span>
+                      </td>
+                    )
+                  }
+                  const level = Math.round(10 + (trail.errors / most) * 50)
                   return (
-                    <td key={theme} className="matrix-empty">
-                      <span aria-hidden="true">—</span>
-                      <span className="visually-hidden">Sem erros</span>
+                    <td key={theme} className="matrix-cell" style={{ ['--level' as string]: `${level}%` }}>
+                      <Link
+                        to={trailHref(trail)}
+                        aria-label={cellName(trail)}
+                      >
+                        <span className="matrix-errors">{trail.errors}</span>
+                        <span className="matrix-solved">
+                          {trail.solved}/{trail.total}
+                        </span>
+                      </Link>
                     </td>
                   )
-                }
-                const level = Math.round(10 + (trail.errors / most) * 50)
-                return (
-                  <td key={theme} className="matrix-cell" style={{ ['--level' as string]: `${level}%` }}>
-                    <Link
-                      to={trailHref(trail)}
-                      aria-label={`${trailName(trail)}: ${formatCount(trail.errors, 'erro', 'erros')}, ${trail.solved} de ${trail.total} resolvidos`}
-                    >
-                      <span className="matrix-errors">{trail.errors}</span>
-                      <span className="matrix-solved">
-                        {trail.solved}/{trail.total}
-                      </span>
-                    </Link>
-                    <progress
-                      className="visually-hidden"
-                      aria-label={`Resolvidos: ${trailName(trail)}`}
-                      max={trail.total || 1}
-                      value={trail.solved}
-                    />
-                    <span className="visually-hidden">
-                      {trail.solved} de {trail.total} resolvidos · {Math.min(trail.unlocked, trail.total)} liberados
-                      {trail.due > 0 && ` · ${formatCount(trail.due, 'para rever', 'para rever')}`}
-                    </span>
-                  </td>
-                )
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="support">Cada célula mostra quantos erros viraram puzzle e quantos já foram resolvidos; quanto mais escura, mais erros.</p>
-    </div>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="support">Cada célula mostra quantos erros viraram puzzle e quantos já foram resolvidos; quanto mais escura, mais erros.</p>
+      </div>
+      {overflowing && <p className="support matrix-hint">Role a tabela para o lado para ver todos os tipos de erro.</p>}
+    </>
   )
 }
