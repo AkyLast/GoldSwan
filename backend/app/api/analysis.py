@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query
 
 from app.api.deps import AnalysisManagerDep, OptionalUsernameDep, UsernameDep
 from app.api.errors import ApiError
-from app.schemas import AnalysisStatus, TimeClass
+from app.schemas import AnalysisMode, AnalysisStatus, TimeClass
 from app.services.fila_analise import ERROR_MESSAGES, AnalysisInProgress
 from app.services.stockfish import EngineNotFound
 
@@ -34,9 +34,25 @@ def start_analysis(
     limit: Annotated[int, Query(ge=1, le=10000)] = 100,
     time_class: TimeClass | None = None,
     retry_failed: bool = False,
+    mode: AnalysisMode | None = None,
 ) -> AnalysisStatus:
     try:
-        return manager.start(username, limit, time_class, retry_failed)
+        return manager.start(username, limit, time_class, retry_failed, mode)
+    except AnalysisInProgress:
+        raise in_progress_error() from None
+    except EngineNotFound:
+        raise engine_not_found_error() from None
+
+
+@router.post("/complete", status_code=202)
+def complete_analysis(
+    username: UsernameDep,
+    manager: AnalysisManagerDep,
+    limit: Annotated[int, Query(ge=1, le=10000)] = 100,
+    time_class: TimeClass | None = None,
+) -> AnalysisStatus:
+    try:
+        return manager.start_completion(username, limit, time_class)
     except AnalysisInProgress:
         raise in_progress_error() from None
     except EngineNotFound:

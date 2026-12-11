@@ -3,7 +3,7 @@
 import chess
 import pytest
 
-from app.services.sacrificio import material_recovered, static_sacrifice_value
+from app.services.sacrificio import material_recovered, recovered_from_trace, static_sacrifice_value
 
 CASES = [
     ("torre toma h7 e o rei captura", "5rk1/5ppp/8/8/7R/8/5PPP/6K1 w - - 0 1", "h4h7", 4),
@@ -63,3 +63,44 @@ def test_linha_curta_sem_mate_vale_como_recuperado():
 def test_linha_com_lance_ilegal_para_e_conta_como_recuperado():
     board = chess.Board(CASES[2][1])
     assert material_recovered(board, chess.Move.from_uci("d1g4"), [chess.Move.from_uci("a7a5")]) is True
+
+
+NOT_RECOVERED = [0, -3, -3, -3, -3, -3, -3]
+
+
+def test_decisao_pelos_saldos_so_olha_depois_das_respostas_de_quem_jogou():
+    assert recovered_from_trace(NOT_RECOVERED, False) is False
+    assert recovered_from_trace([0, -3, -3, -3, -3, -3, -1], False) is True
+    assert recovered_from_trace([0, -3, -3, -3, -1, -3, -3], False) is True
+    assert recovered_from_trace([0, -3, -1, -3, -3, -3, -3], False) is True
+    assert recovered_from_trace([0, -3, -3, -3, -3, -3, -2], False) is False
+    assert recovered_from_trace([0, -3, -3, 0, -3, 0, -3], False) is False
+
+
+def test_decisao_com_mate_e_com_linha_curta():
+    assert recovered_from_trace([0, -9, -9, -9, -9], True) is False
+    assert recovered_from_trace([0, -3, -3, -3, -3, -3], False) is True
+    assert recovered_from_trace([0], False) is True
+
+
+def test_a_janela_e_de_seis_lances_depois_do_sacrificio():
+    assert recovered_from_trace([0, -3, -3, -3, -3, -3, 0], False) is True
+    assert recovered_from_trace([0, -3, -3, -3, -3, -3, -3, 0], False) is False
+
+
+PROMOTION_CAPTURE = ("3rk3/4P3/8/8/8/8/8/4K3 w - - 0 1", "e7d8q")
+
+
+def test_promocao_nunca_e_sacrificio_mesmo_com_a_nova_dama_pendurada():
+    fen, uci = PROMOTION_CAPTURE
+    assert static_sacrifice_value(chess.Board(fen), chess.Move.from_uci(uci)) == 0
+
+
+PINNED_DEFENDER_FEN = "5r1r/1ppnk1b1/3qp3/p4pp1/P2P4/1QP4P/1P1N1PB1/R3R1K1 w - - 0 20"
+
+
+@pytest.mark.parametrize("uci", ["b3d5", "g2d5"])
+def test_peca_cravada_do_adversario_nao_captura_na_troca(uci):
+    board = chess.Board(PINNED_DEFENDER_FEN)
+    assert board.is_pinned(chess.BLACK, chess.E6)
+    assert static_sacrifice_value(board, chess.Move.from_uci(uci)) == 0

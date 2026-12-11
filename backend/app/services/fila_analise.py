@@ -3,6 +3,10 @@
 Cada partida é gravada em uma transação ao terminar. A fila é montada com as
 partidas sem linha em game_analyses, por isso parar e recomeçar não perde trabalho.
 
+Há dois tipos de trabalho na mesma fila: analisar uma partida nova e COMPLETAR uma partida já analisada
+(só as colunas da classificação completa; ver docs/API.md, "Etapa 9"). `_completing` diz quais partidas da
+fila são do segundo tipo. Uma partida sendo completada continua `done` para quem consulta.
+
 Regra que evita corridas: a fila (_pending), as partidas nos motores (_current), o
 número de threads (_active) e o estado só mudam com _lock. Assim, uma thread decidir
 sair e um pedido novo entrar na fila nunca acontecem ao mesmo tempo.
@@ -14,13 +18,13 @@ from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.clock import utcnow
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
-from app.services.analise import AnalysisStopped, InvalidGame, analyze_game
+from app.services.analise import AnalysisStopped, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game
 from app.services.stockfish import ChessEngine, EngineCrashed, EngineNotFound
 
 logger = logging.getLogger(__name__)
@@ -69,7 +73,9 @@ class AnalysisManager:
         workers: int,
         clock: Callable[[], datetime] = utcnow,
         on_game_analyzed: Callable[[], None] | None = None,
+        default_mode: str = "full",
     ):
+        self._default_mode = default_mode
         self._on_game_analyzed = on_game_analyzed  # chamado depois do commit de cada partida `done`
         self._session_factory = session_factory
         self._engine_factory = engine_factory
@@ -82,6 +88,8 @@ class AnalysisManager:
         self._status = AnalysisStatus(engine=EngineInfo(available=False, version=None, depth=depth))
         self._pending: deque[int] = deque()  # fila: a próxima é a da esquerda
         self._current: set[int] = set()  # partidas que estão em um motor agora
+        self._completing: set[int] = set()  # das partidas acima (e da fila), as que só serão completadas
+        self._job_modes: dict[int, str] = {}  # modo pedido para uma partida avulsa (vale mais que o da execução)
         self._active = 0  # threads de análise vivas
         self._slots: set[EngineSlot] = set()
         self._stop = threading.Event()
@@ -94,7 +102,7 @@ class AnalysisManager:
     # --- chamados pela API ---
 
     def start(
-        self, username: str, limit: int, time_class: str | None, retry_failed: bool
+        self, username: str, limit: int, time_class: str | None, retry_failed: bool, mode: str | None = None
     ) -> AnalysisStatus:
         with self._start_lock:
             with self._lock:
@@ -102,34 +110,62 @@ class AnalysisManager:
                     raise AnalysisInProgress
             self._check_engine()
             game_ids = self._select_games(username, limit, time_class, retry_failed)
-            params = AnalysisParams(limit=limit, time_class=time_class, retry_failed=retry_failed)
+            params = AnalysisParams(
+                limit=limit, time_class=time_class, retry_failed=retry_failed, mode=mode or self._default_mode
+            )
             initial = self._begin_run(game_ids, params)
         return self._complete(initial, username)
 
-    def request_game(self, game_id: int, username: str) -> tuple[str, AnalysisStatus]:
+    def start_completion(self, username: str, limit: int, time_class: str | None) -> AnalysisStatus:
+        """Completa a classificação das partidas `done` da versão 1 (mais recentes primeiro)."""
+        with self._start_lock:
+            with self._lock:
+                if self._is_running():
+                    raise AnalysisInProgress
+            self._check_engine()
+            game_ids = self._select_games_to_complete(username, limit, time_class)
+            params = AnalysisParams(
+                limit=limit, time_class=time_class, retry_failed=False, mode="full", kind="complete"
+            )
+            initial = self._begin_run(game_ids, params, completing=set(game_ids))
+        return self._complete(initial, username)
+
+    def request_game(
+        self, game_id: int, username: str, mode: str | None = None
+    ) -> tuple[str, AnalysisStatus]:
         """Pede a análise de uma partida. Devolve a situação dela e o estado da fila.
 
+        Com `mode="full"` explícito, uma partida já analisada na versão 1 é completada.
         Quem chama já conferiu que a partida existe e é do usuário.
         """
         with self._start_lock:
             with self._lock:
-                outcome = self._prioritize(game_id)
+                outcome, kind = self._prioritize(game_id, mode)
             if outcome is None:  # fila parada: execução só com esta partida
                 self._check_engine()
-                params = AnalysisParams(limit=1, time_class=None, retry_failed=True)
-                self._begin_run([game_id], params)
+                params = AnalysisParams(
+                    limit=1, time_class=None, retry_failed=True, mode=mode or self._default_mode, kind=kind
+                )
+                self._begin_run([game_id], params, completing={game_id} if kind == "complete" else set())
                 outcome = "queued"
         return outcome, self.status(username)
 
     def queue_states(self) -> dict[int, str]:
-        """Partidas na fila ("queued") ou em um motor ("analyzing").
+        """Partidas de ANÁLISE NOVA na fila ("queued") ou em um motor ("analyzing").
 
         Leia ISTO ANTES de consultar o banco: uma partida só sai daqui depois de gravada.
         """
         with self._lock:
             states = dict.fromkeys(self._pending, "queued")
             states.update(dict.fromkeys(self._current, "analyzing"))
-            return states
+            return {game_id: state for game_id, state in states.items() if game_id not in self._completing}
+
+    def completion_states(self) -> dict[int, str]:
+        """Partidas já analisadas que estão sendo completadas ("queued" ou "analyzing"). Leia antes do banco."""
+        with self._lock:
+            states = dict.fromkeys(self._pending, "queued")
+            states.update(dict.fromkeys(self._current, "analyzing"))
+            return {game_id: state for game_id, state in states.items() if game_id in self._completing}
 
     def stop(self, username: str | None) -> AnalysisStatus:
         self._request_stop()
@@ -184,10 +220,14 @@ class AnalysisManager:
             logger.warning("Stockfish não encontrado: %s", error)
             raise
 
-    def _begin_run(self, game_ids: list[int], params: AnalysisParams) -> AnalysisStatus:
+    def _begin_run(
+        self, game_ids: list[int], params: AnalysisParams, completing: set[int] | None = None
+    ) -> AnalysisStatus:
         with self._lock:
             self._pending = deque(game_ids)
             self._current.clear()
+            self._completing = set(completing or ())
+            self._job_modes.clear()
             self._stop.clear()
             self._done.clear()
             self._fatal_error = None
@@ -205,19 +245,25 @@ class AnalysisManager:
                 self._spawn_worker()
         return initial
 
-    def _prioritize(self, game_id: int) -> str | None:
-        """Chamado com _lock. None significa que não há execução e é preciso começar uma."""
+    def _prioritize(self, game_id: int, mode: str | None) -> tuple[str | None, str]:
+        """Chamado com _lock. Devolve (situação, tipo de trabalho: "new" ou "complete").
+
+        Situação None: não há execução e é preciso começar uma.
+        """
         if game_id in self._current:
             if self._stop.is_set():
                 raise AnalysisInProgress
-            return "analyzing"
+            return "analyzing", "complete" if game_id in self._completing else "new"
         # Fora da fila e dos motores, o banco já tem o resultado final.
         with self._session_factory() as session:
             analysis = session.get(GameAnalysis, game_id)
+        kind = "new"
         if analysis and analysis.status == "done":
-            return "done"  # não há reanálise
+            if mode != "full" or analysis.analysis_version >= 2:
+                return "done", kind  # não há reanálise
+            kind = "complete"
         if not self._is_running():
-            return None
+            return None, kind
         if self._stop.is_set():  # parando (a pedido ou por falha): o pedido se perderia
             raise AnalysisInProgress
 
@@ -226,9 +272,13 @@ class AnalysisManager:
         else:
             self._status.progress.games_total += 1
         self._pending.appendleft(game_id)
+        if kind == "complete":
+            self._completing.add(game_id)
+        elif mode:
+            self._job_modes[game_id] = mode
         if self._active < self._workers:  # alguma thread já tinha saído por falta de trabalho
             self._spawn_worker()
-        return "queued"
+        return "queued", kind
 
     def _probe_engine(self) -> None:
         """Abre e fecha um motor para saber se funciona e qual é a versão."""
@@ -259,6 +309,16 @@ class AnalysisManager:
                     .outerjoin(GameAnalysis)
                     .where(Game.username == username.lower(), GameAnalysis.game_id.is_(None))
                 )
+                status.pending_review = session.scalar(
+                    select(func.count())
+                    .select_from(Game)
+                    .join(GameAnalysis)
+                    .where(
+                        Game.username == username.lower(),
+                        GameAnalysis.status == "done",
+                        GameAnalysis.analysis_version < 2,
+                    )
+                )
         return status
 
     def _select_games(
@@ -272,6 +332,19 @@ class AnalysisManager:
             .outerjoin(GameAnalysis)
             .where(Game.username == username.lower(), pending)
             .order_by(Game.end_time.desc(), Game.id.desc())  # mais recentes primeiro
+            .limit(limit)
+        )
+        if time_class:
+            query = query.where(Game.time_class == time_class)
+        with self._session_factory() as session:
+            return list(session.scalars(query))
+
+    def _select_games_to_complete(self, username: str, limit: int, time_class: str | None) -> list[int]:
+        query = (
+            select(Game.id)
+            .join(GameAnalysis)
+            .where(Game.username == username.lower(), GameAnalysis.status == "done", GameAnalysis.analysis_version < 2)
+            .order_by(Game.end_time.desc(), Game.id.desc())
             .limit(limit)
         )
         if time_class:
@@ -331,25 +404,39 @@ class AnalysisManager:
         """
         with self._lock:
             self._current.discard(game_id)
+            self._completing.discard(game_id)
+            self._job_modes.pop(game_id, None)
             if outcome == "done":
                 self._status.progress.games_done += 1
             elif outcome == "failed":
                 self._status.progress.games_failed += 1
 
     def _process(self, game_id: int, slot: EngineSlot) -> str | None:
-        """Analisa e grava. Devolve "done", "failed" ou None (descartada ao parar)."""
+        """Analisa (ou completa) e grava. Devolve "done", "failed" ou None (descartada)."""
+        with self._lock:
+            completing = game_id in self._completing
+            mode = self._job_modes.get(game_id) or self._status.params.mode
         with self._session_factory() as session:
             pgn = session.scalar(select(Game.pgn).where(Game.id == game_id))
+            analysis = session.get(GameAnalysis, game_id) if completing else None
+            known = self._known_moves(session, game_id) if completing else []
+        if completing and (analysis is None or analysis.status != "done" or analysis.analysis_version >= 2):
+            return None  # já foi analisada de novo ou completada por outro caminho
+        seen_at = analysis.analyzed_at if analysis else None
 
         for attempt in (1, 2):
             try:
                 engine = slot.get()
-                moves = analyze_game(game_id, pgn, engine, self._stop.is_set)
+                if completing:
+                    extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set)
+                else:
+                    moves = analyze_game(game_id, pgn, engine, self._stop.is_set, mode, self._depth)
             except AnalysisStopped:
                 return None  # a partida em andamento é descartada
             except InvalidGame as error:
                 logger.warning("Partida %s não analisada: %s", game_id, error)
-                self._save(game_id, engine.name, [], error=str(error))
+                if not completing:
+                    self._save(game_id, engine.name, [], error=str(error))
                 return "failed"
             except EngineCrashed as error:
                 slot.close()  # a próxima tentativa abre um motor novo
@@ -357,18 +444,33 @@ class AnalysisManager:
                     return None
                 logger.warning("Motor falhou na partida %s (tentativa %s): %s", game_id, attempt, error)
                 if attempt == 2:
-                    self._save(game_id, engine.name, [], error=f"o motor falhou: {error}")
+                    if not completing:
+                        self._save(game_id, engine.name, [], error=f"o motor falhou: {error}")
                     self._count_crash()
                     return "failed"
             else:
-                self._save(game_id, engine.name, moves)
+                if completing:
+                    if not self._save_completion(game_id, seen_at, extras):
+                        return None  # a partida foi analisada de novo no meio: o resultado não vale
+                else:
+                    self._save(game_id, engine.name, moves, analysis_version=2 if mode == "full" else 1)
                 with self._lock:
                     self._crashes = 0
-                self._notify_analyzed()
+                if not completing:
+                    self._notify_analyzed()
                 return "done"
         return None
 
-    def _save(self, game_id: int, version: str, moves: list[Move], error: str | None = None) -> None:
+    @staticmethod
+    def _known_moves(session: Session, game_id: int) -> list[KnownMove]:
+        rows = session.execute(
+            select(Move.ply, Move.uci, Move.best_uci).where(Move.game_id == game_id).order_by(Move.ply)
+        )
+        return [KnownMove(ply, uci, best_uci) for ply, uci, best_uci in rows]
+
+    def _save(
+        self, game_id: int, version: str, moves: list[Move], error: str | None = None, analysis_version: int = 1
+    ) -> None:
         """Grava a partida inteira em uma única transação curta."""
         with self._session_factory.begin() as session:
             session.execute(delete(Move).where(Move.game_id == game_id))
@@ -381,9 +483,40 @@ class AnalysisManager:
                     depth=self._depth,
                     analyzed_at=self._clock().replace(tzinfo=None),
                     puzzle_version="",  # análise nova: os puzzles da partida precisam ser refeitos
+                    analysis_version=analysis_version,
                 )
             )
             session.add_all(moves)
+
+    def _save_completion(self, game_id: int, seen_at: datetime, extras: dict[int, MoveExtras]) -> bool:
+        """Grava SÓ as colunas novas, numa transação. False: a partida mudou (nova análise) e nada foi gravado.
+
+        Quem decide é `analyzed_at`: uma análise nova o troca e o complemento, feito sobre a antiga, não vale mais.
+        """
+        with self._session_factory.begin() as session:
+            claimed = session.execute(
+                update(GameAnalysis)
+                .where(
+                    GameAnalysis.game_id == game_id,
+                    GameAnalysis.status == "done",
+                    GameAnalysis.analysis_version < 2,
+                    GameAnalysis.analyzed_at == seen_at,
+                )
+                .values(analysis_version=2)
+            )
+            if claimed.rowcount != 1:
+                return False
+            for ply, item in extras.items():
+                session.execute(
+                    update(Move)
+                    .where(Move.game_id == game_id, Move.ply == ply)
+                    .values(
+                        eval_second_cp=item.second.cp if item.second else None,
+                        eval_second_mate=item.second.mate if item.second else None,
+                        sacrifice_value=item.sacrifice_value,
+                    )
+                )
+        return True
 
     def _notify_analyzed(self) -> None:
         if self._on_game_analyzed is None:

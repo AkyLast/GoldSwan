@@ -1,6 +1,7 @@
 """Lista de partidas e detalhe de uma partida (tabuleiro).
 
-`queue` é o retorno de AnalysisManager.queue_states(), lido ANTES do banco.
+`queue` é o retorno de AnalysisManager.queue_states() e `completion`, o de completion_states(),
+lidos ANTES do banco.
 """
 
 from collections.abc import Iterable
@@ -12,6 +13,8 @@ from sqlalchemy.orm import Session, defer
 
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import (
+    Accuracy,
+    ClassRulesOut,
     EngineUsed,
     EvaluationOut,
     GameDetail,
@@ -19,10 +22,23 @@ from app.schemas import (
     GameList,
     GameMove,
     MoveRef,
+    Review,
+    ReviewCounts,
     Thresholds,
     UserErrors,
 )
 from app.services.analise import read_pgn
+from app.services.classes import (
+    CLASS_ORDER,
+    SACRIFICE_MIN_VALUE,
+    ClassRules,
+    MoveFacts,
+    classify_move,
+    count_classes,
+    game_accuracy,
+    is_obvious_capture,
+    second_margin,
+)
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
@@ -80,7 +96,30 @@ def user_errors(session: Session, game_ids: Iterable[int]) -> dict[int, UserErro
     }
 
 
-def to_item(game: Game, status: str, errors: dict[int, UserErrors]) -> GameItem:
+def accuracies(session: Session, game_ids: Iterable[int]) -> dict[int, Accuracy]:
+    """Precisão dos dois jogadores em várias partidas, com UMA consulta (a conta é em Python)."""
+    rows = session.execute(
+        select(Move.game_id, Move.color == Game.color, Move.win_chance_loss)
+        .join(Game, Move.game_id == Game.id)
+        .where(Move.game_id.in_(game_ids))
+    )
+    losses: dict[int, tuple[list[float], list[float]]] = {}
+    for game_id, by_user, loss in rows:
+        losses.setdefault(game_id, ([], []))[0 if by_user else 1].append(loss)
+    return {
+        game_id: Accuracy(user=game_accuracy(mine), opponent=game_accuracy(theirs))
+        for game_id, (mine, theirs) in losses.items()
+    }
+
+
+def to_item(
+    game: Game,
+    status: str,
+    errors: dict[int, UserErrors],
+    version: int | None = None,
+    reanalysis: str | None = None,
+    accuracy: dict[int, Accuracy] | None = None,
+) -> GameItem:
     counts = None
     if status == "done":  # partida analisada sem lances do usuário: tudo zero
         counts = errors.get(game.id) or UserErrors(inaccuracies=0, mistakes=0, blunders=0)
@@ -101,19 +140,24 @@ def to_item(game: Game, status: str, errors: dict[int, UserErrors]) -> GameItem:
         opening_family=game.opening_family,
         analysis_status=status,
         errors=counts,
+        analysis_version=version if status == "done" else None,
+        reanalysis=reanalysis,
+        accuracy=(accuracy or {}).get(game.id) if status == "done" else None,
     )
 
 
 def list_games(
-    session: Session, filters: GameFilters, queue: dict[int, str], limit: int, offset: int
+    session: Session, filters: GameFilters, queue: dict[int, str], limit: int, offset: int,
+    completion: dict[int, str] | None = None,
 ) -> GameList:
-    """Sempre três consultas (total, página, erros), qualquer que seja o tamanho da página."""
+    """Sempre quatro consultas (total, página, erros, precisão), qualquer que seja o tamanho da página."""
+    completion = completion or {}
     conditions = filters.conditions()
     total = session.scalar(
         select(func.count()).select_from(Game).outerjoin(GameAnalysis).where(*conditions)
     )
     rows = session.execute(
-        select(Game, GameAnalysis.status)
+        select(Game, GameAnalysis.status, GameAnalysis.analysis_version)
         .outerjoin(GameAnalysis)
         .where(*conditions)
         .order_by(Game.end_time.desc(), Game.id.desc())
@@ -121,38 +165,75 @@ def list_games(
         .offset(offset)
         .options(defer(Game.pgn), defer(Game.raw_json))  # colunas grandes que a lista não usa
     ).all()
-    errors = user_errors(session, [game.id for game, _ in rows])
+    ids = [game.id for game, _, _ in rows]
+    errors = user_errors(session, ids)
+    precision = accuracies(session, ids)
     return GameList(
         total=total,
         limit=limit,
         offset=offset,
-        games=[to_item(game, analysis_state(game.id, status, queue), errors) for game, status in rows],
+        games=[
+            to_item(game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id), precision)
+            for game, status, version in rows
+        ],
     )
 
 
-def get_game_detail(session: Session, game: Game, queue: dict[int, str]) -> GameDetail:
+def get_game_detail(
+    session: Session, game: Game, queue: dict[int, str],
+    rules: ClassRules = ClassRules(), completion: dict[int, str] | None = None,
+) -> GameDetail:
     analysis = session.get(GameAnalysis, game.id)
     status = analysis_state(game.id, analysis.status if analysis else None, queue)
 
     analyzed: dict[int, Move] = {}
     engine = None
+    version = None
     if status == "done":
         rows = session.scalars(select(Move).where(Move.game_id == game.id))
         analyzed = {row.ply: row for row in rows}
         engine = EngineUsed(version=analysis.engine_version, depth=analysis.depth)
+        version = analysis.analysis_version
 
+    moves = build_moves(game, analyzed, version or 1, rules)
+    review = build_review(moves, available=version is not None and version >= 2)
+    precision = {game.id: accuracy_of(game, analyzed)} if status == "done" else None
     return GameDetail(
-        game=to_item(game, status, user_errors(session, [game.id])),
+        game=to_item(
+            game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), precision
+        ),
         engine=engine,
         thresholds=Thresholds(**THRESHOLDS),
-        moves=build_moves(game, analyzed),
+        class_rules=ClassRulesOut(order=list(CLASS_ORDER), **vars(rules)),
+        review=review,
+        moves=moves,
     )
 
 
-def build_moves(game: Game, analyzed: dict[int, Move]) -> list[GameMove]:
+def accuracy_of(game: Game, analyzed: dict[int, Move]) -> Accuracy:
+    mine = [row.win_chance_loss for row in analyzed.values() if row.color == game.color]
+    theirs = [row.win_chance_loss for row in analyzed.values() if row.color != game.color]
+    return Accuracy(user=game_accuracy(mine), opponent=game_accuracy(theirs))
+
+
+def build_review(moves: list[GameMove], available: bool) -> Review:
+    if not available:
+        return Review(available=False, counts=None)
+    return Review(
+        available=True,
+        counts=ReviewCounts(
+            user=count_classes([move.move_class for move in moves if move.by_user and move.move_class]),
+            opponent=count_classes([move.move_class for move in moves if not move.by_user and move.move_class]),
+        ),
+    )
+
+
+def build_moves(game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules()) -> list[GameMove]:
     """Lances e FENs vêm do PGN; avaliações, das linhas já analisadas (se houver)."""
     board, moves, _readable = read_pgn(game.pgn)
     result = []
+    previous_capture: int | None = None
+    previous_loss: float | None = None
     for ply, move in enumerate(moves, start=1):
         # Tudo que depende da posição antes do lance é lido antes do push.
         mover = "white" if board.turn else "black"
@@ -162,6 +243,8 @@ def build_moves(game: Game, analyzed: dict[int, Move]) -> list[GameMove]:
             "fen_before": board.fen(),
             "phase": game_phase(board),
         }
+        obvious = is_obvious_capture(board, move, previous_capture)
+        previous_capture = move.to_square if board.is_capture(move) else None
         board.push(move)
         item = GameMove(
             ply=ply,
@@ -173,8 +256,43 @@ def build_moves(game: Game, analyzed: dict[int, Move]) -> list[GameMove]:
         )
         if row := analyzed.get(ply):
             add_evaluation(item, row)
+            if version >= 2:
+                add_review(item, row, rules, obvious, previous_loss)
+            previous_loss = row.win_chance_loss
+        else:
+            previous_loss = None
         result.append(item)
     return result
+
+
+def add_review(
+    item: GameMove, row: Move, rules: ClassRules, obvious_capture: bool, opponent_loss: float | None
+) -> None:
+    """Classe do lance (as nove), calculada dos fatos gravados e dos cortes de agora."""
+    before = Evaluation(row.eval_before_cp, row.eval_before_mate)
+    after = Evaluation(row.eval_after_cp, row.eval_after_mate)
+    margin = None
+    if row.eval_second_cp is not None or row.eval_second_mate is not None:
+        second = Evaluation(row.eval_second_cp, row.eval_second_mate)
+        margin = second_margin(before, second, row.color)
+        item.eval_second = EvaluationOut(cp=second.cp, mate=second.mate)
+        item.second_margin = round(margin, 1)
+        item.only_move = margin >= rules.great_margin
+    item.sacrifice_value = row.sacrifice_value
+    item.is_sacrifice = None if row.sacrifice_value is None else row.sacrifice_value >= SACRIFICE_MIN_VALUE
+    item.move_class = classify_move(
+        MoveFacts(
+            loss=row.win_chance_loss,
+            chance_before=win_chance(before, row.color),
+            chance_after=win_chance(after, row.color),
+            played_best=row.uci == row.best_uci,
+            second_margin=margin,
+            sacrifice_value=row.sacrifice_value,
+            obvious_capture=obvious_capture,
+            opponent_loss=opponent_loss,
+        ),
+        rules,
+    )
 
 
 def add_evaluation(item: GameMove, row: Move) -> None:

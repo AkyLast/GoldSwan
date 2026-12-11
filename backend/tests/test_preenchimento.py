@@ -24,6 +24,7 @@ from app.services.classificador import Evaluation
 from app.services.indice import INDEX_VERSION
 from app.services.stockfish import PositionResult
 from tests.conftest import make_pgn, make_raw_game
+from tests.classificacao_support import FullModeMixin
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PGN = make_pgn(moves="1. d4 d5 2. Bf4 Nf6 3. e3 e6 1-0")
@@ -194,7 +195,7 @@ def test_startup_and_shutdown_do_not_wait_for_the_fill(tmp_path, monkeypatch):
     assert 0 < pending(app) < 300  # o que foi calculado ficou gravado
 
 
-class FakeEngine:
+class FakeEngine(FullModeMixin):
     name = "Falso"
 
     def new_game(self):

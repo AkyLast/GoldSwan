@@ -95,8 +95,6 @@ def static_sacrifice_value(board: chess.Board, move: chess.Move) -> int:
     risk_before = material_at_risk(board, mover, legal_only=False)
     after = board.copy(stack=False)
     after.push(move)
-    if not any(after.legal_moves):
-        return 0
     risk_after = material_at_risk(after, mover, legal_only=True)
     given = risk_after - captured_value(board, move)
     if given >= MIN_SACRIFICE and risk_after > risk_before:
@@ -111,12 +109,11 @@ def material_balance(board: chess.Board, color: chess.Color) -> int:
     )
 
 
-def material_recovered(board: chess.Board, move: chess.Move, line: list[chess.Move]) -> bool:
-    """A linha do motor depois do lance devolve o material (é combinação, não sacrifício)?
+def material_trace(board: chess.Board, move: chess.Move, line: list[chess.Move]) -> tuple[list[int], bool]:
+    """Saldo de material de quem jogou (em relação ao de antes) depois do lance e de cada lance da linha.
 
-    `line` é a variação principal da posição DEPOIS do lance. Olha os primeiros PV_WINDOW meios-lances e
-    compara o saldo de material de quem jogou, só depois das respostas dele. Mate dado por ele: não recuperou.
-    Linha curta sem mate: não dá para concluir, e a dúvida vale como "recuperado".
+    `line` é a variação principal da posição DEPOIS do lance; só os primeiros PV_WINDOW lances são seguidos
+    e um lance ilegal encerra a leitura. O segundo valor diz se a linha terminou em mate dado por quem jogou.
     """
     mover = board.turn
     work = board.copy(stack=False)
@@ -130,8 +127,21 @@ def material_recovered(board: chess.Board, move: chess.Move, line: list[chess.Mo
         work.push(reply)
         balances.append(material_balance(work, mover) - base)
         mated_opponent = work.is_checkmate() and work.turn != mover
+    return balances, mated_opponent
+
+
+def recovered_from_trace(balances: list[int], mated_opponent: bool) -> bool:
+    """Decide, pelos saldos, se o material voltou: é combinação, não sacrifício.
+
+    Só contam os saldos depois das respostas de quem jogou (posições 2, 4 e 6). Mate dado por ele: não
+    recuperou. Linha curta sem mate: não dá para concluir, e a dúvida vale como "recuperado".
+    """
     if mated_opponent:
         return False
     if len(balances) - 1 < PV_WINDOW:
         return True
     return any(balance >= -RECOVERY_TOLERANCE for balance in balances[2::2])
+
+
+def material_recovered(board: chess.Board, move: chess.Move, line: list[chess.Move]) -> bool:
+    return recovered_from_trace(*material_trace(board, move, line))

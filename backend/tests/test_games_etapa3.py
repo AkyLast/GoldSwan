@@ -23,13 +23,14 @@ from app.services.classificador import Evaluation
 from app.services.indice import INDEX_VERSION
 from app.services.stockfish import PositionResult
 from tests.conftest import make_pgn
+from tests.classificacao_support import FullModeMixin
 
 MAX_ID = 2**63 - 1
 FEN_INICIAL = chess.STARTING_FEN
 AGORA = datetime(2026, 12, 8, 12, 0)
 
 
-class FakeEngine:
+class FakeEngine(FullModeMixin):
     name = "FakeStockfish 1.0"
 
     def __init__(self, evaluator=None):
@@ -204,6 +205,9 @@ def test_listagem_ordenada_mais_recente_primeiro(tmp_path):
             "opening_family": "Italian Game",
             "analysis_status": "pending",
             "errors": None,
+            "analysis_version": None,
+            "reanalysis": None,
+            "accuracy": None,
         }
 
 
@@ -443,6 +447,12 @@ def test_detalhe_nao_analisada(tmp_path):
             "win_chance_loss": None,
             "classification": None,
             "user_win_chance_after": None,
+            "move_class": None,
+            "is_sacrifice": None,
+            "sacrifice_value": None,
+            "eval_second": None,
+            "second_margin": None,
+            "only_move": None,
         }
         assert moves[1]["by_user"] is False
         assert moves[2]["by_user"] is True
@@ -591,7 +601,8 @@ def test_analisar_partida_preenche_cada_linha_da_tabela(tmp_path):
                 "ply", "move_number", "color", "by_user", "san", "uci", "fen_before",
                 "fen_after", "phase", "eval_before", "eval_after", "best",
                 "win_chance_before", "win_chance_after", "win_chance_loss",
-                "classification", "user_win_chance_after",
+                "classification", "user_win_chance_after", "move_class", "is_sacrifice", "sacrifice_value",
+                "eval_second", "second_margin", "only_move",
             }
             assert m["eval_before"] == {"cp": 20, "mate": None}
             assert m["eval_after"] == {"cp": 20, "mate": None}
