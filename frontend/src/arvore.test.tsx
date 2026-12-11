@@ -62,17 +62,25 @@ describe('Árvore de aberturas: tabela', () => {
     expect(document.querySelector('[style*="NaN"]')).toBeNull()
   })
 
+  it('o rótulo "Aproveitamento:" aparece só no cartão do celular, escondido do leitor de tela', () => {
+    setup([move()])
+    const label = Array.from(table().querySelectorAll('.tree-label')).find((el) => el.textContent?.startsWith('Aproveitamento'))!
+    expect(label).toHaveAttribute('aria-hidden', 'true')
+    expect(label.closest('td')).toHaveClass('tree-col-score')
+    expect(readFileSync(`${process.cwd()}/src/styles/openings.css`, 'utf8')).toMatch(/\.tree-label\s*\{\s*display:\s*none/)
+  })
+
   it('mostra aproveitamento, partidas e a base de cada lance', () => {
     setup([move(), move({ uci: 'g1f3', san: 'Nf3', in_theory: false, score: null, avg_win_chance: null, analyzed_games: 0, games: 1 })])
     const rows = within(table()).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
     expect(within(rows[0]).getByText('54%')).toBeInTheDocument()
     expect(within(rows[0]).getByText('Na base')).toBeInTheDocument()
-    expect(within(rows[0]).getByText('Chance 51,8%')).toBeInTheDocument()
+    expect(within(rows[0]).getByText('Chance de vitória 51,8%')).toBeInTheDocument()
     expect(within(rows[0]).getByText(/Chance média de vitória: 51,8% \(3 partidas analisadas\)/)).toHaveClass('visually-hidden')
     expect(within(rows[1]).getByText('Fora da base')).toBeInTheDocument()
     expect(within(rows[1]).getByText('—')).toBeInTheDocument()
-    expect(within(rows[1]).getByText('Chance —')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Chance de vitória —')).toBeInTheDocument()
     expect(within(rows[1]).getByText(/nenhuma partida analisada/)).toBeInTheDocument()
     expect(within(rows[1]).getByText('1')).toBeInTheDocument()
   })
@@ -132,5 +140,7 @@ describe('Árvore de aberturas: estilo', () => {
     expect(phone).toMatch(/\.tree-table thead\s*\{[^}]*position:\s*absolute[^}]*clip-path:\s*inset\(50%\)/)
     expect(phone).toMatch(/\.tree-eval\s*\{\s*display:\s*none/)
     expect(css).toMatch(/\.tree-table\s*\{\s*min-width:\s*0/)
+    expect(phone).toMatch(/\.tree-col-bar\s*\{\s*flex:\s*1 1 100%/)
+    expect(phone).toMatch(/\.tree-col-score\s*\{[^}]*min-width:\s*0[^}]*white-space:\s*normal/)
   })
 })

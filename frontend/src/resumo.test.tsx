@@ -171,6 +171,22 @@ describe('Revisão: abas', () => {
     expect(within(tabs()).getByRole('tab', { name: 'Lance' })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('?tab inválido é tirado do endereço sem empilhar histórico, e ?tab=resumo fica', async () => {
+    stubGame(gameDetail({ moves }))
+    renderTracked('/partidas/1?tab=xyz&ply=3')
+    await screen.findByRole('tablist')
+    await waitFor(() => expect(where).toBe('/partidas/1?ply=3'))
+    expect(within(tabs()).getByRole('tab', { name: 'Lance' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('?tab=resumo válido não é reescrito', async () => {
+    stubGame(gameDetail({ moves }))
+    renderTracked('/partidas/1?tab=resumo&ply=3')
+    await screen.findByRole('tablist')
+    await act(async () => {})
+    expect(where).toBe('/partidas/1?tab=resumo&ply=3')
+  })
+
   it('setas, Home e End movem a seleção e o foco, só entre as abas ligadas', async () => {
     stubGame(gameDetail({ moves }))
     renderApp('/partidas/1')
@@ -423,5 +439,15 @@ describe('Revisão: resumo, estilo', () => {
 
   it('o rótulo "Lance N" das táticas está estilizado', () => {
     expect(css).toMatch(/\.tactic-move \{/)
+  })
+})
+
+describe('Revisão: lista do gráfico', () => {
+  it('a chance de cada lance aparece com uma casa decimal, também quando é inteira', async () => {
+    stubGame(gameDetail({ moves: [gameMove({ ply: 1, classification: 'blunder', win_chance_loss: 30, user_win_chance_after: 25 })] }))
+    renderApp('/partidas/1')
+    await screen.findByRole('tablist')
+    expect(await screen.findByText(/sua chance 25,0%/)).toBeInTheDocument()
+    expect(screen.queryByText(/sua chance 25%/)).toBeNull()
   })
 })

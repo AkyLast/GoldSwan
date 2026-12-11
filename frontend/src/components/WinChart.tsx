@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { GameMove } from '../api/types'
-import { formatChance, notation } from '../chess'
+import { notation } from '../chess'
 import { classInfo, ERROR_CLASSES, type ClassId } from '../classes'
 
 const HEIGHT = 140
@@ -15,6 +15,9 @@ interface WinChartProps {
   onSelect?: (ply: number) => void
 }
 
+const oneDecimal = (value: number) =>
+  value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
 function describe(moves: GameMove[], ply: number): string {
   const move = moves[ply - 1]
   if (!move) return 'Posição inicial'
@@ -22,7 +25,7 @@ function describe(moves: GameMove[], ply: number): string {
   const chance =
     move.user_win_chance_after === null
       ? ''
-      : `: sua chance ${formatChance(move.user_win_chance_after)}`
+      : `: sua chance ${oneDecimal(move.user_win_chance_after)}%`
   return `${notation(move)}${mark}${chance}`
 }
 

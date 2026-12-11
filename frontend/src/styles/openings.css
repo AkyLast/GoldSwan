@@ -294,7 +294,14 @@
   }
 
   .tree-col-bar {
-    flex: 1 1 140px;
+    flex: 1 1 100%;
+  }
+
+  .tree-col-score {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: normal;
   }
 
   .tree-col-score .support {

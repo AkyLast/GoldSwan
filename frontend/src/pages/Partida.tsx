@@ -166,6 +166,19 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   )
 
   const tab = parseReviewTab(params.get('tab'))
+  const rawTab = params.get('tab')
+  const tabIsClean = rawTab === null || rawTab === tab
+  useEffect(() => {
+    if (tabIsClean) return
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('tab')
+        return next
+      },
+      { replace: true, state: location.state },
+    )
+  }, [tabIsClean, setParams, location.state])
   const changeTab = useCallback(
     (next: ReviewTab) => {
       setParams(

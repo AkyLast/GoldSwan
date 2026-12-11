@@ -100,9 +100,14 @@ function MoveTable({
                   <ResultBar wins={move.wins} draws={move.draws} losses={move.losses} />
                 </td>
                 <td className="tree-col-score">
+                  <span className="tree-label" aria-hidden="true">
+                    Aproveitamento:{' '}
+                  </span>
                   <span>{formatScore(move.score)}</span>
                   <span className="support" aria-hidden="true">
-                    {move.avg_win_chance === null ? 'Chance —' : `Chance ${formatChance(move.avg_win_chance)}`}
+                    {move.avg_win_chance === null
+                      ? 'Chance de vitória —'
+                      : `Chance de vitória ${formatChance(move.avg_win_chance)}`}
                   </span>
                   <span className="visually-hidden">
                     {move.avg_win_chance === null
