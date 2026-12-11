@@ -445,9 +445,18 @@ describe('Revisão: resumo, estilo', () => {
 
   it('até 480 px a perda por fase vira rótulo e valor na primeira linha e a barra embaixo, sem estourar', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 480px)'))
-    expect(phone).toMatch(/\.phase-loss li \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto/)
+    expect(phone).toMatch(/\.phase-loss li \{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\)/)
     expect(phone).toMatch(/\.phase-loss-bar \{[^}]*grid-column:\s*1 \/ -1/)
     expect(phone).toMatch(/\.phase-loss-value \{[^}]*white-space:\s*normal/)
+  })
+
+  it('o rótulo da fase nunca é espremido: coluna do rótulo "auto" até 480 px e tudo empilhado até 360 px', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 480px)'), css.indexOf('@media (max-width: 360px)'))
+    expect(phone).not.toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/)
+    const narrow = css.slice(css.indexOf('@media (max-width: 360px)'))
+    expect(narrow).toMatch(/\.phase-loss li \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/)
+    expect(narrow).toMatch(/\.phase-loss-bar \{[^}]*grid-row:\s*auto;\s*order:\s*1/)
+    expect(narrow).toMatch(/\.phase-loss-value \{[^}]*text-align:\s*left/)
   })
 
   it('o rótulo "Lance N" das táticas está estilizado', () => {

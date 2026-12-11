@@ -858,7 +858,7 @@ a.button-secondary:hover {
 
 @media (max-width: 480px) {
   .phase-loss li {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .phase-loss-bar {
@@ -869,6 +869,21 @@ a.button-secondary:hover {
   .phase-loss-value {
     white-space: normal;
     text-align: right;
+  }
+}
+
+@media (max-width: 360px) {
+  .phase-loss li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phase-loss-bar {
+    grid-row: auto;
+    order: 1;
+  }
+
+  .phase-loss-value {
+    text-align: left;
   }
 }
 
