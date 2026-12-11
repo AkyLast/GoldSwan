@@ -1,6 +1,6 @@
 // Estado da tela de aberturas na URL: cor, linha, visão e filtros (mesmos nomes da API).
 import { Chess } from 'chess.js'
-import type { Color, MoveRef, PeriodFilters, RepertoireEntry } from './api/types'
+import type { Color, MoveRef, PeriodFilters } from './api/types'
 import { readGameFilters } from './gameFilters'
 
 /** Máximo de meios-lances de uma linha (docs/API.md). */
@@ -99,17 +99,3 @@ export function lineNotation(moves: MoveRef[]): string {
     .join(' ')
 }
 
-const isPrefix = (path: string[], line: string[]) => path.every((uci, index) => line[index] === uci)
-
-/**
- * Quantos lances do repertório estão nesta linha ou a partir dela: conta as marcas cujo caminho (posição + lance
- * marcado) é prefixo da linha ou continua depois dela. Não soma partidas: seguiu/saiu da API é por posição, e a
- * mesma partida aparece em marcas encadeadas.
- */
-export function repertoireMarksOnLine(line: string[], entries: RepertoireEntry[]): number {
-  if (line.length === 0) return 0
-  return entries.filter((entry) => {
-    const path = [...entry.line.map((move) => move.uci), entry.move.uci]
-    return isPrefix(path, line) || isPrefix(line, path)
-  }).length
-}

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { App } from './App'
 import { MiniBoard } from './components/openings/MiniBoard'
-import { repertoireMarksOnLine } from './openingParams'
+import { Chess } from 'chess.js'
 import type {
   IndexStatus,
   Position,
@@ -173,6 +173,8 @@ describe('Aberturas: ranking', () => {
                   { uci: 'd2d4', san: 'd4' },
                   { uci: 'd7d5', san: 'd5' },
                 ],
+                fen: 'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2',
+                repertoire: null,
               },
             ],
           }
@@ -193,22 +195,24 @@ describe('Aberturas: ranking', () => {
 })
 
 describe('Aberturas: cartões do ranking', () => {
+  const fenOf = (ucis: string[]) => {
+    const chess = new Chess()
+    for (const uci of ucis) chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4) })
+    return chess.fen()
+  }
   const opening = (family: string, line: { uci: string; san: string }[], extra = {}) => ({
-    family, eco: 'D00', games: 84, wins: 45, draws: 6, losses: 33, score: 0.5714, line, ...extra,
+    family, eco: 'D00', games: 84, wins: 45, draws: 6, losses: 33, score: 0.5714, line,
+    fen: fenOf(line.map((m) => m.uci)), repertoire: null, ...extra,
   })
   const D4 = [{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }]
   const E4 = [{ uci: 'e2e4', san: 'e4' }, { uci: 'e7e5', san: 'e5' }]
-  const entry = (line: { uci: string; san: string }[], move: { uci: string; san: string }, followed: number, deviated: number) => ({
-    line, fen: 'x', move, opening: null, followed, deviated, updated_at: '2026-12-08T14:30:00Z',
-  })
-  const ranking = (repertoire?: unknown) => stubApi((call) => {
-    if (call.path === '/api/openings/ranking') return { color: 'white', index: IDLE, openings: [opening("Queen's Pawn Game", D4), opening("King's Pawn Game", E4, { eco: 'C20' })] }
-    if (call.path === '/api/repertoire') return repertoire === undefined ? new Response('{}', { status: 500 }) : repertoire
+  const ranking = (second: object = {}) => stubApi((call) => {
+    if (call.path === '/api/openings/ranking') return { color: 'white', index: IDLE, openings: [opening("Queen's Pawn Game", D4), opening("King's Pawn Game", E4, { eco: 'C20', ...second })] }
     return undefined
   })
 
   it('cada família é um cartão com miniatura da linha principal, partidas, V/E/D e aproveitamento', async () => {
-    ranking({ color: 'white', index: IDLE, entries: [] })
+    ranking()
     renderApp('/aberturas?color=white')
     const list = await screen.findByRole('list', { name: 'Ranking de aberturas' })
     const cards = within(list).getAllByRole('listitem')
@@ -230,8 +234,21 @@ describe('Aberturas: cartões do ranking', () => {
     expect(cards[0].querySelector('.board, [data-column]')).toBeNull()
   })
 
+  it('a miniatura usa a `fen` que o back mandou, não uma posição refeita a partir da linha', async () => {
+    stubApi((call) =>
+      call.path === '/api/openings/ranking'
+        ? { color: 'white', index: IDLE, openings: [opening('Teste', D4, { fen: fenOf(['e2e4']) })] }
+        : undefined,
+    )
+    renderApp('/aberturas?color=white')
+    const mini = await screen.findByRole('img', { name: /^Posição da linha principal de Teste\. / })
+    expect(placed(mini)).toContain('wP@4,4')
+    expect(placed(mini)).toContain('wP@3,6')
+    expect(placed(mini)).not.toContain('wP@3,4')
+  })
+
   it('as miniaturas reaproveitam as doze peças de um único sprite', async () => {
-    ranking({ color: 'white', index: IDLE, entries: [] })
+    ranking()
     renderApp('/aberturas?color=white')
     await screen.findByRole('list', { name: 'Ranking de aberturas' })
     expect(document.querySelectorAll('symbol[id^="mini-piece-"]')).toHaveLength(12)
@@ -250,10 +267,11 @@ describe('Aberturas: cartões do ranking', () => {
   })
 
   it('a miniatura fica do lado de quem joga', async () => {
+    const SICILIAN = [{ uci: 'e2e4', san: 'e4' }, { uci: 'c7c5', san: 'c5' }]
     stubApi((call) =>
       call.path === '/api/openings/ranking'
-        ? { color: 'black', index: IDLE, openings: [opening('Sicilian Defense', [{ uci: 'e2e4', san: 'e4' }, { uci: 'c7c5', san: 'c5' }])] }
-        : call.path === '/api/repertoire' ? { color: 'black', index: IDLE, entries: [] } : undefined,
+        ? { color: 'black', index: IDLE, openings: [opening('Sicilian Defense', SICILIAN)] }
+        : undefined,
     )
     renderApp('/aberturas?color=black')
     await screen.findByRole('list', { name: 'Ranking de aberturas' })
@@ -264,83 +282,37 @@ describe('Aberturas: cartões do ranking', () => {
     expect(placed(mini)).toContain('bK@3,7')
   })
 
-  it('o cartão diz quantos lances marcados há na linha, sem razão nem porcentagem de partidas', async () => {
-    ranking({
-      color: 'white', index: IDLE,
-      entries: [
-        entry([], { uci: 'd2d4', san: 'd4' }, 60, 20),
-        entry(D4, { uci: 'c1f4', san: 'Bf4' }, 24, 15),
-        entry([], { uci: 'e2e4', san: 'e4' }, 5, 5),
-        entry([{ uci: 'g1f3', san: 'Nf3' }], { uci: 'd7d5', san: 'd5' }, 99, 99),
-      ],
-    })
+  it('o repertório é por partida: "seguido em 41 de 84 partidas", com o resto por extenso', async () => {
+    const calls = ranking({ games: 84, repertoire: { marked_positions: 3, followed: 41, deviated: 17, not_reached: 26 } })
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
-    await waitFor(() => expect(within(cards[0]).getByText('2 lances marcados nesta linha ou a partir dela')).toBeInTheDocument())
-    expect(within(cards[1]).getByText('1 lance marcado nesta linha ou a partir dela')).toBeInTheDocument()
-    for (const card of cards) {
-      expect(card.textContent).not.toMatch(/Repertório seguido|decisões|119|71%/)
-      expect(card.querySelectorAll('.score-value')).toHaveLength(1)
-    }
+    const progress = cards[1].querySelector('.opening-repertoire')!
+    expect(within(progress as HTMLElement).getByText('Repertório seguido em 41 de 84 partidas. Saiu dele em 17. Não chegou a uma posição marcada em 26.')).toHaveClass('visually-hidden')
+    expect(progress.querySelector('.rep-numbers')).toHaveTextContent('41 seguiu · 17 saiu · 26 não chegou')
+    const widths = [...progress.querySelectorAll<HTMLElement>('.rep-track span')].map((el) => parseFloat(el.style.width))
+    expect(widths[0]).toBeCloseTo(48.81, 1)
+    expect(widths[1]).toBeCloseTo(20.24, 1)
+    expect(widths[2]).toBeCloseTo(30.95, 1)
+    expect(widths[0] + widths[1] + widths[2]).toBeCloseTo(100, 5)
+    expect(progress.textContent).not.toMatch(/nesta linha ou a partir dela|lances? marcados?/)
+    expect(calls.some((c) => c.path === '/api/repertoire')).toBe(false)
   })
 
-  it('marcas encadeadas e mais fundas que a linha são contadas uma vez cada, sem somar as partidas', async () => {
-    const LONDON = [{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }]
-    stubApi((call) => {
-      if (call.path === '/api/openings/ranking') return { color: 'white', index: IDLE, openings: [opening('London System', LONDON, { games: 40 })] }
-      if (call.path === '/api/repertoire') {
-        return {
-          color: 'white', index: IDLE,
-          entries: [
-            entry([], { uci: 'd2d4', san: 'd4' }, 300, 100),
-            entry([LONDON[0]], { uci: 'd7d5', san: 'd5' }, 250, 50),
-            entry(LONDON.slice(0, 2), { uci: 'c1f4', san: 'Bf4' }, 200, 40),
-            entry([...LONDON, { uci: 'e7e6', san: 'e6' }, { uci: 'e2e3', san: 'e3' }, { uci: 'c7c6', san: 'c6' }, { uci: 'b1d2', san: 'Nbd2' }, { uci: 'g8f6', san: 'Nf6' }], { uci: 'c2c3', san: 'c3' }, 20, 10),
-          ],
-        }
-      }
-      return undefined
-    })
-    renderApp('/aberturas?color=white')
-    const card = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')[0]
-    expect(await within(card).findByText('4 lances marcados nesta linha ou a partir dela')).toBeInTheDocument()
-    expect(card.textContent).not.toMatch(/400|290|240|%.*%/)
-    expect(card.textContent).not.toContain('de 40 partidas')
-  })
-
-  it('sem marcas dessa abertura, ou sem repertório, o cartão não fala de repertório', async () => {
-    ranking({ color: 'white', index: IDLE, entries: [entry([], { uci: 'c2c4', san: 'c4' }, 3, 3)] })
-    renderApp('/aberturas?color=white')
-    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
-    await act(async () => {})
-    for (const card of cards) expect(within(card).queryByText(/marcado|repertório/i)).toBeNull()
-  })
-
-  it('se o repertório não carrega, os cartões aparecem como antes, sem aviso', async () => {
+  it('sem marcas (repertoire nulo) o cartão não fala de repertório', async () => {
     ranking()
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
-    await act(async () => {})
-    expect(within(cards[0]).queryByText(/Repertório|repertório/)).toBeNull()
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(within(cards[0]).getByRole('link', { name: "Queen's Pawn Game" })).toBeInTheDocument()
+    for (const card of cards) {
+      expect(card.querySelector('.opening-repertoire')).toBeNull()
+      expect(within(card).queryByText(/marcado|repertório/i)).toBeNull()
+    }
   })
 
-  it('repertoireMarksOnLine conta as marcas cujo caminho é prefixo da linha ou continua depois dela', () => {
-    const marks = [
-      entry([], { uci: 'd2d4', san: 'd4' }, 1, 2),
-      entry(D4, { uci: 'c1f4', san: 'Bf4' }, 3, 4),
-      entry([{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }], { uci: 'g8f6', san: 'Nf6' }, 5, 6),
-      entry([], { uci: 'e2e4', san: 'e4' }, 100, 100),
-    ] as never
-    expect(repertoireMarksOnLine(['d2d4', 'd7d5'], marks)).toBe(3)
-    expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4'], marks)).toBe(3)
-    expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4', 'g8f6'], marks)).toBe(3)
-    expect(repertoireMarksOnLine(['d2d4'], marks)).toBe(3)
-    expect(repertoireMarksOnLine(['e2e4'], marks)).toBe(1)
-    expect(repertoireMarksOnLine(['c2c4'], marks)).toBe(0)
-    expect(repertoireMarksOnLine([], marks)).toBe(0)
-    expect(repertoireMarksOnLine(['d2d4', 'c7c5'], marks)).toBe(1)
+  it('"seguiu", "saiu" e "não chegou" nunca passam de games (a soma é games)', async () => {
+    ranking({ games: 10, repertoire: { marked_positions: 1, followed: 0, deviated: 0, not_reached: 10 } })
+    renderApp('/aberturas?color=white')
+    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
+    expect(within(cards[1]).getByText(/seguido em 0 de 10 partidas/, { selector: '.support' })).toBeInTheDocument()
   })
 })
 

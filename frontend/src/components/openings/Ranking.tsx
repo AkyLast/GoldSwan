@@ -1,11 +1,10 @@
 import { Link } from 'react-router'
-import { getRanking, getRepertoire } from '../../api/client'
-import type { Color, PeriodFilters } from '../../api/types'
+import { getRanking } from '../../api/client'
+import type { Color, PeriodFilters, RankedRepertoire } from '../../api/types'
 import { COLOR_NAME } from '../../chess'
 import { LOW_SCORE, formatCount } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
-import { lineNotation, openingsLink, repertoireMarksOnLine } from '../../openingParams'
-import { replay, START_FEN } from '../../play/rules'
+import { lineNotation, openingsLink } from '../../openingParams'
 import { Card } from '../Card'
 import { Notice } from '../Notice'
 import { Loading } from '../Loading'
@@ -24,7 +23,6 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
   const query = { color, ...filters, limit: RANKING_LIMIT }
   const ranking = useLiveResource(true, JSON.stringify(query), version, () => getRanking(query))
   useObserveIndex(ranking.data, observe)
-  const repertoire = useLiveResource(true, `ranking-repertoire:${color}`, version, () => getRepertoire(color))
   const data = ranking.data
 
   if (ranking.error) {
@@ -59,7 +57,6 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
     )
   }
 
-  const entries = repertoire.data?.entries ?? null
   return (
     <Card title={`Suas aberturas de ${COLOR_NAME[color]}`}>
       <MiniBoardSprite />
@@ -70,7 +67,7 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
             <li key={opening.family} className="opening-card">
               <div className="opening-mini">
                 <MiniBoard
-                  fen={replay(START_FEN, ucis).fen}
+                  fen={opening.fen}
                   orientation={color}
                   label={`Posição da linha principal de ${opening.family}`}
                 />
@@ -91,7 +88,7 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
                   <span className="support">Aproveitamento</span>
                   <ScoreBar score={opening.score * 100} tone={opening.score < LOW_SCORE ? 'danger' : 'success'} />
                 </div>
-                {entries && <RepertoireNote marks={repertoireMarksOnLine(ucis, entries)} />}
+                {opening.repertoire && <RepertoireProgress games={opening.games} repertoire={opening.repertoire} />}
               </div>
             </li>
           )
@@ -104,7 +101,25 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
   )
 }
 
-function RepertoireNote({ marks }: { marks: number }) {
-  if (marks === 0) return null
-  return <p className="support opening-repertoire">{formatCount(marks, 'lance marcado', 'lances marcados')} nesta linha ou a partir dela</p>
+/** Por PARTIDA da família: seguiu as marcas, saiu delas ou nunca chegou a uma posição marcada. */
+function RepertoireProgress({ games, repertoire }: { games: number; repertoire: RankedRepertoire }) {
+  const { followed, deviated, not_reached: notReached } = repertoire
+  const share = (value: number) => (games === 0 ? 0 : (value / games) * 100)
+  const spoken = `Repertório seguido em ${followed} de ${formatCount(games, 'partida', 'partidas')}. Saiu dele em ${deviated}. Não chegou a uma posição marcada em ${notReached}.`
+  return (
+    <div className="opening-repertoire">
+      <span className="support" aria-hidden="true">
+        Repertório: seguido em {followed.toLocaleString('pt-BR')} de {formatCount(games, 'partida', 'partidas')}
+      </span>
+      <span className="rep-track" aria-hidden="true">
+        <span className="rep-followed" style={{ width: `${share(followed)}%` }} />
+        <span className="rep-deviated" style={{ width: `${share(deviated)}%` }} />
+        <span className="rep-not-reached" style={{ width: `${share(notReached)}%` }} />
+      </span>
+      <span className="support rep-numbers" aria-hidden="true">
+        {followed.toLocaleString('pt-BR')} seguiu · {deviated.toLocaleString('pt-BR')} saiu · {notReached.toLocaleString('pt-BR')} não chegou
+      </span>
+      <span className="visually-hidden">{spoken}</span>
+    </div>
+  )
 }

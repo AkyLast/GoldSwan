@@ -521,6 +521,30 @@
   margin: 0;
 }
 
+.rep-track {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-track);
+}
+
+.rep-followed {
+  background: var(--color-result-win);
+}
+
+.rep-deviated {
+  background: var(--color-warning);
+}
+
+.rep-not-reached {
+  background: var(--color-skeleton);
+}
+
+.rep-numbers {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 640px) {
   .opening-card {
     gap: 10px;
