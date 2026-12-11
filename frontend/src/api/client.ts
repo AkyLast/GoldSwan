@@ -16,6 +16,8 @@ import type {
   Position,
   PositionGames,
   PositionGamesQuery,
+  PositionEvals,
+  PositionEvalsQuery,
   PositionQuery,
   RankingQuery,
   RepertoireList,
@@ -93,13 +95,14 @@ async function request<T>(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
   payload?: object,
+  signal?: AbortSignal,
 ): Promise<T> {
   let response: Response
   let body: unknown
   try {
     response = await fetch(path, {
       method,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
       ...(payload && {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -170,6 +173,9 @@ export const getRanking = (query: RankingQuery) =>
 
 export const getPosition = (query: PositionQuery) =>
   request<Position>(withQuery('/api/openings/position', query))
+
+export const getPositionEvals = (query: PositionEvalsQuery, signal?: AbortSignal) =>
+  request<PositionEvals>(withQuery('/api/openings/position/evals', query), 'GET', undefined, signal)
 
 export const getPositionGames = (query: PositionGamesQuery) =>
   request<PositionGames>(withQuery('/api/openings/position/games', query))

@@ -154,6 +154,18 @@ export interface GameItem {
   analysis_status: GameAnalysisStatus
   /** Só dos lances do usuário; null quando a partida não está analisada. */
   errors: { inaccuracies: number; mistakes: number; blunders: number } | null
+  /**
+   * Etapa 10: as nove classes dos dois lados (os mesmos números de `review.counts` do detalhe). Nulo se a
+   * partida não está analisada, é da análise rápida (v1) ou a contagem ainda não foi feita.
+   */
+  classes?: { user: ClassCountsBySide; opponent: ClassCountsBySide } | null
+}
+
+/** Etapa 10: a contagem das classes das partidas é feita em segundo plano, como o índice de posições. */
+export interface ClassesIndex {
+  state: 'idle' | 'running' | 'failed'
+  /** Partidas analisadas na versão 2 que ainda esperam a contagem. */
+  pending_games: number
 }
 
 export interface GamesPage {
@@ -161,6 +173,7 @@ export interface GamesPage {
   limit: number
   offset: number
   games: GameItem[]
+  classes_index?: ClassesIndex
 }
 
 export interface GameFilters extends PeriodFilters {
@@ -303,11 +316,24 @@ export interface OpeningQuery extends PeriodFilters {
   color: Color
 }
 
+/** Etapa 10: o progresso do repertório é por PARTIDA da família; a soma das três contagens é `games`. */
+export interface RankedRepertoire {
+  /** Posições marcadas que as partidas da família alcançaram (não é "marcas desta linha"). */
+  marked_positions: number
+  followed: number
+  deviated: number
+  not_reached: number
+}
+
 export interface RankedOpening extends ResultCount {
   family: string
   eco: string | null
   score: number
   line: MoveRef[]
+  /** Etapa 10: a posição depois de `line`, para a miniatura. Só no corpo da resposta, nunca em URL. */
+  fen: string
+  /** Etapa 10: nulo se o usuário não marcou nenhum lance nesta cor. */
+  repertoire: RankedRepertoire | null
 }
 
 export interface OpeningRanking extends Indexed {
@@ -355,6 +381,8 @@ export interface Position extends Indexed {
   opening: OpeningRef | null
   stats: ResultCount & { score: number | null; ended_here: number }
   repertoire_move: MoveRef | null
+  /** Etapa 10: ausente com `eval=off`. */
+  eval?: PositionEval
   moves: TreeMove[]
   theory_exits: { by_user: number; by_opponent: number; none: number; top: TopExit[] }
 }
@@ -362,6 +390,111 @@ export interface Position extends Indexed {
 export interface PositionQuery extends OpeningQuery {
   /** UCI separados por vírgula. */
   line?: string
+  /** Etapa 10: `off` não toca o motor. */
+  eval?: 'on' | 'off'
+}
+
+/** Etapa 10: a avaliação do motor na árvore é sempre do ponto de vista da cor do usuário (`pov`). */
+export interface EvalRules {
+  /** Perda máxima, em pontos, para um lance contar como "melhor do motor". */
+  best_loss: number
+  /** A partir daqui a tela escreve "perde X pontos". */
+  notable_loss: number
+}
+
+export type EvalUnavailableReason = 'engine_not_found' | 'engine_failed'
+
+export type EvalTerminal = 'checkmate' | 'stalemate'
+
+export interface EvalJob {
+  state: string
+  queue_position?: number | null
+}
+
+export interface EvalPending {
+  status: 'pending'
+  pov: Color
+  /** Nulo num filho que ainda não foi enfileirado. */
+  job?: EvalJob | null
+  retry_after_ms: number
+  rules?: EvalRules
+}
+
+export interface EvalUnavailable {
+  status: 'unavailable'
+  pov: Color
+  reason: EvalUnavailableReason
+  message: string
+}
+
+interface EvalNumbers {
+  pov: Color
+  /** Positivo = bom para o usuário; nulo em mate. */
+  cp: number | null
+  /** Positivo = o usuário dá mate; negativo = leva; 0 só em xeque-mate no tabuleiro. */
+  mate: number | null
+  win_pct: number
+  depth: number
+  truncated: boolean
+  source: 'cache' | 'engine' | 'rules' | 'parent_lines'
+  terminal: EvalTerminal | null
+}
+
+export interface BestMove {
+  rank: number
+  uci: string
+  san: string
+  cp: number | null
+  mate: number | null
+  /** A chance do usuário se este lance for jogado. */
+  win_pct: number
+  /** Perda de quem joga na posição, em pontos de chance, pelo método das linhas. */
+  loss: number
+  best: boolean
+}
+
+export interface PositionEvalReady extends EvalNumbers {
+  status: 'ready'
+  best_moves: BestMove[]
+  rules: EvalRules
+}
+
+export type PositionEval = PositionEvalReady | EvalPending | EvalUnavailable
+
+export interface MoveEvalReady extends EvalNumbers {
+  status: 'ready'
+  /** Pontos perdidos por quem fez o lance (o adversário, se \`by_user\` é falso); nulo enquanto faltar um termo. */
+  loss: number | null
+  best: boolean | null
+}
+
+export type MoveEval = MoveEvalReady | EvalPending | EvalUnavailable
+
+export interface MoveEvalItem {
+  uci: string
+  san: string
+  by_user: boolean
+  eval: MoveEval
+}
+
+export interface PositionEvalsQuery {
+  color: Color
+  /** UCI separados por vírgula; nunca uma FEN. */
+  line?: string
+  /** Até 12 lances desta posição, na ordem da tela. */
+  moves?: string
+  wait_ms?: number
+}
+
+export interface PositionEvals {
+  color: Color
+  line: MoveRef[]
+  position: PositionEval
+  moves: MoveEvalItem[]
+  /** Nenhum item está pendente: pode parar de repetir. */
+  complete: boolean
+  /** Só quando `complete` é falso. */
+  retry_after_ms?: number
 }
 
 export interface PositionGamesQuery extends PositionQuery {
