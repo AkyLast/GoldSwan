@@ -279,7 +279,11 @@ def add_review(
         item.second_margin = round(margin, 1)
         item.only_move = margin >= rules.great_margin
     item.sacrifice_value = row.sacrifice_value
-    item.is_sacrifice = None if row.sacrifice_value is None else row.sacrifice_value >= SACRIFICE_MIN_VALUE
+    item.is_sacrifice = (
+        None
+        if row.sacrifice_value is None
+        else row.sacrifice_value >= SACRIFICE_MIN_VALUE and row.win_chance_loss < rules.excellent_loss
+    )
     item.move_class = classify_move(
         MoveFacts(
             loss=row.win_chance_loss,

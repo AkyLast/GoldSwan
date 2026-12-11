@@ -14,7 +14,7 @@ from app.services.classificador import THRESHOLDS, Evaluation, win_chance
 CLASS_ORDER = (
     "brilliant", "great", "best", "excellent", "good", "inaccuracy", "missed_opportunity", "mistake", "blunder",
 )
-SACRIFICE_MIN_VALUE = 2  # `is_sacrifice` na API: valor de material entregue a partir daqui
+SACRIFICE_MIN_VALUE = 2  # `is_sacrifice` na API: material entregue a partir daqui E o motor ainda aprova o lance (perda < excellent_loss)
 BIG_VICTIMS = (chess.QUEEN, chess.ROOK)
 
 ACCURACY_SCALE = 103.1668

@@ -168,3 +168,21 @@ def test_lance_unico_forcado_e_melhor_nao_otimo(tmp_path):
     app = build_app(tmp_path)
     game_id = seed_game(app, ucis, analysis_version=2, extras={1: {"sacrifice_value": 0}, 2: {"sacrifice_value": 0}})
     assert [m["move_class"] for m in detail(app, game_id)["moves"]] == ["best", "best"]
+
+
+def test_peca_deixada_de_graca_num_lance_que_perde_nao_e_sacrificio(tmp_path):
+    extras = {**EXTRAS, 4: {"sacrifice_value": 5}, 3: {"sacrifice_value": 3}, 2: {"sacrifice_value": 3}, 5: {"sacrifice_value": 2}}
+    losses = {**LOSSES, 2: 1.9, 3: 2.0, 4: 12.0, 5: 25.0}
+    app, game_id = seeded(tmp_path, extras=extras, losses=losses)
+    moves = detail(app, game_id)["moves"]
+    assert [(m["sacrifice_value"], m["is_sacrifice"]) for m in moves[1:5]] == [
+        (3, True), (3, False), (5, False), (2, False),
+    ]
+
+
+def test_o_corte_de_excelente_decide_o_que_e_sacrificio_aprovado(tmp_path):
+    extras = {**EXTRAS, 3: {"sacrifice_value": 3}}
+    app, game_id = seeded(tmp_path, extras=extras, losses={3: 3.0})
+    assert detail(app, game_id)["moves"][2]["is_sacrifice"] is False
+    app.state.settings = dataclasses.replace(app.state.settings, class_rules=ClassRules(excellent_loss=4.0))
+    assert detail(app, game_id)["moves"][2]["is_sacrifice"] is True
