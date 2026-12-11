@@ -42,7 +42,7 @@ export function Sidebar({ user, streakEnabled = false }: { user: SidebarUser; st
   const overflow = ITEMS.filter((item) => !item.phone)
 
   return (
-    <div className={collapsed && !phone ? 'sidebar sidebar-collapsed' : 'sidebar'}>
+    <aside className={collapsed && !phone ? 'sidebar sidebar-collapsed' : 'sidebar'} aria-label="Menu e conta">
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
           T
@@ -73,22 +73,21 @@ export function Sidebar({ user, streakEnabled = false }: { user: SidebarUser; st
 
       {!phone && <MenuStreak enabled={streakEnabled} />}
       {phone ? <UserMenu user={user} items={overflow} /> : <UserPill user={user} />}
-    </div>
+    </aside>
   )
 }
 
 function MenuStreak({ enabled }: { enabled: boolean }) {
   const today = localToday()
-  const stats = useResource(enabled, `menu-streak:${today}`, () => getTrainingStats({ days: 30, today }))
+  const { pathname } = useLocation()
+  const stats = useResource(enabled, `menu-streak:${today}:${pathname}`, () => getTrainingStats({ days: 30, today }))
   const days = stats.data?.streak_days
   if (typeof days !== 'number') return null
-  const text = days > 0 ? `Sequência de treino: ${formatCount(days, 'dia seguido', 'dias seguidos')}` : 'Sequência de treino: nenhum dia ainda'
+  const text = `Sequência de treino: ${formatCount(days, 'dia seguido', 'dias seguidos')}`
   return (
-    <p className="menu-streak" aria-label={text} title={text}>
-      <strong aria-hidden="true">{days}</strong>
-      <span className="menu-streak-label" aria-hidden="true">
-        {days === 1 ? 'dia seguido' : 'dias seguidos'}
-      </span>
+    <p className="menu-streak" title={text}>
+      <strong>{days}</strong>{' '}
+      <span className="menu-streak-label">{days === 1 ? 'dia seguido' : 'dias seguidos'}</span>
     </p>
   )
 }
@@ -155,7 +154,7 @@ function UserMenu({ user, items }: { user: SidebarUser; items: NavItem[] }) {
         ref={button}
         type="button"
         className={overflowActive ? 'user user-button user-button-active' : 'user user-button'}
-        aria-label={`Mais telas e conta: ${user.name}`}
+        aria-label={[user.name, user.detail, 'mais telas e conta'].filter(Boolean).join(', ')}
         aria-expanded={open}
         aria-controls="user-menu-list"
         onClick={() => setOpen((value) => !value)}
@@ -167,7 +166,14 @@ function UserMenu({ user, items }: { user: SidebarUser; items: NavItem[] }) {
         <ul id="user-menu-list" className="user-menu-list" aria-label="Mais telas">
           {items.map((item) => (
             <li key={item.to}>
-              <NavLink to={item.to} className="nav-link" onClick={() => setOpen(false)}>
+              <NavLink
+                to={item.to}
+                className="nav-link"
+                onClick={() => {
+                  setOpen(false)
+                  if (location.pathname === item.to) button.current?.focus()
+                }}
+              >
                 <Icon name={item.icon} />
                 {item.label}
               </NavLink>

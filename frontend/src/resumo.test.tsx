@@ -560,4 +560,3 @@ describe('Revisão: quais classes levam marca', () => {
     expect(document.querySelector('.board-badge')).toBeNull()
   })
 })
-

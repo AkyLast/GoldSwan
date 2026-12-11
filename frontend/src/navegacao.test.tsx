@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Sidebar } from './components/Sidebar'
 import { App } from './App'
@@ -26,6 +26,15 @@ const renderSidebar = (path = '/partidas') =>
 
 const nav = () => screen.getByRole('navigation', { name: 'Principal' })
 
+describe('menu lateral: região e alvo', () => {
+  it('a barra lateral é uma região com nome, com a navegação Principal dentro', () => {
+    setPhone(false)
+    renderSidebar()
+    const region = screen.getByRole('complementary', { name: 'Menu e conta' })
+    expect(within(region).getByRole('navigation', { name: 'Principal' })).toBeInTheDocument()
+  })
+})
+
 describe('navegação no computador', () => {
   it('seis itens no menu, usuário sem botão', () => {
     setPhone(false)
@@ -51,7 +60,7 @@ describe('navegação no celular (barra inferior)', () => {
   it('o usuário vira um botão que abre a lista com Dicas', () => {
     setPhone(true)
     renderSidebar()
-    const button = screen.getByRole('button', { name: 'Mais telas e conta: alice' })
+    const button = screen.getByRole('button', { name: 'alice, Chess.com, mais telas e conta' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(button).toHaveAttribute('aria-controls', 'user-menu-list')
     expect(screen.queryByRole('list', { name: 'Mais telas' })).toBeNull()
@@ -78,23 +87,45 @@ describe('navegação no celular (barra inferior)', () => {
   it('escolher a página atual também fecha a lista', () => {
     setPhone(true)
     renderSidebar('/dicas')
-    const button = screen.getByRole('button', { name: /Mais telas/ })
+    const button = screen.getByRole('button', { name: /mais telas e conta/ })
     fireEvent.click(button)
     fireEvent.click(screen.getByRole('link', { name: 'Dicas' }))
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('list', { name: 'Mais telas' })).toBeNull()
   })
 
+  it('escolher a página atual devolve o foco ao botão do usuário; outra página não mexe no foco', () => {
+    setPhone(true)
+    renderSidebar('/dicas')
+    const button = screen.getByRole('button', { name: /mais telas e conta/ })
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('link', { name: 'Dicas' }))
+    expect(button).toHaveFocus()
+  })
+
+  it('o nome do botão contém o texto visível (nome e detalhe)', () => {
+    setPhone(true)
+    renderSidebar('/partidas')
+    const button = screen.getByRole('button', { name: /mais telas e conta/ })
+    const visible = button.textContent ?? ''
+    expect(visible).toContain('alice')
+    expect(visible).toContain('Chess.com')
+    for (const part of ['alice', 'Chess.com']) expect(button.getAttribute('aria-label')).toContain(part)
+    cleanup()
+    render(<MemoryRouter><Sidebar user={{ name: 'bob' }} /></MemoryRouter>)
+    expect(screen.getByRole('button', { name: 'bob, mais telas e conta' })).toBeInTheDocument()
+  })
+
   it('o botão fica marcado quando a rota é de um item do menu, e só então', () => {
     setPhone(true)
     renderSidebar('/dicas')
-    expect(screen.getByRole('button', { name: /Mais telas/ })).toHaveClass('user-button-active')
+    expect(screen.getByRole('button', { name: /mais telas e conta/ })).toHaveClass('user-button-active')
     cleanup()
     renderSidebar('/partidas/12')
-    expect(screen.getByRole('button', { name: /Mais telas/ })).not.toHaveClass('user-button-active')
+    expect(screen.getByRole('button', { name: /mais telas e conta/ })).not.toHaveClass('user-button-active')
     cleanup()
     renderSidebar('/dicas/')
-    expect(screen.getByRole('button', { name: /Mais telas/ })).toHaveClass('user-button-active')
+    expect(screen.getByRole('button', { name: /mais telas e conta/ })).toHaveClass('user-button-active')
   })
 
   it('apertar dentro do menu não o fecha', () => {
@@ -209,17 +240,40 @@ describe('sequência no rodapé do menu', () => {
     setPhone(false)
     renderWith(4)
     const widget = await screen.findByTitle('Sequência de treino: 4 dias seguidos')
-    expect(widget).toHaveAccessibleName('Sequência de treino: 4 dias seguidos')
-    expect(widget).toHaveTextContent('4dias seguidos')
+    expect(widget).toHaveTextContent('4 dias seguidos')
+    expect(widget).not.toHaveAttribute('aria-label')
+    expect(widget.querySelector('[aria-hidden]')).toBeNull()
+    expect(widget.textContent).toBe('4 dias seguidos')
+  })
+
+  it('relê a sequência quando a rota muda (não fica velha depois de treinar)', async () => {
+    setPhone(false)
+    let streak = 4
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ streak_days: streak, by_day: [], generation: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    let go!: ReturnType<typeof useNavigate>
+    function Spy() {
+      go = useNavigate()
+      return null
+    }
+    render(
+      <MemoryRouter initialEntries={['/treino']}>
+        <Sidebar user={{ name: 'alice' }} streakEnabled />
+        <Spy />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByTitle('Sequência de treino: 4 dias seguidos')).toBeInTheDocument()
+    streak = 5
+    act(() => void go('/'))
+    expect(await screen.findByTitle('Sequência de treino: 5 dias seguidos')).toBeInTheDocument()
   })
 
   it('1 dia usa o singular e 0 diz que não há dia ainda', async () => {
     setPhone(false)
     renderWith(1)
-    expect(await screen.findByTitle('Sequência de treino: 1 dia seguido')).toHaveTextContent('1dia seguido')
+    expect(await screen.findByTitle('Sequência de treino: 1 dia seguido')).toHaveTextContent('1 dia seguido')
     cleanup()
     renderWith(0)
-    expect(await screen.findByTitle('Sequência de treino: nenhum dia ainda')).toBeInTheDocument()
+    expect(await screen.findByTitle('Sequência de treino: 0 dias seguidos')).toBeInTheDocument()
   })
 
   it('sem permissão, no celular ou com resposta sem número, não aparece e nem consulta', async () => {

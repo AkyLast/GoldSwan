@@ -556,7 +556,7 @@ a:hover {
 
   .sidebar-collapsed {
     flex-basis: var(--size-sidebar-collapsed);
-    padding-inline: 10px;
+    padding-inline: 8px;
   }
 
   .sidebar-collapsed .brand {

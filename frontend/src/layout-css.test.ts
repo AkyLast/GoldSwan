@@ -100,3 +100,14 @@ describe('layout: menu do topo entre 641 e 900 px', () => {
     expect(match?.[1]).toMatch(/flex:\s*none/)
   })
 })
+
+describe('layout: menu recolhido', () => {
+  it('o conteúdo de cada item tem pelo menos 44 px de largura (64 px menos borda e margens)', () => {
+    const tokens = readFileSync(`${process.cwd()}/src/styles/tokens.css`, 'utf8')
+    const total = Number(tokens.match(/--size-sidebar-collapsed:\s*(\d+)px/)![1])
+    const target = Number(tokens.match(/--size-target:\s*(\d+)px/)![1])
+    const padding = Number(css.match(/\.sidebar-collapsed \{[^}]*padding-inline:\s*(\d+)px/)![1])
+    const border = 1
+    expect(total - 2 * padding - border).toBeGreaterThanOrEqual(target)
+  })
+})

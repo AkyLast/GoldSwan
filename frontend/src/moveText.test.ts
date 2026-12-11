@@ -112,4 +112,3 @@ describe('frases do lance: classes da etapa 9', () => {
     expect(moveSentences(gameMove({ ...base, move_class: 'best', is_sacrifice: false }))).not.toContain('Foi um sacrifício que o motor aprova.')
   })
 })
-
