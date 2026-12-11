@@ -640,7 +640,9 @@ a:hover {
   }
 
   .nav-link {
+    flex: none;
     gap: 8px;
+    white-space: nowrap;
   }
 
   .user {
@@ -753,6 +755,10 @@ a:hover {
 
 /* Celular: barra de navegação fixa embaixo, com cinco itens; o topo fica só com marca e usuário. */
 @media (max-width: 640px) {
+  html {
+    scroll-padding-bottom: calc(var(--size-bottom-nav) + env(safe-area-inset-bottom, 0px) + 16px);
+  }
+
   .sidebar {
     overflow: visible;
     flex-wrap: nowrap;

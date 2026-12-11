@@ -30,6 +30,11 @@ describe('layout: barra de navegação inferior no celular', () => {
     return match[1]
   }
 
+  it('o foco por Tab não fica atrás da barra: scroll-padding-bottom do tamanho da barra mais folga', () => {
+    const html = block('html')
+    expect(html).toMatch(/scroll-padding-bottom:\s*calc\(var\(--size-bottom-nav\) \+ env\(safe-area-inset-bottom, 0px\) \+ 16px\)/)
+  })
+
   it('o nav fica fixo embaixo, com 5 colunas, 56 px e a área segura do aparelho', () => {
     const nav = block('.nav')
     expect(nav).toMatch(/position:\s*fixed/)
@@ -83,5 +88,15 @@ describe('layout: menu recolhível no computador', () => {
   it('o botão e a sequência somem na barra do topo (até 900 px) e a animação respeita movimento reduzido', () => {
     expect(css).toMatch(/@media \(max-width: 900px\) \{[\s\S]*?\.menu-toggle,\s*\.menu-streak\s*\{\s*display:\s*none/)
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.sidebar\s*\{\s*transition:\s*none/)
+  })
+})
+
+describe('layout: menu do topo entre 641 e 900 px', () => {
+  const tablet = css.slice(css.indexOf('@media (max-width: 900px)'), css.indexOf('@media (max-width: 560px)'))
+
+  it('o rótulo de cada item não quebra em duas linhas: o que não cabe passa para a linha de baixo', () => {
+    const match = tablet.match(/\n  \.nav-link \{([^}]*)\}/)
+    expect(match?.[1]).toMatch(/white-space:\s*nowrap/)
+    expect(match?.[1]).toMatch(/flex:\s*none/)
   })
 })
