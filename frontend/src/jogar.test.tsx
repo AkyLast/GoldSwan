@@ -1,4 +1,5 @@
 // Tela /jogar: tabuleiro livre e partida contra o bot (com adaptadores de teste controláveis).
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { unavailableBot, BotAbortError, type BotPlayer, type BotRequest } from './play/bot'
 import { BotsContext } from './play/bots'
+import { LEVELS, levelPersonality } from './play/params'
 
 vi.mock('react-chessboard', () => {
   const calls: any[] = []
@@ -268,13 +270,39 @@ const reply = async (pending: Pending, uci: string) => {
   await act(async () => pending.resolve(uci))
 }
 
+describe('Jogar contra o bot: frases dos níveis e estilo', () => {
+  it('cada faixa tem a sua frase, todos os 16 níveis têm frase e nenhuma fala de rating', () => {
+    const texts = new Set(LEVELS.map((level) => levelPersonality(level)))
+    expect(texts.size).toBe(7)
+    expect(levelPersonality(600)).toBe(levelPersonality(400))
+    expect(levelPersonality(800)).not.toBe(levelPersonality(600))
+    expect(levelPersonality(1000)).toBe(levelPersonality(800))
+    expect(levelPersonality(1200)).not.toBe(levelPersonality(1000))
+    expect(levelPersonality(2500)).not.toBe(levelPersonality(2700))
+    expect(levelPersonality(3190)).toBe(levelPersonality(2700))
+    expect(levelPersonality('max')).not.toBe(levelPersonality(3190))
+    for (const text of texts) expect(text).not.toMatch(/rating|elo/i)
+  })
+
+  it('cartões e segmentos têm foco visível, marca de escolha e cabem a 320 px', () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/jogar.css`, 'utf8')
+    expect(css).toMatch(/\.level-card:has\(input:focus-visible\)\s*\{[^}]*outline:\s*3px/)
+    expect(css).toMatch(/\.segment:has\(input:focus-visible\)\s*\{[^}]*outline:\s*3px/)
+    expect(css).toMatch(/\.level-card-selected\s*\{[^}]*border:\s*2px solid/)
+    expect(css).toMatch(/\.level-cards\s*\{[^}]*minmax\(min\(100%, 120px\), 1fr\)/)
+    expect(css).toMatch(/@media \(max-width: 400px\)\s*\{\s*\.segmented\s*\{[^}]*width:\s*100%/)
+  })
+})
+
 describe('Jogar contra o bot: preparo', () => {
   it('em produção (adaptador indisponível) o preparo aparece completo e o botão Jogar explica', async () => {
     renderApp('/jogar?mode=bot', async () => [unavailableBot])
     expect(await screen.findByRole('heading', { name: 'Preparar a partida' })).toBeInTheDocument()
-    const level = screen.getByLabelText('Nível do bot') as HTMLSelectElement
-    const labels = [...level.options].map((o) => o.textContent)
+    const group = screen.getByRole('group', { name: 'Nível do bot' })
+    const labels = within(group).getAllByRole('radio').map((radio) => radio.getAttribute('aria-labelledby') && document.getElementById(radio.getAttribute('aria-labelledby')!)?.textContent)
     expect(labels).toEqual(expect.arrayContaining(['Nível aprox. 400', 'Nível aprox. 800', 'Nível aprox. 1320', 'Nível aprox. 3190', 'Máximo']))
+    expect(labels).toHaveLength(16)
+    expect(within(group).getByRole('radio', { name: 'Nível aprox. 800' })).toBeChecked()
     expect(document.body.textContent).not.toMatch(/rating/i)
     expect(screen.getByRole('radio', { name: 'Brancas' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Pretas' })).not.toBeChecked()
@@ -299,6 +327,26 @@ describe('Jogar contra o bot: preparo', () => {
     expect(screen.queryByRole('group', { name: 'Ações da partida' })).toBeNull()
   })
 
+  it('cada nível é um cartão com uma frase da faixa e a escolha tem marca além da cor', async () => {
+    renderApp('/jogar?mode=bot&level=1500', async () => [unavailableBot])
+    const group = await screen.findByRole('group', { name: 'Nível do bot' })
+    const card = (name: string) => within(group).getByRole('radio', { name }).closest('label')!
+    expect(within(group).getByRole('radio', { name: 'Nível aprox. 400' })).toHaveAccessibleDescription('Joga depressa e deixa peças soltas. Bom para pegar o jeito.')
+    expect(within(group).getByRole('radio', { name: 'Nível aprox. 1500' })).toHaveAccessibleDescription('Segura a posição e erra quando a tática passa de dois lances.')
+    expect(within(group).getByRole('radio', { name: 'Máximo' })).toHaveAccessibleDescription('A força total do motor, sem concessões.')
+    expect(card('Nível aprox. 1500')).toHaveClass('level-card-selected')
+    expect(card('Nível aprox. 1500').querySelector('svg')).not.toBeNull()
+    expect(card('Nível aprox. 1200')).not.toHaveClass('level-card-selected')
+    expect(card('Nível aprox. 1200').querySelector('svg')).toBeNull()
+  })
+
+  it('a cor é um controle segmentado Brancas, Sorteio, Pretas', async () => {
+    renderApp('/jogar?mode=bot&color=random', async () => [unavailableBot])
+    const group = await screen.findByRole('group', { name: 'Sua cor' })
+    expect(within(group).getAllByRole('radio').map((radio) => radio.closest('label')?.textContent)).toEqual(['Brancas', 'Sorteio', 'Pretas'])
+    expect(within(group).getByRole('radio', { name: 'Sorteio' })).toBeChecked()
+  })
+
   it('marcar uma opção de treino sem suporte não muda a URL', async () => {
     renderApp('/jogar?mode=bot', async () => [unavailableBot])
     fireEvent.click(await screen.findByRole('checkbox', { name: /Desfazer lance/ }))
@@ -308,7 +356,7 @@ describe('Jogar contra o bot: preparo', () => {
   it('nível, cor, relógio e treino ficam na URL e voltam ao recarregar', async () => {
     const fake = fakeBot({ undo: true, hint: true, eval: true })
     const view = renderApp('/jogar?mode=bot', fake.loader)
-    fireEvent.change(await screen.findByLabelText('Nível do bot'), { target: { value: '1320' } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'Nível aprox. 1320' }))
     expect(location).toBe('/jogar?mode=bot&level=1320')
     fireEvent.click(screen.getByRole('radio', { name: 'Pretas' }))
     fireEvent.change(screen.getByLabelText('Relógio'), { target: { value: '3+2' } })
@@ -316,14 +364,14 @@ describe('Jogar contra o bot: preparo', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Pedir dica/ }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Mostrar a avaliação/ }))
     expect(location).toBe('/jogar?mode=bot&level=1320&color=black&clock=3%2B2&undo=1&hint=1&eval=1')
-    fireEvent.change(screen.getByLabelText('Nível do bot'), { target: { value: 'max' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Máximo' }))
     fireEvent.click(screen.getByRole('radio', { name: 'Sorteio' }))
     fireEvent.change(screen.getByLabelText('Relógio'), { target: { value: 'none' } })
     expect(location).toBe('/jogar?mode=bot&level=max&color=random&undo=1&hint=1&eval=1')
     view.unmount()
 
     renderApp('/jogar?mode=bot&level=1320&color=black&clock=7%2B1&undo=1', fake.loader)
-    expect(await screen.findByLabelText('Nível do bot')).toHaveValue('1320')
+    expect(await screen.findByRole('radio', { name: 'Nível aprox. 1320' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'Pretas' })).toBeChecked()
     expect(screen.getByLabelText('Relógio')).toHaveValue('7+1') // fora da lista, mas continua escolhido
     expect(screen.getByRole('option', { name: '7 min + 1 s' })).toBeInTheDocument()
@@ -1100,7 +1148,7 @@ describe('Jogar: alternar entre os modos guarda o que foi feito', () => {
     const tabs = within(await screen.findByRole('navigation', { name: 'Modos de jogo' }))
     fireEvent.click(tabs.getByRole('link', { name: 'Contra o bot' }))
     expect(location).toBe('/jogar?mode=bot')
-    fireEvent.change(await screen.findByLabelText('Nível do bot'), { target: { value: '1320' } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'Nível aprox. 1320' }))
     expect(location).toBe('/jogar?mode=bot&level=1320')
     fireEvent.click(tabs.getByRole('link', { name: 'Tabuleiro livre' }))
     expect(location).toBe('/jogar?line=e2e4%2Ce7e5&ply=1&flip=1')

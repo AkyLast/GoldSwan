@@ -19,6 +19,19 @@ export const DEFAULT_LEVEL: BotLevel = 800
 
 export const levelLabel = (level: BotLevel): string => (level === 'max' ? 'Máximo' : `Nível aprox. ${level}`)
 
+const PERSONALITY: { upTo: number; text: string }[] = [
+  { upTo: 600, text: 'Joga depressa e deixa peças soltas. Bom para pegar o jeito.' },
+  { upTo: 1000, text: 'Sabe o básico, mas ainda cai em armadilhas de um lance.' },
+  { upTo: 1500, text: 'Segura a posição e erra quando a tática passa de dois lances.' },
+  { upTo: 1900, text: 'Calcula com cuidado e cobra os erros de abertura.' },
+  { upTo: 2500, text: 'Erra pouco: cada imprecisão sua vira vantagem dele.' },
+  { upTo: Infinity, text: 'Quase sem erros táticos, joga como um motor.' },
+]
+
+/** Uma frase própria de cada faixa de nível; não é promessa de força nem de rating. */
+export const levelPersonality = (level: BotLevel): string =>
+  level === 'max' ? 'A força total do motor, sem concessões.' : PERSONALITY.find((band) => level <= band.upTo)!.text
+
 export const CLOCK_PRESETS: ClockSpec[] = [
   { minutes: 1, increment: 0 },
   { minutes: 3, increment: 2 },

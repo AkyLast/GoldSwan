@@ -7,12 +7,14 @@ import {
   clockLabel,
   LEVELS,
   levelLabel,
+  levelPersonality,
   parseClock,
   playLink,
   type ColorChoice,
   type PlayParams,
 } from '../../play/params'
 import { Card } from '../Card'
+import { Icon } from '../Icon'
 import { Notice } from '../Notice'
 
 interface Props {
@@ -23,8 +25,8 @@ interface Props {
 
 const COLOR_OPTIONS: { value: ColorChoice; label: string }[] = [
   { value: 'white', label: 'Brancas' },
-  { value: 'black', label: 'Pretas' },
   { value: 'random', label: 'Sorteio' },
+  { value: 'black', label: 'Pretas' },
 ]
 
 /** Preparo da partida contra o bot. A configuração fica na URL; o botão Jogar explica quando o bot não está disponível. */
@@ -63,21 +65,55 @@ export function BotSetup({ params, bot, onStart }: Props) {
         </p>
       )}
 
-      <div className="filters">
-        <label className="field">
-          Nível do bot
-          <select
-            value={String(params.level)}
-            onChange={(event) => update({ level: event.target.value === 'max' ? 'max' : Number(event.target.value) })}
-          >
-            {LEVELS.map((level) => (
-              <option key={level} value={String(level)}>
-                {levelLabel(level)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <fieldset className="level-group">
+        <legend>Nível do bot</legend>
+        <div className="level-cards">
+          {LEVELS.map((level) => {
+            const id = `level-${level}`
+            const selected = params.level === level
+            return (
+              <label key={level} className={selected ? 'level-card level-card-selected' : 'level-card'}>
+                <input
+                  type="radio"
+                  name="play-level"
+                  value={String(level)}
+                  checked={selected}
+                  aria-labelledby={`${id}-title`}
+                  aria-describedby={`${id}-text`}
+                  onChange={() => update({ level })}
+                />
+                <span id={`${id}-title`} className="level-title">
+                  {levelLabel(level)}
+                  {selected && <Icon name="check" size={16} />}
+                </span>
+                <span id={`${id}-text`} className="level-text">
+                  {levelPersonality(level)}
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      </fieldset>
 
+      <fieldset className="segmented-group">
+        <legend>Sua cor</legend>
+        <div className="segmented">
+          {COLOR_OPTIONS.map((option) => (
+            <label key={option.value} className="segment">
+              <input
+                type="radio"
+                name="play-color"
+                value={option.value}
+                checked={params.color === option.value}
+                onChange={() => update({ color: option.value })}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="filters">
         <label className="field">
           Relógio
           <select
@@ -97,22 +133,6 @@ export function BotSetup({ params, bot, onStart }: Props) {
           </select>
         </label>
       </div>
-
-      <fieldset className="choice-group">
-        <legend>Sua cor</legend>
-        {COLOR_OPTIONS.map((option) => (
-          <label key={option.value} className="choice">
-            <input
-              type="radio"
-              name="play-color"
-              value={option.value}
-              checked={params.color === option.value}
-              onChange={() => update({ color: option.value })}
-            />
-            {option.label}
-          </label>
-        ))}
-      </fieldset>
 
       <fieldset className="choice-group">
         <legend>Opções de treino</legend>
