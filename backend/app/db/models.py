@@ -143,7 +143,6 @@ class Move(Base):
     __table_args__ = (
         UniqueConstraint("game_id", "ply"),
         Index("ix_moves_win_chance_loss", "win_chance_loss"),
-        CheckConstraint("(eval_second_cp IS NULL) OR (eval_second_mate IS NULL)", name="eval_second_not_both"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -168,7 +167,7 @@ class Move(Base):
 
     # Análise completa (versão 2). Nulo: não calculado. Ver docs/API.md, "Etapa 9".
     eval_second_cp: Mapped[int | None]  # 2º melhor lance, só onde o jogador jogou o melhor (brancas)
-    eval_second_mate: Mapped[int | None]
+    eval_second_mate: Mapped[int | None]  # nunca junto com eval_second_cp (garantido por quem grava)
     sacrifice_value: Mapped[int | None]  # material entregue; 0: não foi sacrifício
 
 

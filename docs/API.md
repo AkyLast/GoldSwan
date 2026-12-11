@@ -3045,12 +3045,12 @@ Nenhum brilhante verdadeiro apareceu nessa amostra (partidas de motor fraco); o 
 |---|---|---|---|
 | `game_analyses` | `analysis_version` | inteiro, **obrigatório**, padrão **1** | `1` = análise rápida (só as classes de erro; é o que existe hoje); `2` = completa (as colunas abaixo preenchidas) |
 | `moves` | `eval_second_cp` | inteiro, nulo | avaliação do **2º melhor lance** da posição antes do lance (o melhor entre todos menos o melhor), **ponto de vista das brancas** (como `eval_before_cp`) |
-| `moves` | `eval_second_mate` | inteiro, nulo | idem, em mate (`CHECK`: no máximo um dos dois preenchido) |
+| `moves` | `eval_second_mate` | inteiro, nulo | idem, em mate (nunca junto com `eval_second_cp`: quem grava garante; **sem `CHECK`** no banco, porque um `CHECK` obriga o SQLite a recriar `moves` e apagaria seus gatilhos) |
 | `moves` | `sacrifice_value` | inteiro, nulo | material entregue (0 se não foi sacrifício) na versão 2; `NULL` na versão 1 |
 
 - `eval_second_*` só é preenchida quando o jogador **jogou o melhor lance** e a posição tem ao menos dois lances legais; nos outros lances fica `NULL` (não é preciso).
 - `down_revision = "0006"`. A migração só acrescenta colunas (com `server_default` 1 em `analysis_version`), não escreve linhas novas e não toca em nada existente.
-  O downgrade remove as colunas. Teste: banco da `0006` com dados (as linhas ficam intactas, versão 1) e downgrade, como nas anteriores.
+  A migração é só `ADD COLUMN` (nunca recria `moves` nem `game_analyses`: índices e gatilhos ficam). O downgrade é `DROP COLUMN` (SQLite 3.35 ou mais novo, também sem recriar). Teste: banco da `0006` com dados e gatilhos simulados em `moves` e `game_analyses` (as linhas ficam intactas, na versão 1, e os gatilhos sobrevivem ao upgrade e ao downgrade).
 - **Fica de fora de propósito:** `puzzle_version` e `analyzed_at` (completar não refaz puzzles), `position_evals` (a análise não o usa), qualquer tabela nova.
 - `python -m app.reclassificar` continua igual (recalcula `phase` e `win_chance_loss` das avaliações gravadas e ignora as colunas novas).
 
@@ -3287,7 +3287,7 @@ Fora desta etapa (planejados na 16): relógio por lance (B05), comparação com 
 | Completar | Motor falso: só as colunas novas mudam (`eval_*`, `best_*`, `win_chance_loss`, `analyzed_at`, `puzzle_version` iguais antes e depois); a partida continua `done` e `reanalysis` passa por `queued` e `analyzing`; parar e retomar; falha de motor deixa a versão 1 e a análise `done`; partida analisada de novo no meio descarta o resultado; `409` com execução em andamento; sem pendência o `202` já `completed` |
 | Precisão | Fórmula contra valores calculados à mão (perda 0 → 100; 2 → 91,4; 5 → 79,8; 10 → 63,6; 20 → 40,0; 50 → 8,5; 100 → 0); ponto de vista das pretas; partida de 1 lance; mate |
 | Modos | `fast` não faz busca restrita nem escreve colunas novas (motor falso conta as chamadas); `full` faz uma busca restrita por lance em que se jogou o melhor, e nenhuma em lance forçado; `mode` inválido `422` |
-| Migração | `0007` sobre banco da `0006` com dados e downgrade |
+| Migração | `0007` sobre banco da `0006` com dados e gatilhos simulados, e downgrade |
 | Custo | `backend/scripts/medir_classificacao.py` (entra na implementação) refaz a medição acima numa amostra e imprime a tabela; a Sonda repete em amostra **real** |
 | Mutação | Nos testes novos: cortes trocados, recaptura aceita, `missed_opportunity` por capivarada, conferência do motor desligada, assimetria de cravada, `analyzed_at` ignorado, versão gravada sem as colunas |
 

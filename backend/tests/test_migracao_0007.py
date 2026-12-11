@@ -1,9 +1,7 @@
 """Etapa 9: migração da classificação completa sobre um banco da revisão anterior com dados, e o downgrade."""
 
-import pytest
 from alembic import command
 from sqlalchemy import func, inspect, select, text
-from sqlalchemy.exc import IntegrityError
 
 from app.config import Settings
 from app.db.database import create_db_engine
@@ -65,15 +63,67 @@ def test_banco_da_revisao_anterior_sobe_sem_perder_nada_fica_na_versao_1_e_desce
     assert set(MOVE_COLUMNS) <= move_columns(engine)
 
 
-def test_a_segunda_linha_nao_pode_ser_cp_e_mate_ao_mesmo_tempo(tmp_path):
+TRIGGER = (
+    "CREATE TRIGGER trg_revision_{table} AFTER UPDATE ON {table} BEGIN "
+    "UPDATE revisions_sim SET value = value + 1 WHERE name = '{table}'; END"
+)
+
+
+def seed_with_triggers(tmp_path):
     url, engine = seed_previous(tmp_path)
-    app = create_app(Settings(username="alice", database_url=url))
-    with app.state.session_factory.begin() as session:
-        session.execute(text("UPDATE moves SET eval_second_cp = -30"))
-        session.execute(text("UPDATE moves SET eval_second_cp = NULL, eval_second_mate = 3"))
-    with pytest.raises(IntegrityError):
-        with app.state.session_factory.begin() as session:
-            session.execute(text("UPDATE moves SET eval_second_cp = 10, eval_second_mate = 2"))
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE revisions_sim (name TEXT PRIMARY KEY, value INTEGER)"))
+        for table in ("moves", "game_analyses"):
+            connection.execute(text(f"INSERT INTO revisions_sim VALUES ('{table}', 0)"))
+            connection.execute(text(TRIGGER.format(table=table)))
+    return url, engine
+
+
+def triggers(engine) -> set[str]:
+    with engine.connect() as connection:
+        return {row[0] for row in connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'trigger'"))}
+
+
+def revision_of(engine, table: str) -> int:
+    with engine.connect() as connection:
+        return connection.scalar(text(f"SELECT value FROM revisions_sim WHERE name = '{table}'"))
+
+
+def test_os_gatilhos_de_moves_e_game_analyses_sobrevivem_ao_upgrade_e_ao_downgrade(tmp_path):
+    url, engine = seed_with_triggers(tmp_path)
+    expected = {"trg_revision_moves", "trg_revision_game_analyses"}
+    assert triggers(engine) == expected
+
+    create_app(Settings(username="alice", database_url=url))
+    assert triggers(engine) == expected
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE moves SET eval_second_cp = 5"))
+        connection.execute(text("UPDATE game_analyses SET analysis_version = 2"))
+    assert revision_of(engine, "moves") == 1 and revision_of(engine, "game_analyses") == 1
+
+    with engine.begin() as connection:
+        command.downgrade(config_for(connection), PREVIOUS)
+    assert triggers(engine) == expected
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE moves SET win_chance_loss = 1.0"))
+    assert revision_of(engine, "moves") == 2
+
+
+def test_a_migracao_so_acrescenta_colunas(tmp_path):
+    text_ = (VERSIONS_DIR / FILE_NAME).read_text()
+    assert "batch_alter_table" not in text_ and "create_check_constraint" not in text_
+    assert text_.count("op.add_column") == 4 and text_.count("op.drop_column") == 4
+
+
+def test_quem_grava_nunca_preenche_cp_e_mate_ao_mesmo_tempo():
+    from app.db.models import Move as MoveRow
+    from app.services.analise import MoveExtras, apply_extras
+    from app.services.classificador import Evaluation
+
+    for second, expected in ((Evaluation(cp=-30), (-30, None)), (Evaluation(mate=3), (None, 3)), (None, (None, None))):
+        row = MoveRow()
+        apply_extras(row, MoveExtras(second, 0))
+        assert (row.eval_second_cp, row.eval_second_mate) == expected
 
 
 def test_colunas_novas_aceitam_nulo_e_a_versao_e_obrigatoria(tmp_path):
