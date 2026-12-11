@@ -9,6 +9,8 @@ import { END_REASON_TEXT } from '../../gameEnd'
 import { legalMoves, plyNotation } from '../../openingParams'
 import { playLink, type PlayParams } from '../../play/params'
 import { replay, toPgn } from '../../play/rules'
+import { Disclosure } from '../Disclosure'
+import { FenPanel } from './FenPanel'
 import { PgnExport } from './PgnExport'
 import { PlyList } from './PlyList'
 
@@ -116,6 +118,11 @@ export function FreeBoard({ params }: { params: PlayParams }) {
             </div>
           )}
           <PgnExport pgn={pgn} />
+        </Card>
+        <Card title="Posição">
+          <Disclosure summary="FEN: copiar e colar">
+            <FenPanel fen={view.fen} onUse={(next) => update({ fen: next, line: [], ply: 0 })} />
+          </Disclosure>
         </Card>
       </div>
     </div>

@@ -270,6 +270,117 @@ const reply = async (pending: Pending, uci: string) => {
   await act(async () => pending.resolve(uci))
 }
 
+describe('Jogar: FEN no tabuleiro livre', () => {
+  const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+  const KINGS = '8/8/8/4k3/8/8/4K3/8 w - - 0 1'
+  const pasteField = async () => (await screen.findByLabelText('Começar de uma posição (FEN)')) as HTMLInputElement
+
+  it('mostra a FEN da posição exibida e copia essa FEN', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    renderApp('/jogar?line=e2e4')
+    const own = (await screen.findByLabelText('FEN da posição mostrada')) as HTMLInputElement
+    expect(own.value).toBe(AFTER_E4)
+    expect(own).toHaveAttribute('readonly')
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar FEN' }))
+    await screen.findByText('FEN copiada.')
+    expect(writeText).toHaveBeenCalledWith(AFTER_E4)
+  })
+
+  it('os campos da FEN cabem na largura (100%, min-width 0) e usam fonte monoespaçada', () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/jogar.css`, 'utf8')
+    expect(css).toMatch(/\.fen-panel input \{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*monospace/)
+    expect(css).toMatch(/\.fen-panel \{[^}]*flex-direction:\s*column/)
+  })
+
+  it('a FEN copiada acompanha o lance mostrado', async () => {
+    renderApp('/jogar?line=e2e4,e7e5&ply=1')
+    expect(((await screen.findByLabelText('FEN da posição mostrada')) as HTMLInputElement).value).toBe(AFTER_E4)
+  })
+
+  it('sem área de transferência seleciona o texto e avisa', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
+    renderApp('/jogar')
+    const own = await screen.findByLabelText('FEN da posição mostrada')
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar FEN' }))
+    expect(await screen.findByText(/Não deu para copiar sozinho/)).toBeInTheDocument()
+    expect(own).toHaveFocus()
+    const field = own as HTMLInputElement
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length])
+  })
+
+  it('colar uma FEN válida recomeça o tabuleiro dali, sem os lances antigos', async () => {
+    renderApp('/jogar?line=e2e4,e7e5')
+    const field = await pasteField()
+    fireEvent.change(field, { target: { value: `  ${KINGS}  ` } })
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    await waitFor(() => expect(location).toBe(`/jogar?${new URLSearchParams({ fen: KINGS })}`))
+    expect(board().position).toBe(KINGS)
+    expect(((await screen.findByLabelText('FEN da posição mostrada')) as HTMLInputElement).value).toBe(KINGS)
+    expect((await pasteField()).value).toBe('')
+  })
+
+  it('espaços repetidos ou nas pontas da FEN colada são normalizados antes de ir para a URL', async () => {
+    renderApp('/jogar')
+    const field = await pasteField()
+    fireEvent.change(field, { target: { value: `\n ${KINGS.split(' ').join('   ')} \t` } })
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    await waitFor(() => expect(location).toBe(`/jogar?${new URLSearchParams({ fen: KINGS })}`))
+  })
+
+  it('Enter no campo também aplica', async () => {
+    renderApp('/jogar')
+    const field = await pasteField()
+    fireEvent.change(field, { target: { value: KINGS } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(location).toContain('fen='))
+  })
+
+  it('FEN inválida mostra o motivo, marca o campo e não muda a URL', async () => {
+    renderApp('/jogar?line=e2e4')
+    const field = await pasteField()
+    fireEvent.change(field, { target: { value: '4k3/8/8/8/8/8/8/4K3 w KQ - 0 1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    expect(await screen.findByText('FEN inválida: roque sem rei ou sem torre no lugar.')).toBeInTheDocument()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    expect(field).toHaveAccessibleDescription('FEN inválida: roque sem rei ou sem torre no lugar.')
+    expect(location).toBe('/jogar?line=e2e4')
+    fireEvent.change(field, { target: { value: 'isto não é fen' } })
+    expect(field).toHaveAttribute('aria-invalid', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    expect(await screen.findByText('FEN inválida: FEN malformado.')).toBeInTheDocument()
+    expect(location).toBe('/jogar?line=e2e4')
+  })
+
+  it('FEN longa demais é recusada antes de validar', async () => {
+    renderApp('/jogar')
+    const field = await pasteField()
+    fireEvent.change(field, { target: { value: `${KINGS}${' x'.repeat(60)}` } })
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    expect(await screen.findByText('FEN inválida: FEN longa demais.')).toBeInTheDocument()
+  })
+
+  it('com o campo vazio, "Colar FEN" lê a área de transferência', async () => {
+    const readText = vi.fn(async () => KINGS)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { readText, writeText: vi.fn() } })
+    renderApp('/jogar')
+    await pasteField()
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    await waitFor(() => expect(location).toContain('fen='))
+    expect(readText).toHaveBeenCalled()
+  })
+
+  it('campo vazio e sem permissão para ler: pede para colar no campo', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
+    renderApp('/jogar')
+    const field = await pasteField()
+    fireEvent.click(screen.getByRole('button', { name: 'Colar FEN' }))
+    expect(await screen.findByText('Cole uma FEN no campo primeiro.')).toBeInTheDocument()
+    expect(field).toHaveFocus()
+    expect(location).toBe('/jogar')
+  })
+})
+
 describe('Jogar contra o bot: frases dos níveis e estilo', () => {
   it('cada faixa tem a sua frase, todos os 16 níveis têm frase e nenhuma fala de rating', () => {
     const texts = new Set(LEVELS.map((level) => levelPersonality(level)))
