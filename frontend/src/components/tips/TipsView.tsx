@@ -237,7 +237,9 @@ function TipCard({
   const href = actionHref(tip.action)
   const lead = firstSentence(tip.explanation)
   const rest = tip.explanation.replace(/\s+/g, ' ').trim().slice(lead.length).trim()
-  const evidence = tip.sources.map((source) => describeStat(source.key, source.stat).facts[0]).find(Boolean)
+  const evidence = tip.sources
+    .map((source) => describeStat(source.key, source.stat).facts.find((fact) => fact.highlight))
+    .find(Boolean)
   const useful = tip.feedback === 'useful'
   return (
     <li className="tip">

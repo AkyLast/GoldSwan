@@ -289,7 +289,21 @@ const FACTS: [field: string, label: string, format: Format][] = [
 export interface StatFact {
   label: string
   value: string
+  /** O número que sustenta a dica (não um volume como "Lances seus"). */
+  highlight?: boolean
 }
+
+const HIGHLIGHT_ORDER = [
+  'avg_loss_per_error',
+  'avg_loss_per_move',
+  'share_of_errors',
+  'score',
+  'accuracy',
+  'deviation_rate',
+  'loss',
+  'errors_per_game',
+  'share_of_puzzles',
+]
 
 export interface StatView {
   title: string
@@ -322,9 +336,11 @@ export function describeStat(key: string, stat: Record<string, unknown>): StatVi
   else if (kind === 'kp') title = 'Posição-chave'
 
   const facts: StatFact[] = []
+  const main = HIGHLIGHT_ORDER.find((field) => typeof stat[field] === 'number' && Number.isFinite(stat[field]))
   for (const [field, label, format] of FACTS) {
     const value = stat[field]
-    if (typeof value === 'number' && Number.isFinite(value)) facts.push({ label, value: format(value) })
+    if (typeof value === 'number' && Number.isFinite(value))
+      facts.push({ label, value: format(value), ...(field === main ? { highlight: true } : {}) })
   }
   const san = (field: string) => {
     const move = stat[field]

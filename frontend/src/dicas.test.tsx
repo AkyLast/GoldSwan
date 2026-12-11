@@ -1232,7 +1232,9 @@ describe('Dicas: versão compacta', () => {
     expect(visible.open).toBe(false)
     expect(within(item).getByText('Em 56% dos seus erros o lance foi no meio-jogo.')).toBeInTheDocument()
     const evidence = item.querySelector('.tip-evidence')!
-    expect(evidence).toHaveTextContent('185')
+    expect(evidence).toHaveTextContent('56,06%')
+    expect(evidence).toHaveTextContent('Parte dos seus erros')
+    expect(evidence).not.toHaveTextContent('185')
     expect(within(visible).getByText('Revise antes de mover cada peça.')).toBeInTheDocument()
     expect(within(item).getByText('Ver os números')).toBeInTheDocument()
     expect(within(visible).getByText('Números em que esta dica se apoia')).toBeInTheDocument()
@@ -1262,5 +1264,54 @@ describe('Dicas: estilo compacto', () => {
   it('os botões com ícone alinham ícone e texto', () => {
     const css = readFileSync(`${process.cwd()}/src/styles/tips.css`, 'utf8')
     expect(css).toMatch(/\.tip-actions \.button\s*\{[^}]*display:\s*inline-flex[^}]*align-items:\s*center/)
+  })
+})
+
+describe('Dicas: número em destaque por tipo de estatística', () => {
+  const main = (key: string, stat: Record<string, unknown>) => describeStat(key, stat).facts.find((fact) => fact.highlight)
+
+  it('fase: a perda média por lance, não o volume de lances', () => {
+    const fact = main('phase.middlegame', { user_moves: 7760, errors: 310, share_of_errors: 0.41, avg_loss_per_move: 6.6 })
+    expect(fact).toEqual({ label: 'Perda média por lance (pontos)', value: '6,6', highlight: true })
+  })
+
+  it('trilha: a perda média por erro; abertura: o aproveitamento; puzzles: a taxa de acerto', () => {
+    expect(main('trail.middlegame.hanging', { puzzles: 18, avg_loss_per_error: 39.6 })?.label).toBe('Perda média por erro (pontos)')
+    expect(main('opening.white.queens-gambit-accepted', { games: 40, score: 0.4125 })).toMatchObject({ label: 'Aproveitamento', value: '41,25%' })
+    expect(main('puzzles', { attempts: 2, correct: 1, accuracy: 0.5 })).toMatchObject({ label: 'Taxa de acerto', value: '50%' })
+    expect(main('kp.1', { move_number: 14, loss: 16.7 })).toMatchObject({ label: 'Perda (pontos)' })
+  })
+
+  it('com vários números de peso, a ordem de preferência decide', () => {
+    expect(main('x', { avg_loss_per_error: 30, avg_loss_per_move: 6, share_of_errors: 0.4, score: 0.5 })?.label).toBe('Perda média por erro (pontos)')
+    expect(main('x', { avg_loss_per_move: 6, share_of_errors: 0.4, score: 0.5 })?.label).toBe('Perda média por lance (pontos)')
+    expect(main('x', { share_of_errors: 0.4, score: 0.5 })?.label).toBe('Parte dos seus erros')
+    expect(main('x', { score: 0.5, accuracy: 0.9 })?.label).toBe('Aproveitamento')
+  })
+
+  it('só um fato é destaque; sem nenhum fato de peso, nada é destacado', () => {
+    const facts = describeStat('phase.middlegame', { user_moves: 7760, avg_loss_per_move: 6.6, share_of_errors: 0.41 }).facts
+    expect(facts.filter((fact) => fact.highlight)).toHaveLength(1)
+    expect(main('overall', { games: 40, user_moves: 100 })).toBeUndefined()
+  })
+
+  it('a dica mostra o destaque do primeiro item de apoio que tem um, nunca o volume', async () => {
+    const tip: Tip = { ...TIP, sources: [
+      { key: 'period.recent', stat: { id: 'period.recent', games: 41 } },
+      { key: 'phase.middlegame', stat: { id: 'phase.middlegame', user_moves: 7760, avg_loss_per_move: 6.6 } },
+    ] }
+    stubApi({ list: { ...LIST, tips: [tip] } })
+    renderApp('/dicas')
+    const list = await screen.findByRole('list', { name: 'Dicas do lote 3' })
+    const evidence = list.querySelector('.tip-evidence')!
+    expect(evidence).toHaveTextContent('6,6')
+    expect(evidence).not.toHaveTextContent('7.760')
+  })
+
+  it('sem destaque a dica não mostra evidência', async () => {
+    stubApi({ list: { ...LIST, tips: [{ ...TIP, sources: [{ key: 'period.recent', stat: { id: 'period.recent', games: 41 } }] }] } })
+    renderApp('/dicas')
+    const list = await screen.findByRole('list', { name: 'Dicas do lote 3' })
+    expect(list.querySelector('.tip-evidence')).toBeNull()
   })
 })
