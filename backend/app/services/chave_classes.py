@@ -26,9 +26,10 @@ def no_counts() -> dict:
     return {"class_counts": None, "class_counts_key": None}
 
 
-def read_counts(stored: str | None, stored_key: str | None, rules: ClassRules) -> ClassCounts | None:
-    """A contagem guardada, só se foi feita com as regras de agora."""
-    if stored is None or stored_key != rules_key(rules):
+def read_counts(stored: str | None, stored_key: str | None, current_key: str) -> ClassCounts | None:
+    """A contagem guardada, só se foi feita com as regras de agora (`current_key`: `rules_key`, calculada UMA vez
+    por consulta, não por partida)."""
+    if stored is None or stored_key != current_key:
         return None
     try:
         return ClassCounts.model_validate_json(stored)

@@ -61,7 +61,7 @@ def random_game_pgn(rng: random.Random, plies: int = 60) -> str:
     return '[Event "x"]\n\n' + chess.Board().variation_san(moves) + " 1-0"
 
 
-def build_app(db: Path, games: int, workers: int, nice: int, depth: int):
+def build_app(db: Path, games: int, workers: int, nice: int, depth: int, **settings):
     rng = random.Random(7)
     base = int(datetime(2026, 12, 1, 12, 0, tzinfo=UTC).timestamp())
     raw = [
@@ -84,7 +84,7 @@ def build_app(db: Path, games: int, workers: int, nice: int, depth: int):
     return create_app(
         Settings(
             username="alice", database_url=f"sqlite:///{db}", analysis_depth=12, analysis_workers=workers,
-            engine_batch_nice=nice, puzzle_depth=12, puzzle_verify_depth=14,
+            engine_batch_nice=nice, puzzle_depth=12, puzzle_verify_depth=14, **settings,
         ),
         client_factory=lambda: ChessComClient(transport=httpx.MockTransport(handler), sleep=lambda _: None),
         clock=lambda: datetime(2026, 12, 8, 12, 0, tzinfo=UTC),

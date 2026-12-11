@@ -43,7 +43,7 @@ from app.services.classes import (
     second_margin,
 )
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
-from app.services.chave_classes import read_counts
+from app.services.chave_classes import read_counts, rules_key
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
 
@@ -141,6 +141,7 @@ def list_games(
 ) -> GameList:
     """Sempre as mesmas consultas (total, página, erros; e a do `classes_index`, feita por quem chama),
     qualquer que seja o tamanho da página: as classes vêm guardadas em `game_analyses`, junto com a página."""
+    current_key = rules_key(rules)
     completion = completion or {}
     conditions = filters.conditions()
     total = session.scalar(
@@ -167,7 +168,7 @@ def list_games(
         games=[
             to_item(
                 game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id),
-                read_counts(stored, key, rules) if (version or 1) >= 2 else None,
+                read_counts(stored, key, current_key) if (version or 1) >= 2 else None,
             )
             for game, status, version, stored, key in rows
         ],
