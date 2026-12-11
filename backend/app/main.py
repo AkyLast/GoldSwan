@@ -76,6 +76,7 @@ def create_app(
         settings.analysis_workers,
         clock,
         on_game_analyzed=puzzle_manager.start,  # partida analisada: hora de gerar os puzzles dela
+        default_mode=settings.analysis_mode,
     )
     index_manager = IndexManager(session_factory)
     engine_service = EngineService(

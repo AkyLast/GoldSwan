@@ -167,6 +167,14 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `STOCKFISH_PATH` | vazio | Caminho do motor. Vazio procura `stockfish` no PATH e em `/usr/games/stockfish`. **No Docker é ignorada** (usa o da imagem). |
 | `ANALYSIS_DEPTH` | `12` | Profundidade da análise (1 a 20). 12 leva cerca de 3 s por partida; 15, cerca de 16 s. Mais fundo = mais preciso e bem mais lento. |
 | `ANALYSIS_WORKERS` | `2` | Partidas analisadas em paralelo (1 a 16), um Stockfish de 1 thread cada. Use no máximo o número de núcleos; acima de 2 ou 4 o ganho é pequeno. |
+| `ANALYSIS_MODE` | `full` | `full` (nove classes de lance, cerca de 1,3 vez o custo da análise) ou `fast` (só imprecisão, erro e capivarada). Partidas já analisadas se completam em **Reanalisar com a classificação completa**, sem refazer a análise. |
+| `CLASS_EXCELLENT_LOSS` | `2` | Perda máxima (pontos de chance de vitória) de `excellent`, `great` e `brilliant`, de 0,1 a 4,9. |
+| `CLASS_GREAT_MARGIN` | `10` | Quanto o 2º melhor lance precisa perder para o melhor ser `great` (ótimo), de 1 a 100. |
+| `CLASS_BRILLIANT_BAND` | `5` | `brilliant` só em posição não decidida: chance de vitória antes do lance entre este valor e 100 menos ele (0 a 49). |
+| `CLASS_BRILLIANT_MIN_AFTER` | `50` | Chance de vitória mínima depois do sacrifício para ser `brilliant` (0 a 100). |
+| `CLASS_BRILLIANT_MIN_SACRIFICE` | `3` | Material mínimo entregue para `brilliant` (2 a 9): 3 é uma peça leve; 2 aceita também troca de qualidade. |
+| `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (oportunidade perdida): perda mínima do lance anterior do adversário (1 a 100). |
+| `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. |
 | `PUZZLE_MIN_CLASS` | `mistake` | Pior classe de erro que pode virar puzzle: `inaccuracy`, `mistake` ou `blunder`. |
 | `PUZZLE_MAX_PER_GAME` | `3` | Máximo de puzzles por partida (os de maior perda), de 1 a 50. |
 | `PUZZLE_MARGIN` | `10` | Quanto o melhor lance precisa superar o segundo, em pontos de chance de vitória. Maior = menos puzzles e mais claros. |

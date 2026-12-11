@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.errors import ApiError
 from app.schemas import Color, IndexStatus, PuzzleGeneration, TimeClass
 from app.services.aberturas import Theory, get_theory
+from app.services.classes import ClassRules
 from app.services.estatisticas import Filters
 from app.services.fila_analise import AnalysisManager
 from app.services.linha import InvalidLine, Line, replay, split_line
@@ -44,7 +45,12 @@ def require_username(request: Request) -> str:
     return username
 
 
+def get_class_rules(request: Request) -> ClassRules:
+    return request.app.state.settings.class_rules
+
+
 SessionDep = Annotated[Session, Depends(get_session)]
+ClassRulesDep = Annotated[ClassRules, Depends(get_class_rules)]
 SyncManagerDep = Annotated[SyncManager, Depends(get_sync_manager)]
 AnalysisManagerDep = Annotated[AnalysisManager, Depends(get_analysis_manager)]
 OptionalUsernameDep = Annotated[str | None, Depends(get_username)]

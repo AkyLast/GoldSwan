@@ -140,6 +140,8 @@ O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md).
 | `STOCKFISH_PATH` | vazio | caminho do motor; vazio procura `stockfish` no PATH e depois `/usr/games/stockfish` |
 | `ANALYSIS_DEPTH` | `12` | profundidade da busca, de 1 a 20 (15 leva quase 4 vezes mais que 12) |
 | `ANALYSIS_WORKERS` | `2` | motores em paralelo, 1 thread cada (nesta máquina de 4 núcleos, mais que 2 quase não ajuda) |
+| `ANALYSIS_MODE` | `full` | `full` (versão de análise 2: nove classes) ou `fast` (versão 1); `?mode=` da rota vale mais |
+| `CLASS_*` | ver `.env.example` | cortes das classes novas; valem na consulta, sem reanalisar |
 
 **Tabelas (migração `0002`)**
 
@@ -448,3 +450,15 @@ o aceite com a fila de análise rodando (banco sintético em `/tmp`).
 Middleware em toda requisição: `Sec-Fetch-Site` diferente de `same-origin`/`none`, ou `Origin` de host não aceito (inclui `null`) → `403 forbidden_origin`; `Host` fora de `localhost`/`127.0.0.1`/`[::1]` (qualquer porta) e de `API_ALLOWED_HOSTS` → `403 forbidden_host`. Sem `Sec-Fetch-Site` nem `Origin` passa (curl, testes). Detalhes e motivo (CSRF, DNS rebinding) em `docs/API.md`, "Segurança da API", e no `README.md` raiz.
 - **Testes:** o `TestClient` usa `Host: testserver`; `tests/conftest.py` o acrescenta à lista só durante os testes (fixture autouse). Em scripts fora do pytest use `TestClient(app, base_url="http://127.0.0.1:8000")`.
 - O healthcheck do Compose (`127.0.0.1:8000`) e o proxy do Vite (`changeOrigin: false` em `frontend/vite.config.ts`: repassa `Host`, `Sec-Fetch-Site` e `Origin`) continuam passando; conferido, e o healthcheck tem teste estático.
+
+**Classificação completa (etapa 9)**
+
+- `services/classes.py` (puro): `classify_move` (as nove classes, na ordem de precedência do contrato), `ClassRules`
+  (os cortes do `.env`), margem do 2º lance, jogada óbvia (recaptura ou captura de dama/torre) e a precisão.
+- `services/sacrificio.py` (puro): regra estática de trocas (SEE) e conferência com a linha do motor.
+- `services/analise.py`: no modo `full`, cada lance em que o jogador jogou o melhor ganha uma busca restrita aos
+  outros lances (`evaluate_moves`) e os candidatos a sacrifício ganham a conferência da linha do motor.
+- A classe é calculada na consulta (`services/consulta_partidas.py`): `moves` guarda só fatos
+  (`eval_second_*`, `sacrifice_value`) e `game_analyses.analysis_version` (1 rápida, 2 completa).
+- **Completar** (`POST /api/analysis/complete`): preenche só as colunas novas das partidas na versão 1, sem tocar
+  em avaliações, melhores lances, puzzles nem estatísticas. É retomável e a partida segue `done` (`game.reanalysis`).

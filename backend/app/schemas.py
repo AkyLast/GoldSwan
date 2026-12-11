@@ -84,10 +84,18 @@ Phase = Literal["opening", "middlegame", "endgame"]
 Classification = Literal["inaccuracy", "mistake", "blunder"]
 
 
+AnalysisMode = Literal["full", "fast"]
+MoveClass = Literal[
+    "brilliant", "great", "best", "excellent", "good", "inaccuracy", "missed_opportunity", "mistake", "blunder"
+]
+
+
 class AnalysisParams(BaseModel):
     limit: int
     time_class: TimeClass | None
     retry_failed: bool
+    mode: AnalysisMode = "full"
+    kind: Literal["new", "complete"] = "new"
 
 
 class AnalysisProgress(BaseModel):
@@ -116,6 +124,7 @@ class AnalysisStatus(BaseModel):
     error: AnalysisError | None = None
     engine: EngineInfo
     pending_games: int = 0
+    pending_review: int = 0  # partidas analisadas na versão 1: as que "completar" atenderia
 
 
 class Thresholds(BaseModel):
@@ -208,6 +217,11 @@ class UserErrors(BaseModel):
     blunders: int
 
 
+class Accuracy(BaseModel):
+    user: float | None
+    opponent: float | None
+
+
 class GameItem(BaseModel):
     id: int
     url: str
@@ -225,6 +239,12 @@ class GameItem(BaseModel):
     opening_family: str
     analysis_status: AnalysisState
     errors: UserErrors | None
+    analysis_version: int | None = None
+    reanalysis: Literal["queued", "analyzing"] | None = None
+
+
+class GameDetailItem(GameItem):
+    accuracy: Accuracy | None = None  # só no detalhe: a lista não paga a conta
 
 
 class GameList(BaseModel):
@@ -263,12 +283,41 @@ class GameMove(BaseModel):
     win_chance_loss: float | None = None
     classification: Classification | None = None
     user_win_chance_after: float | None = None
+    move_class: MoveClass | None = None
+    is_sacrifice: bool | None = None
+    sacrifice_value: int | None = None
+    eval_second: EvaluationOut | None = None
+    second_margin: float | None = None
+    only_move: bool | None = None
+
+
+class ClassRulesOut(BaseModel):
+    order: list[MoveClass]
+    excellent_loss: float
+    great_margin: float
+    brilliant_band: float
+    brilliant_min_sacrifice: int
+    brilliant_min_after: float
+    missed_opponent_loss: float
+    missed_min_chance: float
+
+
+class ReviewCounts(BaseModel):
+    user: dict[MoveClass, int]
+    opponent: dict[MoveClass, int]
+
+
+class Review(BaseModel):
+    available: bool
+    counts: ReviewCounts | None
 
 
 class GameDetail(BaseModel):
-    game: GameItem
+    game: GameDetailItem
     engine: EngineUsed | None
     thresholds: Thresholds
+    class_rules: ClassRulesOut
+    review: Review
     moves: list[GameMove]
 
 

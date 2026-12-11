@@ -3,10 +3,11 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Response
 
 from app.api.analysis import engine_not_found_error, queue_stopping_error
-from app.api.deps import AnalysisManagerDep, PeriodDep, SessionDep, UsernameDep
+from app.api.deps import AnalysisManagerDep, ClassRulesDep, PeriodDep, SessionDep, UsernameDep
 from app.api.errors import ApiError
 from app.db.models import Game
 from app.schemas import (
+    AnalysisMode,
     Color,
     GameAnalysisRequest,
     GameDetail,
@@ -58,16 +59,16 @@ def games(
         analyzed=analyzed,
         opponent=opponent,
     )
-    queue = manager.queue_states()  # antes de ler o banco
-    return list_games(session, filters, queue, limit, offset)
+    queue, completion = manager.queue_states(), manager.completion_states()  # antes de ler o banco
+    return list_games(session, filters, queue, limit, offset, completion)
 
 
 @router.get("/{game_id}")
 def game_detail(
-    game_id: GameId, username: UsernameDep, session: SessionDep, manager: AnalysisManagerDep
+    game_id: GameId, username: UsernameDep, session: SessionDep, manager: AnalysisManagerDep, rules: ClassRulesDep
 ) -> GameDetail:
-    queue = manager.queue_states()  # antes de ler o banco
-    return get_game_detail(session, find_game(session, game_id, username), queue)
+    queue, completion = manager.queue_states(), manager.completion_states()  # antes de ler o banco
+    return get_game_detail(session, find_game(session, game_id, username), queue, rules, completion)
 
 
 @router.post("/{game_id}/analysis", status_code=202)
@@ -77,11 +78,12 @@ def analyze_one_game(
     session: SessionDep,
     manager: AnalysisManagerDep,
     response: Response,
+    mode: AnalysisMode | None = None,
 ) -> GameAnalysisRequest:
     find_game(session, game_id, username)
     session.close()  # devolve a conexão: a fila usa as próprias
     try:
-        analysis_status, queue_status = manager.request_game(game_id, username)
+        analysis_status, queue_status = manager.request_game(game_id, username, mode)
     except AnalysisInProgress:
         raise queue_stopping_error() from None
     except EngineNotFound:
