@@ -422,3 +422,10 @@ describe('Barra de avaliação: estados e contraste', () => {
     expect(contrast(token('color-eval-white'), token('color-eval-black'))).toBeGreaterThanOrEqual(3)
   })
 })
+
+describe('Resumo da revisão: estilo', () => {
+  it('a tabela de contagem não tem largura mínima (cabe em 320 px) e as setas do gráfico têm área', () => {
+    expect(css('games.css')).toMatch(/\.class-counts\s*\{\s*min-width:\s*0/)
+    expect(css('games.css')).toMatch(/\.chart-area\s*\{[^}]*fill:\s*color-mix/)
+  })
+})

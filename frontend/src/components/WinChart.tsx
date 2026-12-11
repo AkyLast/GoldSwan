@@ -107,6 +107,13 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
           <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={HEIGHT - PAD.bottom} className="chart-hover" />
         )}
 
+        {points && (
+          <polygon
+            points={`${PAD.left},${y(0)} ${points} ${x(last)},${y(0)}`}
+            className="chart-area"
+            aria-hidden="true"
+          />
+        )}
         <polyline points={points} className="chart-line" />
 
         {moves.map(
@@ -189,6 +196,28 @@ export function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }
             <Marker classification={classification} cx={7} cy={7} />
           </svg>
           {classInfo(classification).label}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** O mesmo gráfico em lista: uma linha por lance marcado, para quem não enxerga o desenho. */
+export function ChartList({ moves, selectedPly, onSelect }: WinChartProps) {
+  const marked = moves.filter((m) => m.by_user && m.classification)
+  if (marked.length === 0) return <p className="support">Nenhum dos seus lances foi marcado.</p>
+  return (
+    <ul className="chart-items" aria-label="Seus lances marcados">
+      {marked.map((move) => (
+        <li key={move.ply}>
+          <button
+            type="button"
+            className="button button-secondary"
+            aria-current={move.ply === selectedPly ? 'step' : undefined}
+            onClick={() => onSelect?.(move.ply)}
+          >
+            {describe(moves, move.ply)}
+          </button>
         </li>
       ))}
     </ul>

@@ -739,3 +739,120 @@ a.button-secondary:hover {
 .board-legend {
   margin: 0;
 }
+
+.review-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--color-track);
+  border-radius: var(--radius-control);
+}
+
+.review-tab {
+  flex: 1 1 0;
+  min-height: var(--size-target);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-tab[aria-selected='true'] {
+  border-color: var(--color-primary-soft-border);
+  background: var(--color-surface);
+  color: var(--color-primary-strong);
+}
+
+.review-tab[aria-disabled='true'] {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.review-tab:focus-visible {
+  outline: 3px solid var(--color-primary-strong);
+  outline-offset: 1px;
+}
+
+.game-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+
+.chart-area {
+  fill: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  stroke: none;
+}
+
+.chart-items,
+.critical-moments,
+.phase-loss,
+.tactics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-items .button,
+.critical-moments .button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.phase-loss li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.phase-loss-bar {
+  height: 10px;
+  overflow: hidden;
+  background: var(--color-track);
+  border-radius: var(--radius-pill);
+}
+
+.phase-loss-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-danger);
+}
+
+.phase-loss-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tactics li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tactic-board {
+  flex: none;
+  width: 120px;
+}
+
+.tactic-board .board {
+  max-width: 120px;
+}
+
+.class-counts {
+  min-width: 0;
+}
+
+.class-counts td {
+  font-variant-numeric: tabular-nums;
+}

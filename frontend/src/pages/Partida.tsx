@@ -17,12 +17,14 @@ import { HealthNotices } from '../components/HealthNotices'
 import { Icon, type IconName } from '../components/Icon'
 import { useLayoutContext } from '../components/Layout'
 import { MoveCard } from '../components/MoveCard'
+import { parseReviewTab, ReviewTabs, type ReviewTab } from '../components/ReviewTabs'
+import { SummaryPanel } from '../components/SummaryPanel'
 import { MoveList } from '../components/MoveList'
 import { MoveStrip } from '../components/MoveStrip'
 import { Notice } from '../components/Notice'
 import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
-import { ChartLegend, WinChart } from '../components/WinChart'
+import { ChartLegend, ChartList, WinChart } from '../components/WinChart'
 import { formatDateTime } from '../format'
 import { useGame } from '../hooks/useGame'
 import { arrowLegendText } from '../moveText'
@@ -150,10 +152,45 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const goTo = useCallback(
     (target: number) => {
       const next = Math.min(last, Math.max(0, target))
-      setParams(next ? { ply: String(next) } : {}, { replace: true, state: location.state })
+      setParams(
+        (current) => {
+          const params = new URLSearchParams(current)
+          if (next) params.set('ply', String(next))
+          else params.delete('ply')
+          return params
+        },
+        { replace: true, state: location.state },
+      )
     },
     [last, setParams, location.state],
   )
+
+  const tab = parseReviewTab(params.get('tab'))
+  const changeTab = useCallback(
+    (next: ReviewTab) => {
+      setParams(
+        (current) => {
+          const params = new URLSearchParams(current)
+          if (next === 'lance') params.delete('tab')
+          else params.set('tab', next)
+          return params
+        },
+        { replace: true, state: location.state },
+      )
+    },
+    [setParams, location.state],
+  )
+  const pickMoment = (target: number) => {
+    setParams(
+      (current) => {
+        const params = new URLSearchParams(current)
+        params.delete('tab')
+        params.set('ply', String(target))
+        return params
+      },
+      { replace: true, state: location.state },
+    )
+  }
 
   const myErrors = moves.filter((m) => m.by_user && m.classification).map((m) => m.ply)
   const previousError = myErrors.filter((p) => p < ply).at(-1)
@@ -345,10 +382,23 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
           </div>
 
           <div className="game-side">
+            <ReviewTabs tab={tab} onChange={changeTab} />
+
+            {tab === 'resumo' && (
+              <div role="tabpanel" id="review-panel-resumo" aria-labelledby="review-tab-resumo" className="stack">
+                <SummaryPanel game={game} moves={moves} analyzed={analyzed} onPick={pickMoment} />
+              </div>
+            )}
+
+            {tab === 'lance' && (
+              <div role="tabpanel" id="review-panel-lance" aria-labelledby="review-tab-lance" className="game-side-panel">
             {analyzed && (
               <Card title="Sua chance de vitória">
                 <WinChart moves={moves} selectedPly={ply} onSelect={goTo} />
                 <ChartLegend />
+                <Disclosure summary="Ver o gráfico em lista" className="chart-list">
+                  <ChartList moves={moves} selectedPly={ply} onSelect={goTo} />
+                </Disclosure>
               </Card>
             )}
 
@@ -371,6 +421,8 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                 <MoveList moves={moves} selectedPly={ply} onSelect={goTo} />
               </Disclosure>
             </Card>
+              </div>
+            )}
           </div>
         </div>
       )}
