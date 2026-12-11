@@ -267,6 +267,30 @@ describe('sequência no rodapé do menu', () => {
     expect(await screen.findByTitle('Sequência de treino: 5 dias seguidos')).toBeInTheDocument()
   })
 
+  it('relê também quando só a busca muda na mesma página (?view e ?puzzle do Treino)', async () => {
+    setPhone(false)
+    let streak = 1
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ streak_days: streak, by_day: [], generation: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    let go!: ReturnType<typeof useNavigate>
+    function Spy() {
+      go = useNavigate()
+      return null
+    }
+    render(
+      <MemoryRouter initialEntries={['/treino']}>
+        <Sidebar user={{ name: 'alice' }} streakEnabled />
+        <Spy />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByTitle('Sequência de treino: 1 dia seguido')).toBeInTheDocument()
+    streak = 2
+    act(() => void go('/treino?view=map'))
+    expect(await screen.findByTitle('Sequência de treino: 2 dias seguidos')).toBeInTheDocument()
+    streak = 3
+    act(() => void go('/treino?puzzle=7'))
+    expect(await screen.findByTitle('Sequência de treino: 3 dias seguidos')).toBeInTheDocument()
+  })
+
   it('1 dia usa o singular e 0 diz que não há dia ainda', async () => {
     setPhone(false)
     renderWith(1)

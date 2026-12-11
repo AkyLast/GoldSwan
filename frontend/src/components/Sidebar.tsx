@@ -79,8 +79,8 @@ export function Sidebar({ user, streakEnabled = false }: { user: SidebarUser; st
 
 function MenuStreak({ enabled }: { enabled: boolean }) {
   const today = localToday()
-  const { pathname } = useLocation()
-  const stats = useResource(enabled, `menu-streak:${today}:${pathname}`, () => getTrainingStats({ days: 30, today }))
+  const { key } = useLocation()
+  const stats = useResource(enabled, `menu-streak:${today}:${key}`, () => getTrainingStats({ days: 30, today }))
   const days = stats.data?.streak_days
   if (typeof days !== 'number') return null
   const text = `Sequência de treino: ${formatCount(days, 'dia seguido', 'dias seguidos')}`
