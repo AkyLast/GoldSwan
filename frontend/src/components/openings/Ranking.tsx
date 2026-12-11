@@ -106,5 +106,5 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
 
 function RepertoireNote({ marks }: { marks: number }) {
   if (marks === 0) return null
-  return <p className="support opening-repertoire">{formatCount(marks, 'lance marcado', 'lances marcados')} nesta linha</p>
+  return <p className="support opening-repertoire">{formatCount(marks, 'lance marcado', 'lances marcados')} nesta linha ou a partir dela</p>
 }

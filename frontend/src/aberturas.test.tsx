@@ -276,15 +276,15 @@ describe('Aberturas: cartões do ranking', () => {
     })
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
-    await waitFor(() => expect(within(cards[0]).getByText('1 lance marcado nesta linha')).toBeInTheDocument())
-    expect(within(cards[1]).getByText('1 lance marcado nesta linha')).toBeInTheDocument()
+    await waitFor(() => expect(within(cards[0]).getByText('2 lances marcados nesta linha ou a partir dela')).toBeInTheDocument())
+    expect(within(cards[1]).getByText('1 lance marcado nesta linha ou a partir dela')).toBeInTheDocument()
     for (const card of cards) {
       expect(card.textContent).not.toMatch(/Repertório seguido|decisões|119|71%/)
       expect(card.querySelectorAll('.score-value')).toHaveLength(1)
     }
   })
 
-  it('marcas encadeadas na mesma linha são contadas uma vez cada, sem somar as partidas', async () => {
+  it('marcas encadeadas e mais fundas que a linha são contadas uma vez cada, sem somar as partidas', async () => {
     const LONDON = [{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }]
     stubApi((call) => {
       if (call.path === '/api/openings/ranking') return { color: 'white', index: IDLE, openings: [opening('London System', LONDON, { games: 40 })] }
@@ -295,6 +295,7 @@ describe('Aberturas: cartões do ranking', () => {
             entry([], { uci: 'd2d4', san: 'd4' }, 300, 100),
             entry([LONDON[0]], { uci: 'd7d5', san: 'd5' }, 250, 50),
             entry(LONDON.slice(0, 2), { uci: 'c1f4', san: 'Bf4' }, 200, 40),
+            entry([...LONDON, { uci: 'e7e6', san: 'e6' }, { uci: 'e2e3', san: 'e3' }, { uci: 'c7c6', san: 'c6' }, { uci: 'b1d2', san: 'Nbd2' }, { uci: 'g8f6', san: 'Nf6' }], { uci: 'c2c3', san: 'c3' }, 20, 10),
           ],
         }
       }
@@ -302,7 +303,7 @@ describe('Aberturas: cartões do ranking', () => {
     })
     renderApp('/aberturas?color=white')
     const card = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')[0]
-    expect(await within(card).findByText('3 lances marcados nesta linha')).toBeInTheDocument()
+    expect(await within(card).findByText('4 lances marcados nesta linha ou a partir dela')).toBeInTheDocument()
     expect(card.textContent).not.toMatch(/400|290|240|%.*%/)
     expect(card.textContent).not.toContain('de 40 partidas')
   })
@@ -325,19 +326,21 @@ describe('Aberturas: cartões do ranking', () => {
     expect(within(cards[0]).getByRole('link', { name: "Queen's Pawn Game" })).toBeInTheDocument()
   })
 
-  it('repertoireMarksOnLine conta só as marcas cujo caminho é prefixo da linha', () => {
+  it('repertoireMarksOnLine conta as marcas cujo caminho é prefixo da linha ou continua depois dela', () => {
     const marks = [
       entry([], { uci: 'd2d4', san: 'd4' }, 1, 2),
       entry(D4, { uci: 'c1f4', san: 'Bf4' }, 3, 4),
       entry([{ uci: 'd2d4', san: 'd4' }, { uci: 'd7d5', san: 'd5' }, { uci: 'c1f4', san: 'Bf4' }], { uci: 'g8f6', san: 'Nf6' }, 5, 6),
       entry([], { uci: 'e2e4', san: 'e4' }, 100, 100),
     ] as never
-    expect(repertoireMarksOnLine(['d2d4', 'd7d5'], marks)).toBe(1)
-    expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4'], marks)).toBe(2)
+    expect(repertoireMarksOnLine(['d2d4', 'd7d5'], marks)).toBe(3)
+    expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4'], marks)).toBe(3)
     expect(repertoireMarksOnLine(['d2d4', 'd7d5', 'c1f4', 'g8f6'], marks)).toBe(3)
+    expect(repertoireMarksOnLine(['d2d4'], marks)).toBe(3)
     expect(repertoireMarksOnLine(['e2e4'], marks)).toBe(1)
     expect(repertoireMarksOnLine(['c2c4'], marks)).toBe(0)
     expect(repertoireMarksOnLine([], marks)).toBe(0)
+    expect(repertoireMarksOnLine(['d2d4', 'c7c5'], marks)).toBe(1)
   })
 })
 
