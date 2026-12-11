@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
 
@@ -65,5 +65,173 @@ describe('Revisão: barra de avaliação', () => {
     stubGame(gameDetail({ game: gameItem({ analysis_status: 'pending' }), moves: [gameMove({ eval_before: null, eval_after: null, classification: null })] }))
     renderApp('/partidas/1')
     expect(await screen.findByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
+  })
+})
+
+function manyMoves(count: number) {
+  return Array.from({ length: count }, (_, i) =>
+    gameMove({
+      ply: i + 1,
+      san: `m${i + 1}`,
+      classification: i % 10 === 4 ? 'mistake' : null,
+      by_user: i % 2 === 0,
+    }),
+  )
+}
+
+describe('Revisão: faixa de lances', () => {
+  const strip = () => screen.getByRole('list', { name: 'Faixa de lances' })
+  const chips = () => within(strip()).getAllByRole('button')
+
+  it('mostra um botão por lance, com o atual marcado e a classe com nome para leitor de tela', async () => {
+    stubGame(gameDetail({ moves: manyMoves(12) }))
+    renderApp('/partidas/1?ply=5')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    expect(chips()).toHaveLength(12)
+    const current = chips().filter((c) => c.hasAttribute('aria-current'))
+    expect(current).toHaveLength(1)
+    expect(current[0]).toHaveTextContent('m5')
+    expect(current[0]).toHaveTextContent('Erro')
+    expect(chips()[0]).not.toHaveTextContent('Erro')
+  })
+
+  it('só o lance atual entra na ordem do Tab e o clique vai para o lance e para a URL', async () => {
+    stubGame(gameDetail({ moves: manyMoves(12) }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    expect(chips().filter((c) => c.tabIndex === 0)).toHaveLength(1)
+    expect(chips()[2].tabIndex).toBe(0)
+    fireEvent.click(chips()[7])
+    expect(chips()[7]).toHaveAttribute('aria-current', 'step')
+    expect(chips()[7].tabIndex).toBe(0)
+    expect(chips()[2].tabIndex).toBe(-1)
+    expect(screen.getByText('Posição depois de 4... m8')).toBeInTheDocument()
+  })
+
+  it('na posição inicial o primeiro lance é o alvo do Tab', async () => {
+    stubGame(gameDetail({ moves: manyMoves(6) }))
+    renderApp('/partidas/1')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    expect(chips()[0].tabIndex).toBe(0)
+    expect(chips().filter((c) => c.hasAttribute('aria-current'))).toHaveLength(0)
+  })
+
+  it('seta do teclado com o foco na faixa muda de lance e leva o foco junto', async () => {
+    stubGame(gameDetail({ moves: manyMoves(12) }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    await act(async () => {})
+    chips()[2].focus()
+    fireEvent.keyDown(chips()[2], { key: 'ArrowRight' })
+    expect(chips()[3]).toHaveAttribute('aria-current', 'step')
+    expect(document.activeElement).toBe(chips()[3])
+    fireEvent.keyDown(chips()[3], { key: 'End' })
+    expect(document.activeElement).toBe(chips()[11])
+    fireEvent.keyDown(chips()[11], { key: 'Home' })
+    expect(screen.getByText('Posição inicial')).toBeInTheDocument()
+  })
+
+  it('não rouba o foco da faixa quando o lance muda por outro controle', async () => {
+    stubGame(gameDetail({ moves: manyMoves(12) }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    const next = screen.getByRole('button', { name: 'Próximo lance' })
+    next.focus()
+    fireEvent.click(next)
+    expect(document.activeElement).toBe(next)
+  })
+
+  describe('rolagem', () => {
+    const originals: Record<string, PropertyDescriptor | undefined> = {}
+    const scrollTo = vi.fn()
+
+    function stubLayout() {
+      const define = (name: string, get: (el: HTMLElement) => number) => {
+        originals[name] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)
+        Object.defineProperty(HTMLElement.prototype, name, {
+          configurable: true,
+          get(this: HTMLElement) {
+            return get(this)
+          },
+        })
+      }
+      define('offsetWidth', () => 80)
+      define('clientWidth', (el) => (el.classList.contains('move-strip-list') ? 400 : 80))
+      define('offsetLeft', (el) => {
+        const index = [...(el.closest('ol')?.querySelectorAll('button.move-chip') ?? [])].indexOf(el)
+        return Math.max(0, index) * 90
+      })
+      Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: scrollTo, writable: true })
+      Object.defineProperty(HTMLElement.prototype, 'scrollBy', { configurable: true, value: scrollTo, writable: true })
+    }
+
+    afterEach(() => {
+      for (const [name, descriptor] of Object.entries(originals)) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor)
+      }
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollTo
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollBy
+      scrollTo.mockClear()
+    })
+
+    it('centraliza o lance atual e acompanha a navegação', async () => {
+      stubLayout()
+      stubGame(gameDetail({ moves: manyMoves(30) }))
+      renderApp('/partidas/1?ply=11')
+      await screen.findByRole('list', { name: 'Faixa de lances' })
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 10 * 90 - (400 - 80) / 2, behavior: 'auto' })
+      fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 11 * 90 - (400 - 80) / 2, behavior: 'smooth' })
+    })
+
+    it('no começo da partida a rolagem não fica negativa', async () => {
+      stubLayout()
+      stubGame(gameDetail({ moves: manyMoves(30) }))
+      renderApp('/partidas/1?ply=1')
+      await screen.findByRole('list', { name: 'Faixa de lances' })
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 0, behavior: 'auto' })
+    })
+
+    it('as setas das pontas rolam a faixa em páginas, sem entrar na ordem do Tab', async () => {
+      stubLayout()
+      stubGame(gameDetail({ moves: manyMoves(30) }))
+      renderApp('/partidas/1?ply=11')
+      await screen.findByRole('list', { name: 'Faixa de lances' })
+      scrollTo.mockClear()
+      const forward = screen.getByRole('button', { name: 'Rolar a faixa de lances para o fim' })
+      const back = screen.getByRole('button', { name: 'Rolar a faixa de lances para o começo' })
+      expect(forward.tabIndex).toBe(-1)
+      expect(back.tabIndex).toBe(-1)
+      fireEvent.click(forward)
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 320, behavior: 'smooth' })
+      fireEvent.click(back)
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: -320, behavior: 'smooth' })
+    })
+  })
+
+  it('100 lances: 100 botões, ir ao último e voltar sem problema', async () => {
+    stubGame(gameDetail({ moves: manyMoves(100) }))
+    renderApp('/partidas/1')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    expect(chips()).toHaveLength(100)
+    const all = chips()
+    const last = screen.getByRole('button', { name: 'Último lance' })
+    const first = screen.getByRole('button', { name: 'Primeiro lance' })
+    const started = performance.now()
+    fireEvent.click(last)
+    expect(all[99]).toHaveAttribute('aria-current', 'step')
+    expect(all[99].tabIndex).toBe(0)
+    fireEvent.click(first)
+    expect(all.filter((c) => c.hasAttribute('aria-current'))).toHaveLength(0)
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+
+  it('a lista completa começa recolhida e continua navegável', async () => {
+    stubGame(gameDetail({ moves: manyMoves(6) }))
+    renderApp('/partidas/1')
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+    const details = screen.getByText('Lista completa').closest('details')!
+    expect(details).not.toHaveAttribute('open')
+    expect(within(details).getByRole('list', { name: 'Lances' })).toBeInTheDocument()
   })
 })

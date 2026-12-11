@@ -598,3 +598,83 @@ a.button-secondary:hover {
 .promotion-cancel {
   width: 100%;
 }
+
+.move-strip {
+  display: grid;
+  grid-template-columns: var(--size-target) minmax(0, 1fr) var(--size-target);
+  gap: 6px;
+  align-items: center;
+}
+
+.move-strip-page {
+  min-width: 0;
+  padding: 0;
+}
+
+.move-strip-list {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 2px;
+  overflow-x: auto;
+  list-style: none;
+  position: relative;
+  scrollbar-width: thin;
+}
+
+.move-strip-list li {
+  flex: none;
+}
+
+.move-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--size-target);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.move-chip-number {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.move-chip-user {
+  font-weight: 700;
+}
+
+.move-chip:hover {
+  background: var(--color-bg);
+}
+
+.move-chip[aria-current] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+
+.move-chip:focus-visible {
+  outline: 3px solid var(--color-primary-strong);
+  outline-offset: 1px;
+}
+
+.full-list > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: var(--size-target);
+  display: flex;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .move-strip-list {
+    scroll-behavior: auto;
+  }
+}

@@ -18,6 +18,7 @@ import { HealthNotices } from '../components/HealthNotices'
 import { Icon, type IconName } from '../components/Icon'
 import { useLayoutContext } from '../components/Layout'
 import { MoveList } from '../components/MoveList'
+import { MoveStrip } from '../components/MoveStrip'
 import { Notice } from '../components/Notice'
 import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
@@ -26,7 +27,7 @@ import { formatDateTime, formatNumber } from '../format'
 import { useGame } from '../hooks/useGame'
 
 const OWN_KEYS = 'a[href], button, input, select, textarea, summary, [contenteditable]'
-const SHORTCUT_AREAS = '.game-board, .chart, .move-list'
+const SHORTCUT_AREAS = '.game-board, .chart, .move-list, .move-strip'
 
 export function Partida() {
   const { id = '' } = useParams()
@@ -270,6 +271,8 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
               )}
             </div>
 
+            <MoveStrip moves={moves} selectedPly={ply} onSelect={goTo} />
+
             <div className="controls" role="group" aria-label="Navegação pelos lances">
               <NavButton label="Primeiro lance" icon="chevrons-left" onClick={() => goTo(0)} disabled={ply === 0} />
               <NavButton label="Lance anterior" icon="chevron-left" onClick={() => goTo(ply - 1)} disabled={ply === 0} />
@@ -317,7 +320,10 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
             </Card>
 
             <Card title="Lances da partida">
-              <MoveList moves={moves} selectedPly={ply} onSelect={goTo} />
+              <details className="full-list">
+                <summary>Lista completa</summary>
+                <MoveList moves={moves} selectedPly={ply} onSelect={goTo} />
+              </details>
             </Card>
           </div>
         </div>
