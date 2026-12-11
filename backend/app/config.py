@@ -8,6 +8,7 @@ from dotenv import dotenv_values
 
 from app.security import parse_allowed_hosts
 from app.services.classes import ClassRules
+from app.services.regras_avaliacao import TreeEvalRules
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR.parent / ".env"
@@ -27,6 +28,8 @@ class Settings:
     analysis_mode: str = "full"  # full | fast: padrão da análise (docs/API.md, "Etapa 9")
     # Cortes das classes novas: valem na consulta, sem reanalisar (services/classes.py).
     class_rules: ClassRules = ClassRules()
+    # Avaliação do motor na árvore de aberturas (etapa 10): services/arvore_avaliacao.py.
+    tree_eval: TreeEvalRules = TreeEvalRules()
     # Geração de puzzles (etapa 5). Mudar qualquer um conta como nova versão de geração:
     # os puzzles são refeitos (ver services/puzzles.py, generation_version).
     puzzle_min_class: str = "mistake"  # inaccuracy | mistake | blunder: pior ou igual a esta vira candidato
@@ -78,6 +81,7 @@ def _load_settings(env_file: Path) -> Settings:
         analysis_workers=read_int(values, "ANALYSIS_WORKERS", default=2, maximum=16),
         analysis_mode=read_analysis_mode(values),
         class_rules=read_class_rules(values),
+        tree_eval=read_tree_eval(values),
         puzzle_min_class=read_choice(values, "PUZZLE_MIN_CLASS", "mistake", PUZZLE_CLASSES),
         puzzle_max_per_game=read_int(values, "PUZZLE_MAX_PER_GAME", default=3, maximum=50),
         puzzle_margin=read_float(values, "PUZZLE_MARGIN", default=10.0, maximum=100, minimum=0.1),
@@ -101,6 +105,17 @@ def _load_settings(env_file: Path) -> Settings:
             values, "ENGINE_CACHE_MAX_ROWS", default=200000, maximum=5000000, minimum=1000
         ),
         api_allowed_hosts=parse_allowed_hosts(values.get("API_ALLOWED_HOSTS") or ""),
+    )
+
+
+def read_tree_eval(values: dict) -> TreeEvalRules:
+    default = TreeEvalRules()
+    return TreeEvalRules(
+        depth=read_int(values, "OPENINGS_EVAL_DEPTH", default.depth, maximum=22, minimum=8),
+        child_depth=read_int(values, "OPENINGS_EVAL_CHILD_DEPTH", default.child_depth, maximum=22, minimum=8),
+        multipv=read_int(values, "OPENINGS_EVAL_MULTIPV", default.multipv, maximum=5),
+        best_loss=read_float(values, "OPENINGS_EVAL_BEST_LOSS", default.best_loss, maximum=2, minimum=0),
+        notable_loss=read_float(values, "OPENINGS_EVAL_NOTABLE_LOSS", default.notable_loss, maximum=10, minimum=0.5),
     )
 
 

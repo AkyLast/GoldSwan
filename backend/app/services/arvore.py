@@ -8,6 +8,7 @@ filtros de ritmo e período funcionarem. O banco devolve uma linha por partida e
 """
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import UTC
 
 import chess
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Game, GamePosition, Move, RepertoireMove
 from app.schemas import (
+    FamilyRepertoire,
     IndexStatus,
     MoveRef,
     PositionDetail,
@@ -81,7 +83,9 @@ def get_ranking(
     min_games: int,
     limit: int,
     index: IndexStatus,
+    progress_of: Callable[[dict[str, int]], dict[str, FamilyRepertoire] | None] | None = None,
 ) -> Ranking:
+    """`progress_of(partidas por família)` devolve o progresso do repertório (ou None sem marcas)."""
     query = (
         select(Game.opening_family, Game.eco, Game.family_line, Game.result, func.count())
         .where(
@@ -104,17 +108,21 @@ def get_ranking(
         key=lambda item: (-item[1].total(), item[0]),
     )[:limit]
 
+    progress = progress_of({family: count.total() for family, count in ranked}) if progress_of and ranked else None
     openings = []
     for family, result_count in ranked:
         # O caminho mais frequente; empate: ordem alfabética, para não variar a cada chamada.
         common = min(lines[family].items(), key=lambda item: (-item[1], item[0]))[0]
+        main_line = replay(split_line(common), theory, max_length=100)
         openings.append(
             RankedOpening(
                 family=family,
                 eco=most_common_code(codes[family]),
                 games=result_count.total(),
                 **record_fields(result_count),
-                line=replay(split_line(common), theory, max_length=100).moves,
+                line=main_line.moves,
+                fen=main_line.board.fen(),
+                repertoire=progress[family] if progress else None,
             )
         )
     return Ranking(color=filters.color, openings=openings, index=index)

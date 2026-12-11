@@ -10,6 +10,7 @@ from app import security
 from app.config import Settings
 from app.main import create_app
 from app.services.chesscom import ChessComClient
+from app.services.stockfish import EngineNotFound
 
 DEFAULT_DATA_DIRS = (Path(__file__).resolve().parents[1] / "data", Path.cwd() / "data")  # sqlite:///data/treinador.db
 
@@ -99,6 +100,11 @@ def make_raw_game(
     return game
 
 
+def no_engine():
+    """Motor interativo dos testes que não falam de motor: nenhum Stockfish de verdade é aberto por engano."""
+    raise EngineNotFound("sem Stockfish nos testes")
+
+
 def build_test_app(
     tmp_path: Path,
     *,
@@ -106,6 +112,8 @@ def build_test_app(
     handler: Callable[[httpx.Request], httpx.Response] | None = None,
     now: datetime | Callable[[], datetime] = DEFAULT_NOW,
     sleep_calls: list[float] | None = None,
+    interactive_engine_factory=no_engine,
+    **settings,
 ):
     db_path = tmp_path / "test.db"
     clock_fn = now if callable(now) else (lambda: now)
@@ -120,9 +128,10 @@ def build_test_app(
             sleep_calls.append(seconds)
 
     app = create_app(
-        Settings(username=username, database_url=f"sqlite:///{db_path}"),
+        Settings(username=username, database_url=f"sqlite:///{db_path}", **settings),
         client_factory=lambda: ChessComClient(transport=transport, sleep=sleep_fn),
         clock=clock_fn,
+        interactive_engine_factory=interactive_engine_factory,
     )
     return app
 

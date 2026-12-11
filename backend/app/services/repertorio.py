@@ -8,7 +8,7 @@ from collections import Counter
 from datetime import UTC, datetime
 
 import chess
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.dialects.sqlite import insert  # tem o ON CONFLICT do SQLite
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.schemas import (
     Deviation,
     DeviationGame,
     DeviationList,
+    FamilyRepertoire,
     IndexStatus,
     MoveRef,
     Repertoire,
@@ -25,7 +26,9 @@ from app.schemas import (
 )
 from app.services.aberturas import Theory
 from app.services.arvore import paths_before
+from app.services.aberturas import UNKNOWN
 from app.services.estatisticas import Filters
+from app.services.indice import INDEX_VERSION
 from app.services.linha import (
     InvalidLine,
     color_name,
@@ -109,6 +112,49 @@ def marked_positions(filters: Filters, *columns):
             *filters.conditions(),
         )
     )
+
+
+def family_progress(session: Session, filters: Filters, games_by_family: dict[str, int]) -> dict[str, FamilyRepertoire] | None:
+    """Progresso do repertório por família, contado por PARTIDA (etapa 10). `None`: nenhuma marca nesta cor.
+
+    Uma partida da família que passou por posição marcada (com o usuário na vez) e jogou o lance marcado em todas
+    é `followed`; a que desviou em alguma, `deviated` (uma vez só, a regra do primeiro desvio); a que nunca passou
+    por posição marcada, `not_reached`. Marcas encadeadas nunca contam a mesma partida duas vezes.
+    `games_by_family`: as partidas de cada família no ranking (mesmos filtros).
+    """
+    has_marks = session.scalar(
+        select(RepertoireMove.epd)
+        .where(RepertoireMove.username == filters.username.lower(), RepertoireMove.color == filters.color)
+        .limit(1)
+    )
+    if has_marks is None:
+        return None
+
+    scope = (Game.index_version == INDEX_VERSION, Game.opening_family != UNKNOWN)
+    deviated_in_game = func.max(case((GamePosition.uci != RepertoireMove.uci, 1), else_=0))
+    per_game = marked_positions(filters, Game.opening_family, Game.id, deviated_in_game).where(*scope).group_by(
+        Game.opening_family, Game.id
+    )
+    followed: Counter = Counter()
+    deviated: Counter = Counter()
+    for family, _game_id, any_deviation in session.execute(per_game):
+        (deviated if any_deviation else followed)[family] += 1
+    marks_hit = dict(
+        session.execute(
+            marked_positions(filters, Game.opening_family, func.count(func.distinct(RepertoireMove.epd)))
+            .where(*scope)
+            .group_by(Game.opening_family)
+        ).all()
+    )
+    return {
+        family: FamilyRepertoire(
+            marked_positions=marks_hit.get(family, 0),
+            followed=followed[family],
+            deviated=deviated[family],
+            not_reached=games - followed[family] - deviated[family],
+        )
+        for family, games in games_by_family.items()
+    }
 
 
 def list_marks(
