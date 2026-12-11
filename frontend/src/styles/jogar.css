@@ -226,6 +226,10 @@
   min-width: 0;
 }
 
+.fen-panel .field {
+  flex: none;
+}
+
 .fen-panel input {
   width: 100%;
   min-width: 0;

@@ -126,6 +126,28 @@ describe('regras: fim de partida', () => {
   })
 
   it.each([
+    ['xyz', 'xyz', 'a FEN precisa de seis campos separados por espaço'],
+    ['vazio', '', 'a FEN precisa de seis campos separados por espaço'],
+    ['sem reis', '8/8/8/8/8/8/8/8 w - - 0 1', 'falta o rei das brancas'],
+    ['sem o rei preto', '8/8/8/8/8/8/8/4K3 w - - 0 1', 'falta o rei das pretas'],
+    ['dois reis brancos', '4k3/8/8/8/8/8/8/3KK3 w - - 0 1', 'mais de um rei das brancas'],
+    ['dois reis pretos', '3kk3/8/8/8/8/8/8/4K3 w - - 0 1', 'mais de um rei das pretas'],
+    ['sete fileiras', '4k3/8/8/8/8/8/4K3 w - - 0 1', "o tabuleiro precisa de 8 fileiras separadas por /"],
+    ['fileira curta', '4k2/8/8/8/8/8/8/4K3 w - - 0 1', 'cada fileira precisa somar 8 casas'],
+    ['números seguidos', '44/8/8/8/8/8/8/4K2k w - - 0 1', 'dois números seguidos na mesma fileira'],
+    ['peça desconhecida', '4k3/8/8/8/8/8/8/4K2x w - - 0 1', 'letra de peça desconhecida'],
+    ['vez inválida', '4k3/8/8/8/8/8/8/4K3 x - - 0 1', 'a vez precisa ser w ou b'],
+    ['roque inválido', '4k3/8/8/8/8/8/8/4K3 w Z - 0 1', 'o campo de roque só aceita K, Q, k, q ou -'],
+    ['en passant inválido', '4k3/8/8/8/8/8/8/4K3 w - z9 0 1', 'en passant impossível'],
+    ['lance inválido', '4k3/8/8/8/8/8/8/4K3 w - - 0 0', 'o número do lance precisa ser um inteiro positivo'],
+    ['meio-lances inválidos', '4k3/8/8/8/8/8/8/4K3 w - - -1 1', 'o contador de meio-lances precisa ser um inteiro, zero ou mais'],
+    ['peão na primeira fileira', 'P3k3/8/8/8/8/8/8/4K3 w - - 0 1', 'peão na primeira ou na última fileira'],
+    ['vez errada (rei adversário em xeque)', '4k3/8/8/8/8/8/4R3/4K3 w - - 0 1', 'o lado que não joga está em xeque'],
+  ])('o motivo em português: %s', (_name, fen, reason) => {
+    expect(fenProblem(fen)).toBe(reason)
+  })
+
+  it.each([
     ['rei e torre, roque curto', '4k3/8/8/8/8/8/8/4K2R w K - 0 1'],
     ['roque dos dois lados', 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1'],
     ['en passant possível', 'rnbqkbnr/pppp1ppp/8/4pP2/8/8/PPPPP1PP/RNBQKBNR w KQkq e6 0 3'],

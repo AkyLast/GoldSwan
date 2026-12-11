@@ -10,53 +10,63 @@ interface FenPanelProps {
   onUse: (fen: string) => void
 }
 
+const normalize = (text: string) => text.trim().replace(/\s+/g, ' ')
+
+function problemOf(candidate: string): string | null {
+  const wrong = candidate.length > MAX_FEN ? 'FEN longa demais' : fenProblem(candidate)
+  return wrong ? `FEN inválida: ${wrong}.` : null
+}
+
 /** Copiar a FEN da posição mostrada e começar de uma FEN colada, validada pelas mesmas regras da URL. */
 export function FenPanel({ fen, onUse }: FenPanelProps) {
   const id = useId()
   const own = useRef<HTMLInputElement>(null)
   const pasted = useRef<HTMLInputElement>(null)
-  const [copied, setCopied] = useState<string | null>(null)
+  const [copied, setCopied] = useState<{ text: string; fen: string } | null>(null)
+  const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
 
   async function copy() {
     try {
       if (!navigator.clipboard) throw new Error('sem área de transferência')
       await navigator.clipboard.writeText(fen)
-      setCopied('FEN copiada.')
+      setCopied({ text: 'FEN copiada.', fen })
     } catch {
       own.current?.focus()
-      setCopied('Não deu para copiar sozinho: o texto está selecionado, use Ctrl+C.')
+      setCopied({ text: 'Não deu para copiar sozinho: o texto está selecionado, use Ctrl+C.', fen })
     }
-  }
-
-  function apply(text: string) {
-    const candidate = text.trim().replace(/\s+/g, ' ')
-    if (candidate === '') {
-      setProblem('Cole uma FEN no campo primeiro.')
-      return
-    }
-    const wrong = candidate.length > MAX_FEN ? 'FEN longa demais' : fenProblem(candidate)
-    if (wrong) {
-      setProblem(`FEN inválida: ${wrong}.`)
-      return
-    }
-    setProblem(null)
-    if (pasted.current) pasted.current.value = ''
-    onUse(candidate)
   }
 
   async function paste() {
-    const field = pasted.current
-    if (!field) return
-    if (field.value.trim() === '') {
-      try {
-        field.value = (await navigator.clipboard?.readText()) ?? ''
-      } catch {
-        field.value = ''
-      }
+    let clip = ''
+    try {
+      if (!navigator.clipboard) throw new Error('sem área de transferência')
+      clip = normalize(await navigator.clipboard.readText())
+    } catch {
+      setProblem('Não deu para ler a área de transferência: cole a FEN no campo com Ctrl+V.')
+      pasted.current?.focus()
+      return
     }
-    apply(field.value)
-    if (field.value.trim() === '') field.focus()
+    setText(clip)
+    setProblem(clip === '' ? 'A área de transferência está vazia.' : problemOf(clip))
+    pasted.current?.focus()
+  }
+
+  function use() {
+    const candidate = normalize(text)
+    if (candidate === '') {
+      setProblem('Cole uma FEN no campo primeiro.')
+      pasted.current?.focus()
+      return
+    }
+    const wrong = problemOf(candidate)
+    if (wrong) {
+      setProblem(wrong)
+      return
+    }
+    setProblem(null)
+    setText('')
+    onUse(candidate)
   }
 
   return (
@@ -71,7 +81,7 @@ export function FenPanel({ fen, onUse }: FenPanelProps) {
         </button>
       </div>
       <p role="status" className="support">
-        {copied}
+        {copied?.fen === fen ? copied.text : ''}
       </p>
 
       <label className="field" htmlFor={`${id}-paste`}>
@@ -79,13 +89,17 @@ export function FenPanel({ fen, onUse }: FenPanelProps) {
         <input
           id={`${id}-paste`}
           ref={pasted}
+          value={text}
           spellCheck={false}
           autoComplete="off"
           aria-invalid={problem !== null}
           aria-describedby={problem ? `${id}-problem` : undefined}
-          onChange={() => setProblem(null)}
+          onChange={(event) => {
+            setText(event.target.value)
+            setProblem(null)
+          }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') void paste()
+            if (event.key === 'Enter' && text.trim() !== '') use()
           }}
         />
       </label>
@@ -93,11 +107,14 @@ export function FenPanel({ fen, onUse }: FenPanelProps) {
         <button type="button" className="button button-secondary" onClick={() => void paste()}>
           Colar FEN
         </button>
+        <button type="button" className="button" onClick={use}>
+          Usar esta posição
+        </button>
       </div>
       <p id={`${id}-problem`} role="status" className="text-danger">
         {problem}
       </p>
-      <p className="support">Colar uma posição recomeça o tabuleiro livre dali; os lances atuais saem.</p>
+      <p className="support">Usar uma posição recomeça o tabuleiro livre dali; os lances atuais saem.</p>
     </div>
   )
 }

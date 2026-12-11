@@ -1,6 +1,6 @@
 // Regras da partida local (tabuleiro livre e contra o bot): repetição de lances, fim de partida e PGN.
 // Tudo puro e sem rede: o chess.js decide o que é legal e quando a partida acaba.
-import { Chess, type Move, type Square } from 'chess.js'
+import { Chess, validateFen, type Move, type Square } from 'chess.js'
 import type { Color } from '../api/types'
 import type { EndReason } from '../gameEnd'
 
@@ -38,20 +38,35 @@ const colorOf = (turn: 'w' | 'b'): Color => (turn === 'w' ? 'white' : 'black')
 const other = (color: Color): Color => (color === 'white' ? 'black' : 'white')
 export { other as opposite }
 
+const FEN_REASONS: [RegExp, (match: RegExpMatchArray) => string][] = [
+  [/six space-delimited fields/, () => 'a FEN precisa de seis campos separados por espaço'],
+  [/move number/, () => 'o número do lance precisa ser um inteiro positivo'],
+  [/half move/, () => 'o contador de meio-lances precisa ser um inteiro, zero ou mais'],
+  [/en-passant/, () => 'en passant impossível'],
+  [/castling availability/, () => 'o campo de roque só aceita K, Q, k, q ou -'],
+  [/side-to-move/, () => 'a vez precisa ser w ou b'],
+  [/8 '\/'-delimited rows/, () => 'o tabuleiro precisa de 8 fileiras separadas por /'],
+  [/consecutive number/, () => 'dois números seguidos na mesma fileira'],
+  [/invalid piece/, () => 'letra de peça desconhecida'],
+  [/too many squares/, () => 'cada fileira precisa somar 8 casas'],
+  [/pawns are on the edge rows/, () => 'peão na primeira ou na última fileira'],
+  [/missing (white|black) king/, ([, color]) => `falta o rei das ${color === 'white' ? 'brancas' : 'pretas'}`],
+  [/too many (white|black) kings/, ([, color]) => `mais de um rei das ${color === 'white' ? 'brancas' : 'pretas'}`],
+]
+
 /** Por que a posição não é válida (como no back: posição ilegal), ou nulo se é. */
 export function fenProblem(fen: string): string | null {
-  let chess: Chess
-  try {
-    chess = new Chess(fen)
-  } catch {
-    return 'FEN malformado'
+  const checked = validateFen(fen)
+  if (!checked.ok) {
+    for (const [pattern, reason] of FEN_REASONS) {
+      const match = checked.error?.match(pattern)
+      if (match) return reason(match)
+    }
+    return 'FEN malformada'
   }
   const [placement, active, castling, enPassant] = fen.trim().split(/\s+/)
-  const ranks = placement.split('/')
   const count: Record<string, number> = {}
   for (const letter of placement) count[letter] = (count[letter] ?? 0) + 1
-  if (count.K !== 1 || count.k !== 1) return 'cada lado precisa de um rei'
-  if (/[pP]/.test(ranks[0]) || /[pP]/.test(ranks[7])) return 'peão na primeira ou na última fileira'
   for (const [pawns, queens, rooks, bishops, knights] of [
     [count.P ?? 0, count.Q ?? 0, count.R ?? 0, count.B ?? 0, count.N ?? 0],
     [count.p ?? 0, count.q ?? 0, count.r ?? 0, count.b ?? 0, count.n ?? 0],
@@ -59,6 +74,12 @@ export function fenProblem(fen: string): string | null {
     if (pawns > 8) return 'mais de oito peões'
     const promoted = Math.max(0, queens - 1) + Math.max(0, rooks - 2) + Math.max(0, bishops - 2) + Math.max(0, knights - 2)
     if (promoted > 8 - pawns) return 'peças demais para os peões que faltam'
+  }
+  let chess: Chess
+  try {
+    chess = new Chess(fen)
+  } catch {
+    return 'FEN malformada'
   }
   const at = (square: Square) => chess.get(square)
   for (const flag of castling === '-' ? '' : castling) {
