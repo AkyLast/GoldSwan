@@ -357,7 +357,7 @@ describe('Revisão: classes e setas no tabuleiro', () => {
       best: { san: 'Nf3', uci: 'g1f3' },
     }),
     gameMove({ ply: 4, san: 'Nc6', uci: 'b8c6', by_user: false, classification: null }),
-    gameMove({ ply: 5, san: 'Bc4', uci: 'f1c4', classification: 'best' as unknown as 'mistake', best: { san: 'Bc4', uci: 'f1c4' } }),
+    gameMove({ ply: 5, san: 'Bc4', uci: 'f1c4', classification: 'great' as unknown as 'mistake', best: { san: 'Bc4', uci: 'f1c4' } }),
     gameMove({ ply: 6, san: 'Nf6', uci: 'g8f6', by_user: false, classification: null }),
     gameMove({ ply: 7, san: 'Nf3', uci: 'g1f3', classification: 'inaccuracy', best: { san: 'd3', uci: 'd2d3' } }),
   ]
@@ -368,12 +368,12 @@ describe('Revisão: classes e setas no tabuleiro', () => {
     renderApp('/partidas/1?ply=5')
     await screen.findByText('Mostrar classes no tabuleiro')
     expect(badge()).toHaveAttribute('data-square', 'c4')
-    expect(badge()!.querySelector('.mark-best')).not.toBeNull()
+    expect(badge()!.querySelector('.mark-great')).not.toBeNull()
     const styles = lastOptions().squareStyles
     expect(Object.keys(styles).sort()).toEqual(['c4', 'f1'])
-    expect(styles.c4.backgroundImage).toContain('--color-class-best')
+    expect(styles.c4.backgroundImage).toContain('--color-class-great')
     expect(styles.c4.backgroundImage).toContain('35%')
-    expect(styles.f1.backgroundImage).toContain('--color-class-best')
+    expect(styles.f1.backgroundImage).toContain('--color-class-great')
   })
 
   it('cada classe usa a própria variável de cor', async () => {

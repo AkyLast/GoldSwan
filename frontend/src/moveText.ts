@@ -26,12 +26,21 @@ function mateSentence(move: GameMove): string | null {
 
 function bestSentence(move: GameMove): string | null {
   if (!move.best) return null
-  if (move.best.uci === move.uci) return 'Foi o melhor lance segundo o motor.'
+  if (move.best.uci === move.uci) {
+    if (move.move_class === 'great' && typeof move.second_margin === 'number') {
+      return `Foi o único lance bom: o segundo melhor perdia ${oneDecimal(move.second_margin)} pontos de chance.`
+    }
+    return 'Foi o melhor lance segundo o motor.'
+  }
   return `O melhor era ${move.best.san}.`
 }
 
+function sacrificeSentence(move: GameMove): string | null {
+  return move.is_sacrifice ? 'Foi um sacrifício que o motor aprova.' : null
+}
+
 export function moveSentences(move: GameMove): string[] {
-  return [chanceSentence(move), mateSentence(move), bestSentence(move)].filter(
+  return [chanceSentence(move), mateSentence(move), sacrificeSentence(move), bestSentence(move)].filter(
     (sentence): sentence is string => sentence !== null,
   )
 }

@@ -122,7 +122,7 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
         {moves.map(
           (move) =>
             move.by_user &&
-            move.classification &&
+            markClassOf(move) &&
             move.user_win_chance_after !== null && (
               <Marker
                 key={move.ply}
@@ -194,7 +194,7 @@ function starPoints(cx: number, cy: number): string {
 /** Legenda das marcas; por padrão só as três que os dados atuais trazem. */
 export function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }) {
   return (
-    <ul className="chart-legend" aria-label="Marcas dos seus erros no gráfico">
+    <ul className="chart-legend" aria-label="Marcas dos seus lances no gráfico">
       {classes.map((classification) => (
         <li key={classification}>
           <svg width="14" height="14" aria-hidden="true">
@@ -209,7 +209,7 @@ export function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }
 
 /** O mesmo gráfico em lista: uma linha por lance marcado, para quem não enxerga o desenho. */
 export function ChartList({ moves, selectedPly, onSelect }: WinChartProps) {
-  const marked = moves.filter((m) => m.by_user && m.classification)
+  const marked = moves.filter((m) => m.by_user && markClassOf(m))
   if (marked.length === 0) return <p className="support">Nenhum dos seus lances foi marcado.</p>
   return (
     <ul className="chart-items" aria-label="Seus lances marcados">

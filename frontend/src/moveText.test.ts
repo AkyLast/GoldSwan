@@ -88,3 +88,28 @@ describe('frases do lance', () => {
     expect(arrowSpokenText(move, { best: false, bad: false })).toBeNull()
   })
 })
+
+describe('frases do lance: classes da etapa 9', () => {
+  const base = { win_chance_before: 50, win_chance_after: 50, best: { uci: 'e2e4', san: 'e4' }, uci: 'e2e4' }
+
+  it('ótimo diz que foi o único lance bom e quanto o segundo perdia', () => {
+    const move = gameMove({ ...base, move_class: 'great', second_margin: 41.3, only_move: true })
+    expect(moveSentences(move)).toContain('Foi o único lance bom: o segundo melhor perdia 41,3 pontos de chance.')
+    expect(moveSentences(move)).not.toContain('Foi o melhor lance segundo o motor.')
+  })
+
+  it('melhor sem margem e ótimo sem margem seguem com a frase simples', () => {
+    expect(moveSentences(gameMove({ ...base, move_class: 'best' }))).toContain('Foi o melhor lance segundo o motor.')
+    expect(moveSentences(gameMove({ ...base, move_class: 'great', second_margin: null }))).toContain('Foi o melhor lance segundo o motor.')
+  })
+
+  it('só o ótimo fala em "único lance bom": o melhor com margem grande segue simples', () => {
+    expect(moveSentences(gameMove({ ...base, move_class: 'best', second_margin: 41.3 }))).toContain('Foi o melhor lance segundo o motor.')
+  })
+
+  it('sacrifício aprovado pelo motor ganha uma frase, e só ele', () => {
+    expect(moveSentences(gameMove({ ...base, move_class: 'brilliant', is_sacrifice: true }))).toContain('Foi um sacrifício que o motor aprova.')
+    expect(moveSentences(gameMove({ ...base, move_class: 'best', is_sacrifice: false }))).not.toContain('Foi um sacrifício que o motor aprova.')
+  })
+})
+

@@ -125,32 +125,37 @@ describe('Mapa único das classes de lance', () => {
 
   it('MoveList usa o mapa e aceita classe desconhecida', () => {
     const moves = [
-      move({ ply: 1, san: 'e4', classification: 'best' as never }),
+      move({ ply: 1, san: 'e4', classification: 'great' as never }),
       move({ ply: 2, color: 'black', san: 'c5', classification: 'nova-classe' as never }),
       move({ ply: 3, move_number: 2, san: 'Nf3', classification: 'mistake' }),
     ]
     render(<MoveList moves={moves} selectedPly={1} onSelect={() => {}} />)
-    expect(screen.getByRole('button', { name: /e4.*Melhor/ })).toHaveAttribute('title', 'Melhor')
+    expect(screen.getByRole('button', { name: /e4.*Ótimo/ })).toHaveAttribute('title', 'Ótimo')
     expect(screen.getByRole('button', { name: /c5/ })).toHaveAttribute('title', NEUTRAL.label)
     expect(screen.getByRole('button', { name: /Nf3.*Erro/ })).toHaveAttribute('title', 'Erro')
   })
 
-  it('WinChart desenha uma forma por classe e não quebra com classe desconhecida', () => {
+  it('WinChart marca só as classes marcadas, uma forma por classe, e não quebra com classe desconhecida', () => {
     const moves = ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder', 'nova'].map(
       (classification, i) =>
         move({ ply: i + 1, move_number: i + 1, classification: classification as never, user_win_chance_after: 40 + i }),
     )
     const { container } = render(<WinChart moves={moves} selectedPly={0} />)
-    for (const id of ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder', 'unknown']) {
+    for (const id of ['brilliant', 'great', 'inaccuracy', 'mistake', 'blunder', 'unknown']) {
       expect(container.querySelector(`.chart-marker-${id}`), id).not.toBeNull()
     }
-    expect(container.querySelector('polygon.chart-marker-best')).not.toBeNull() // estrela
+    for (const id of ['best', 'excellent', 'good']) expect(container.querySelector(`.chart-marker-${id}`), id).toBeNull()
     expect(container.querySelector('polygon.chart-marker-brilliant')).not.toBeNull() // hexágono
     expect(container.querySelector('rect.chart-marker-blunder')).not.toBeNull()
     expect(container.querySelector('path.chart-marker-mistake')).not.toBeNull()
-    // "Bom" e a classe desconhecida são pontos pequenos (círculo de raio 3).
-    expect(container.querySelector('circle.chart-marker-good')).toHaveAttribute('r', '3')
     expect(container.querySelector('circle.chart-marker-unknown')).toHaveAttribute('r', '3')
+  })
+
+  it('a legenda completa desenha a forma de cada uma das oito classes', () => {
+    const { container } = render(<ChartLegend classes={CLASS_ORDER} />)
+    expect(container.querySelector('polygon.chart-marker-best')).not.toBeNull() // estrela
+    expect(container.querySelector('circle.chart-marker-good')).toHaveAttribute('r', '3')
+    expect(container.querySelector('circle.chart-marker-excellent')).toHaveAttribute('r', '5')
   })
 
   it('ChartLegend: por padrão só os erros; aceita a lista completa', () => {

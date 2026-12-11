@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { MemoryRouter, useLocation } from 'react-router'
 import { App } from './App'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { markClassOf, moveClassOf } from './classes'
+import { markClassOf, MARKED_CLASSES, moveClassOf } from './classes'
 import { classCounts, criticalMoments, openingSentence, phaseLosses } from './summary'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
 
@@ -505,11 +505,11 @@ describe('Revisão: a mesma classe em todo lugar (move_class com plano B em clas
     await screen.findByRole('tablist')
     const list = screen.getByRole('list', { name: 'Seus lances marcados' })
     expect(within(list).getAllByRole('button')[0].textContent).toContain('Oportunidade perdida')
-    const plot = screen.getByRole('list', { name: 'Marcas dos seus erros no gráfico' }).closest('.card')!
+    const plot = screen.getByRole('list', { name: 'Marcas dos seus lances no gráfico' }).closest('.card')!
     expect(plot.querySelector('svg:not([aria-hidden]) .chart-marker-missed_opportunity, svg[role] .chart-marker-missed_opportunity')).not.toBeNull()
     expect(plot.querySelector('svg:not([aria-hidden]) .chart-marker-inaccuracy, svg[role] .chart-marker-inaccuracy')).toBeNull()
-    expect(within(screen.getByRole('list', { name: 'Marcas dos seus erros no gráfico' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Imprecisão', 'Oportunidade perdida', 'Erro', 'Capivarada',
+    expect(within(screen.getByRole('list', { name: 'Marcas dos seus lances no gráfico' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Brilhante', 'Ótimo', 'Imprecisão', 'Oportunidade perdida', 'Erro', 'Capivarada',
     ])
   })
 
@@ -520,3 +520,44 @@ describe('Revisão: a mesma classe em todo lugar (move_class com plano B em clas
     expect(document.querySelector('.move-card-head')?.textContent).toContain('Melhor')
   })
 })
+
+describe('Revisão: quais classes levam marca', () => {
+  const moves = [
+    gameMove({ ply: 1, san: 'e4', classification: null, move_class: 'brilliant' }),
+    gameMove({ ply: 2, san: 'e5', by_user: false, classification: null, move_class: 'best' }),
+    gameMove({ ply: 3, san: 'Nf3', classification: null, move_class: 'great' }),
+    gameMove({ ply: 4, san: 'Nc6', by_user: false, classification: null, move_class: 'excellent' }),
+    gameMove({ ply: 5, san: 'Bc4', classification: null, move_class: 'good' }),
+    gameMove({ ply: 6, san: 'Bc5', by_user: false, classification: 'inaccuracy', move_class: 'inaccuracy' }),
+    gameMove({ ply: 7, san: 'O-O', classification: 'inaccuracy', move_class: 'missed_opportunity' }),
+  ]
+
+  it('brilhante, ótimo e as de erro são marcadas; melhor, excelente e bom não', () => {
+    expect(moves.map((move) => markClassOf(move))).toEqual(['brilliant', null, 'great', null, null, 'inaccuracy', 'missed_opportunity'])
+    expect(MARKED_CLASSES).toEqual(['brilliant', 'great', 'inaccuracy', 'missed_opportunity', 'mistake', 'blunder'])
+  })
+
+  it('a faixa e a lista do gráfico mostram só os marcados; o cartão mostra qualquer classe', async () => {
+    stubGame(gameDetail({ moves, review: { available: true, counts: null } }))
+    renderApp('/partidas/1?ply=5')
+    await screen.findByRole('tablist')
+    const strip = Array.from(document.querySelectorAll('.move-strip-list button')).map((b) => ({ san: b.textContent, marked: b.querySelector('.mark') !== null }))
+    expect(strip.filter((chip) => chip.marked).map((chip) => chip.san?.replace(/\W|[0-9]/g, ''))).toHaveLength(4)
+    expect(document.querySelector('.move-strip-list button[aria-label*="Bc4"] .mark')).toBeNull()
+    expect(document.querySelector('.move-strip-list button[aria-label*="e4"] .mark-brilliant')).not.toBeNull()
+    const list = screen.getByRole('list', { name: 'Seus lances marcados' })
+    expect(within(list).getAllByRole('button')).toHaveLength(3)
+    expect(document.querySelector('.move-card-head')?.textContent).toContain('Bom')
+    cleanup()
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=1')
+    await screen.findByRole('tablist')
+    expect(document.querySelector('.board-badge .mark-brilliant')).not.toBeNull()
+    cleanup()
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=5')
+    await screen.findByRole('tablist')
+    expect(document.querySelector('.board-badge')).toBeNull()
+  })
+})
+

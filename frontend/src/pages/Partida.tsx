@@ -29,7 +29,7 @@ import { formatDateTime } from '../format'
 import { useGame } from '../hooks/useGame'
 import { arrowLegendText } from '../moveText'
 import { useShowClasses } from '../hooks/useShowClasses'
-import { ERROR_CLASSES, ERROR_CLASSES_V2, isClassId, markClassOf } from '../classes'
+import { ERROR_CLASSES, isClassId, markClassOf, MARKED_CLASSES } from '../classes'
 
 const OWN_KEYS = 'a[href], button, input, select, textarea, summary, [contenteditable]'
 const SHORTCUT_AREAS = '.game-board, .chart, .move-list, .move-strip'
@@ -247,7 +247,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const barCp = shownEval && game.color === 'black' && shownEval.cp !== null ? -shownEval.cp : shownEval?.cp
   const barMate = shownEval && game.color === 'black' && shownEval.mate !== null ? -shownEval.mate : shownEval?.mate
   const [showClasses, setShowClasses] = useShowClasses()
-  const classified = Boolean(move?.classification) && showClasses
+  const classified = Boolean(move && markClassOf(move)) && showClasses
   const tone: SquareHighlight['tone'] = classified ? 'class' : move?.classification ? 'error' : 'move'
   const highlights: SquareHighlight[] = move
     ? Object.values(uciSquares(move.uci)).map((square) => ({
@@ -413,7 +413,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
             {analyzed && (
               <Card title="Sua chance de vitória">
                 <WinChart moves={moves} selectedPly={ply} onSelect={goTo} />
-                <ChartLegend classes={detail.review?.available ? ERROR_CLASSES_V2 : undefined} />
+                <ChartLegend classes={detail.review?.available ? MARKED_CLASSES : undefined} />
                 <Disclosure summary="Ver o gráfico em lista" className="chart-list">
                   <ChartList moves={moves} selectedPly={ply} onSelect={goTo} />
                 </Disclosure>

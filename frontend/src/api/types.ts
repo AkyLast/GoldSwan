@@ -208,6 +208,11 @@ export interface GameMove {
   user_win_chance_after: number | null
   /** Etapa 9: nove classes; null sem análise ou na versão 1 da análise. */
   move_class?: MoveClassId | null
+  /** Etapa 9: material entregue que o motor aprova. */
+  is_sacrifice?: boolean | null
+  /** Etapa 9: quanto o 2º melhor lance perdia para o melhor, em pontos de chance de quem jogou. */
+  second_margin?: number | null
+  only_move?: boolean | null
 }
 
 export type ClassCountsBySide = Partial<Record<MoveClassId, number>>
