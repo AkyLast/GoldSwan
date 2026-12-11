@@ -13,6 +13,7 @@ import type {
   TrainingQueue,
   TrainingStats,
 } from './api/types'
+import { readFileSync } from 'node:fs'
 import { daysBetween, lineText, localToday, readTrainingParams, trainingLink } from './training'
 
 vi.mock('react-chessboard', () => {
@@ -893,5 +894,116 @@ describe('Treino: Voltar e gráfico', () => {
     expect(await screen.findByText('Acertos de primeira', { selector: 'li' })).toBeVisible()
     expect(screen.getByText('Treinados no dia', { selector: 'li' })).toBeVisible()
     expect(screen.getByText(/Dia com mais treino: 2/)).toBeInTheDocument()
+  })
+})
+
+describe('Treino: hoje com números grandes, progresso e sequência', () => {
+  const stats = (streak: number) => ({ generation: IDLE, today: TODAY, reviewed: 0, correct: 0, accuracy: null, streak_days: streak, by_day: [], by_theme: [] })
+
+  it('mostra a barra dos novos de hoje e a sequência', async () => {
+    const calls = stubApi((call) => (call.path === '/api/training/stats' ? stats(3) : undefined))
+    renderApp('/treino')
+    const bar = await screen.findByRole('progressbar', { name: 'Novos de hoje' })
+    expect(bar).toHaveAttribute('max', '5')
+    expect(bar).toHaveValue(2)
+    expect(await screen.findByText('Sequência: 3 dias seguidos.')).toBeInTheDocument()
+    expect(screen.getByText('Para rever').closest('dl')).toHaveClass('train-counts-big')
+    const call = calls.find((c) => c.path === '/api/training/stats')!
+    expect([call.params.get('days'), call.params.get('today')]).toEqual(['30', TODAY])
+  })
+
+  it('a barra não passa do total quando há novos fora da fila, e 1 dia usa o singular', async () => {
+    stubApi((call) => {
+      if (call.path === '/api/training/stats') return stats(1)
+      if (call.path === '/api/training/queue') return queue({ counts: { due: 0, new_available: 0, new_today: 8, new_per_day: 5 } })
+      return undefined
+    })
+    renderApp('/treino')
+    const bar = await screen.findByRole('progressbar', { name: 'Novos de hoje' })
+    expect(bar).toHaveAttribute('value', '5')
+    expect(await screen.findByText('Sequência: 1 dia seguido.')).toBeInTheDocument()
+  })
+
+  it('sequência zerada convida a começar e erro nas estatísticas some sem avisar', async () => {
+    stubApi((call) => (call.path === '/api/training/stats' ? stats(0) : undefined))
+    renderApp('/treino')
+    expect(await screen.findByText('Sequência: resolva um puzzle hoje para começar uma.')).toBeInTheDocument()
+  })
+
+  it('sem estatísticas a fila continua inteira', async () => {
+    stubApi((call) =>
+      call.path === '/api/training/stats' ? json({ error: { code: 'internal_error', message: 'x' } }, 500) : undefined,
+    )
+    renderApp('/treino')
+    expect(await screen.findByRole('progressbar', { name: 'Novos de hoje' })).toBeInTheDocument()
+    await act(async () => {})
+    expect(screen.queryByText(/Sequência:/)).toBeNull()
+  })
+})
+
+describe('Treino: mapa em matriz', () => {
+  const open = async () => {
+    const calls = stubApi((call) => (call.path === '/api/training/map' ? MAP : undefined))
+    renderApp('/treino?view=map')
+    const region = await screen.findByRole('region', { name: 'Mapa por fase e tipo de erro' })
+    return { calls, region }
+  }
+
+  it('tem uma linha por fase e uma coluna por tipo presente, com ícone', async () => {
+    const { region } = await open()
+    const table = within(region).getByRole('table')
+    expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Mate', 'Peça pendurada'])
+    expect(within(table).getAllByRole('rowheader').map((th) => th.textContent)).toEqual(['Abertura', 'Meio-jogo', 'Final'])
+    within(table).getAllByRole('columnheader').forEach((th) => expect(th.querySelector('svg[aria-hidden="true"]')).not.toBeNull())
+    expect(region).toHaveAttribute('tabindex', '0')
+  })
+
+  it('cada célula com erros é um link com nome completo, números visíveis e trilha na URL', async () => {
+    const { region } = await open()
+    const link = within(region).getByRole('link', { name: 'Peça pendurada · Meio-jogo: 18 erros, 4 de 18 resolvidos' })
+    expect(link).toHaveTextContent('184/18')
+    expect(link).toHaveAttribute('href', '/treino?view=map&phase=middlegame&theme=hanging')
+    expect(within(region).getByRole('link', { name: 'Mate · Abertura: 4 erros, 0 de 4 resolvidos' })).toBeInTheDocument()
+    expect(screen.getByText('4 de 18 resolvidos · 10 liberados · 3 para rever')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Resolvidos: Peça pendurada · Meio-jogo' })).toHaveValue(4)
+  })
+
+  it('a cor escurece com os erros e células sem trilha dizem "Sem erros" sem virar link', async () => {
+    const { region } = await open()
+    const cells = within(region).getAllByRole('cell')
+    const hanging = cells.find((c) => c.querySelector('a')?.getAttribute('href')?.includes('hanging'))!
+    const mate = cells.find((c) => c.querySelector('a')?.getAttribute('href')?.includes('theme=mate'))!
+    expect(hanging.style.getPropertyValue('--level')).toBe('60%')
+    expect(Number.parseInt(mate.style.getPropertyValue('--level'))).toBeLessThan(60)
+    const empties = cells.filter((c) => c.classList.contains('matrix-empty'))
+    expect(empties).toHaveLength(4)
+    empties.forEach((c) => expect(c).toHaveTextContent('Sem erros'))
+    expect(within(region).getAllByRole('link')).toHaveLength(2)
+  })
+
+  it('clicar numa célula abre a trilha', async () => {
+    const calls = stubApi((call) => {
+      if (call.path === '/api/training/map') return MAP
+      if (call.path === '/api/puzzles') return { generation: IDLE, today: TODAY, thresholds: { inaccuracy: 5, mistake: 10, blunder: 20 }, total: 0, limit: 20, offset: 0, items: [] }
+      return undefined
+    })
+    renderApp('/treino?view=map')
+    const region = await screen.findByRole('region', { name: 'Mapa por fase e tipo de erro' })
+    fireEvent.click(within(region).getByRole('link', { name: /Mate · Abertura/ }))
+    await waitFor(() => expect(location).toBe('/treino?view=map&phase=opening&theme=mate'))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/puzzles')).toBe(true))
+  })
+
+  it('o ícone do tema aparece em "onde você mais erra"', async () => {
+    await open()
+    const worst = screen.getByRole('list', { name: 'Tipos de erro mais frequentes' })
+    expect(worst.querySelector('.worst-icon')).not.toBeNull()
+  })
+})
+
+describe('Treino: estilo da matriz', () => {
+  it('o contêiner é posicionado para o texto oculto não alargar a página em 320 px', () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/training.css`, 'utf8')
+    expect(css).toMatch(/\.matrix-wrap\s*\{[^}]*position:\s*relative[^}]*overflow-x:\s*auto/)
   })
 })

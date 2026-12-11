@@ -27,6 +27,15 @@ export const THEME_HINT: Record<PuzzleTheme, string> = {
   other: 'Nenhum dos tipos anteriores; o motor garante o lance.',
 }
 
+export const THEME_ICON = {
+  mate: 'theme-mate',
+  fork: 'theme-fork',
+  skewer: 'theme-skewer',
+  pin: 'theme-pin',
+  hanging: 'theme-hanging',
+  other: 'theme-other',
+} as const satisfies Record<PuzzleTheme, string>
+
 export const STATE_LABEL: Record<PuzzleState, string> = {
   new: 'Novo',
   learning: 'Aprendendo',

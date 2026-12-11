@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
-import { getPuzzles, getTrainingQueue } from '../../api/client'
+import { getPuzzles, getTrainingQueue, getTrainingStats } from '../../api/client'
 import type { Generation, TrainingQueue } from '../../api/types'
-import { formatNumber } from '../../format'
+import { formatCount, formatNumber } from '../../format'
 import { useResource } from '../../hooks/useResource'
 import { isGenerating, useTrainingData, type RefreshStatus } from '../../hooks/useTrainingData'
 import { trainingLink } from '../../training'
@@ -20,6 +20,7 @@ interface TodayViewProps {
 export function TodayView({ enabled, today, puzzleHref }: TodayViewProps) {
   const queue = useTrainingData(enabled, `queue:${today}`, () => getTrainingQueue({ today }))
   const data = queue.data
+  const stats = useResource(enabled, `streak:${today}`, () => getTrainingStats({ days: 30, today }))
 
   if (queue.error) {
     return <RequestError title="Não foi possível carregar o treino de hoje" error={queue.error} onRetry={queue.reload} />
@@ -34,7 +35,7 @@ export function TodayView({ enabled, today, puzzleHref }: TodayViewProps) {
         <NoAnalysis />
       ) : (
         <Card title="Treino de hoje">
-          <dl className="train-counts">
+          <dl className="train-counts train-counts-big">
             <div>
               <dt>Para rever</dt>
               <dd>{formatNumber(counts.due)}</dd>
@@ -53,6 +54,19 @@ export function TodayView({ enabled, today, puzzleHref }: TodayViewProps) {
               </dd>
             </div>
           </dl>
+          <progress
+            className="sync-progress"
+            aria-label="Novos de hoje"
+            max={Math.max(counts.new_per_day, 1)}
+            value={Math.min(counts.new_today, counts.new_per_day)}
+          />
+          {stats.data && (
+            <p className="support">
+              {stats.data.streak_days > 0
+                ? `Sequência: ${formatCount(stats.data.streak_days, 'dia seguido', 'dias seguidos')}.`
+                : 'Sequência: resolva um puzzle hoje para começar uma.'}
+            </p>
+          )}
 
           {items.length === 0 ? (
             <EmptyQueue generation={generation} counts={counts} today={today} status={queue.status} />

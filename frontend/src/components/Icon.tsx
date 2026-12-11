@@ -11,6 +11,12 @@ export type IconName =
   | 'chevron-right'
   | 'chevrons-left'
   | 'chevrons-right'
+  | 'theme-mate'
+  | 'theme-fork'
+  | 'theme-skewer'
+  | 'theme-pin'
+  | 'theme-hanging'
+  | 'theme-other'
 
 const GLYPHS: Record<IconName, ReactNode> = {
   dashboard: (
@@ -49,6 +55,28 @@ const GLYPHS: Record<IconName, ReactNode> = {
   'chevron-right': <path d="M9 6l6 6-6 6" />,
   'chevrons-left': <path d="M11 6l-6 6 6 6M18 6l-6 6 6 6" />,
   'chevrons-right': <path d="M6 6l6 6-6 6M13 6l6 6-6 6" />,
+  'theme-mate': <path d="M4 19h16M5 19L4 8l5 4 3-6 3 6 5-4-1 11" />,
+  'theme-fork': <path d="M6 4v5a6 6 0 0 0 12 0V4M12 4v5M12 15v6" />,
+  'theme-skewer': (
+    <>
+      <path d="M4 20L20 4" />
+      <circle cx="9" cy="15" r="2.5" />
+      <circle cx="15" cy="9" r="2.5" />
+    </>
+  ),
+  'theme-pin': <path d="M12 21v-7M8 14h8M9 14V6l-1-2h8l-1 2v8" />,
+  'theme-hanging': (
+    <>
+      <circle cx="12" cy="7" r="3" />
+      <path d="M12 12v8M8 16l4 4 4-4" />
+    </>
+  ),
+  'theme-other': (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
+    </>
+  ),
 }
 
 interface IconProps {
