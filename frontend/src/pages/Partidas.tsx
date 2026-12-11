@@ -1,7 +1,7 @@
 import { useEffect, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getGames, getOpenings } from '../api/client'
-import type { GameAnalysisStatus, GameFilters, GameItem } from '../api/types'
+import type { GameAnalysisStatus, GameFilters, GameItem, GamesPage } from '../api/types'
 import {
   CLASSIFICATIONS,
   COLOR_NAME,
@@ -18,11 +18,14 @@ import { Loading } from '../components/Loading'
 import { IndexNotice } from '../components/openings/IndexNotice'
 import { PageHeader } from '../components/PageHeader'
 import { formatCount, formatDateTime, formatNumber } from '../format'
+import { classChips, classesNotice, classesSpoken, gameClasses } from '../gameClasses'
 import { isPeriodInverted, readGameFilters } from '../gameFilters'
 import { useIndexStatus } from '../hooks/useIndexStatus'
 import { useResource } from '../hooks/useResource'
 
 export const PAGE_SIZE = 20
+
+const CLASSES_POLL_MS = 5000
 
 const STATUS_LABEL: Record<Exclude<GameAnalysisStatus, 'done'>, string> = {
   pending: 'Não analisada',
@@ -47,6 +50,15 @@ export function Partidas() {
   const games = useResource(enabled && !inverted, JSON.stringify([query, version]), () =>
     getGames(query),
   )
+
+  // Contando as classes em segundo plano: pergunta de novo em alguns segundos, só enquanto durar.
+  const counting = games.data?.classes_index?.state === 'running'
+  const { reload } = games
+  useEffect(() => {
+    if (!counting) return
+    const timer = setTimeout(reload, CLASSES_POLL_MS)
+    return () => clearTimeout(timer)
+  }, [counting, reload, games.data])
 
   /** Muda um filtro e volta para a primeira página. */
   function setFilter(name: string, value: string) {
@@ -129,6 +141,7 @@ export function Partidas() {
                 {formatCount(data.total, 'partida', 'partidas')}
                 {data.total > PAGE_SIZE && ` · página ${page} de ${pages}`}
               </p>
+              <ClassesIndexNote index={data.classes_index} />
               {data.games.length === 0 ? (
                 <Notice title="Esta página não tem partidas">
                   <button type="button" className="button button-secondary" onClick={() => goToPage(1)}>
@@ -170,8 +183,19 @@ export function Partidas() {
   )
 }
 
+function ClassesIndexNote({ index }: { index: GamesPage['classes_index'] }) {
+  const notice = classesNotice(index)
+  if (!notice) return null
+  return (
+    <p className="support classes-note" role={notice.kind === 'failed' ? 'alert' : 'status'}>
+      {notice.text}
+    </p>
+  )
+}
+
 function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
   const { errors } = game
+  const classes = gameClasses(game)
   return (
     <li>
       <Link className="game-row" to={`/partidas/${game.id}`} state={{ listSearch }}>
@@ -187,8 +211,27 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
           </span>
           <span className="support">{game.opening_name}</span>
         </span>
-        <span className="game-analysis" title={game.analysis_status === 'done' && errors ? 'Imprecisões, erros e capivaradas da partida' : undefined}>
-          {game.analysis_status === 'done' && errors ? (
+        <span
+          className="game-analysis"
+          title={
+            classes
+              ? 'Seus lances por classe, como na revisão da partida'
+              : game.analysis_status === 'done' && errors
+                ? 'Imprecisões, erros e capivaradas da partida'
+                : undefined
+          }
+        >
+          {classes ? (
+            <>
+              <span className="visually-hidden">Seus lances: {classesSpoken(classes)}</span>
+              {classChips(classes).map(({ id, label, symbol, count }) => (
+                <span key={id} className="mark-count" aria-hidden="true" title={label}>
+                  <span className={`mark mark-${id}`}>{symbol}</span>
+                  {formatNumber(count)}
+                </span>
+              ))}
+            </>
+          ) : game.analysis_status === 'done' && errors ? (
             <>
               {/* Para leitor de tela, as contagens em palavras; na tela, símbolo e número. */}
               <span className="visually-hidden">Erros: {Object.values(errorCounts(errors)).join(', ')}</span>

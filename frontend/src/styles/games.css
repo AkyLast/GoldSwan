@@ -99,7 +99,12 @@ a.button-secondary:hover {
 
 .game-analysis {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.classes-note {
+  margin: 0;
 }
 
 .mark-count,
