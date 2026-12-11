@@ -15,7 +15,7 @@ Contrato entre front e back.
   tabela `tips` e variáveis do `.env`.
 - **Etapa 8** (motor interativo separado da fila e cache de avaliações): aprovada e implementada em `backend/` (com a revisão de segurança e privacidade descrita em "Segurança da API"). Está no fim do
   documento. Só acrescenta duas rotas (`/api/engine/status` e `/api/engine/eval`), a tabela `position_evals` (migração `0006`) e variáveis do `.env`.
-- **Etapa 9** (classificação completa e revisão da partida): **contrato aprovado**. Está no fim do documento. Só acrescenta campos (`move_class`, `review`,
+- **Etapa 9** (classificação completa e revisão da partida): **implementado**. Está no fim do documento. Só acrescenta campos (`move_class`, `review`,
   `class_rules`, `accuracy`, `analysis_version`, `reanalysis`), a rota `POST /api/analysis/complete`, o parâmetro `mode` e a migração `0007`; nada existente muda.
 
 ## Como o front chega no back (desenvolvimento)
@@ -2920,7 +2920,7 @@ chat (14), preempção de uma busca longa por outra mais urgente (ver abaixo), u
 
 # Etapa 9 — Classificação completa e revisão da partida
 
-**Status: contrato aprovado pelo dono; implementação em andamento.** Acrescenta nove classes de lance (hoje há três), a precisão da
+**Status: implementado (branch `feat/etapa-9`).** Acrescenta nove classes de lance (hoje há três), a precisão da
 partida, dois modos de análise (`fast` e `full`), uma rota para completar as partidas já analisadas e a migração **`0007`**. Nenhuma
 rota, campo ou significado das etapas 1 a 8 muda: o front atual continua funcionando sem mexer em nada. A tela de revisão é do Bloco F
 do front; esta etapa só entrega os dados.
@@ -3315,3 +3315,38 @@ Relógio, comparação com o histórico e táticas no tabuleiro (etapa 16); "Exp
 - **Tempo:** completar 857 partidas leva ≈ 14 a 20 min (estimativa; amostra sintética, máquina carregada). Medir de novo com partidas reais.
 - **Estado da partida durante o complemento** (`reanalysis`) exige que a fila de análise conte "complemento" à parte de "análise nova" (hoje o estado da fila vale mais que o do banco). É o ponto mais delicado da implementação; coberto por teste.
 - **A análise `fast` nunca cai sozinha em `pending_review`:** o botão fica disponível enquanto houver partida na versão 1, de propósito.
+
+## Resultado da implementação
+
+Medido com o Stockfish 16 (profundidade 12, `Threads 1`) sobre uma **cópia somente leitura** do banco real (857 partidas, 44.626 lances; a cópia foi apagada ao terminar). A máquina estava com `loadavg` 4 a 15 de outros programas.
+
+| Medida | Resultado |
+|---|---|
+| Completar as 857 partidas (`POST /api/analysis/complete`, 2 workers) | **1.428 s (≈ 24 min)**, 857 concluídas, 0 falhas, com carga alta |
+| Custo por trabalho (20 partidas, 1.132 lances, `scripts/medir_classificacao.py`) | `fast` 1,00 ×, **`full` 1,37 × (CPU) e 1,41 × (parede)**, **completar 0,47 × (CPU)**, ≈ 0,029 s de CPU por lance |
+| Estimativa do complemento sem carga | ≈ 23 min de CPU: ≈ 12 min com 2 workers e núcleos livres |
+| Lances com 2ª linha gravada | 14.626 de 15.222 em que o jogador jogou o melhor lance (o resto: lance forçado ou fim de partida) |
+| Lances com `sacrifice_value` ≥ 2 | 639 de 44.626 (1,4 %); 0 (não sacrifício) nos demais |
+
+Distribuição das classes com os cortes padrão (todos os lances de cada lado; as partidas são as do dono, de nível amador, por isso os erros pesam):
+
+| Classe | Usuário | Adversário |
+|---|---|---|
+| `brilliant` | 4 (0,02 %) | 7 (0,03 %) |
+| `great` | 752 (3,4 %) | 866 (3,9 %) |
+| `best` | 6.805 (30,5 %) | 6.789 (30,4 %) |
+| `excellent` | 5.172 (23,2 %) | 4.773 (21,4 %) |
+| `good` | 3.469 (15,6 %) | 3.465 (15,5 %) |
+| `inaccuracy` | 2.300 (10,3 %) | 2.578 (11,6 %) |
+| `missed_opportunity` | 644 (2,9 %) | 649 (2,9 %) |
+| `mistake` | 1.435 (6,4 %) | 1.567 (7,0 %) |
+| `blunder` | 1.734 (7,8 %) | 1.617 (7,3 %) |
+
+Sensibilidade (mesmas partidas, sem reanalisar): `CLASS_GREAT_MARGIN` 7 dá 4,9 % de `great`; 15 dá 2,3 %; `CLASS_BRILLIANT_MIN_SACRIFICE=2` sobe os brilhantes de 4 para 6 (usuário) e de 7 para 11 (adversário). A distribuição não é estranha (`great` ≈ 3 a 4 %, `brilliant` raro), então **os cortes padrão ficaram como estavam**.
+
+Notas de implementação:
+
+- Duas filas de estado: `queue_states()` só tem as partidas de **análise nova**; `completion_states()` tem as que estão sendo **completadas**. É a segunda que alimenta `game.reanalysis`, por isso a partida continua `done` e com os lances durante o complemento.
+- `complete_game` grava numa transação só (`analysis_version = 2` condicionado a `analyzed_at` igual ao lido e a versão 1, depois as colunas novas por `(game_id, ply)`); `eval_*`, `best_*`, `win_chance_loss`, `analyzed_at` e `puzzle_version` nunca são tocados e a geração de puzzles não é avisada.
+- A regra de sacrifício separa a decisão pelos saldos (`recovered_from_trace`, sobre uma lista de inteiros) do rastreio da linha (`material_trace`).
+- `scripts/medir_classificacao.py --db <cópia> --games N` refaz a medição de custo (usa `PYTHONPATH=.`).
