@@ -25,6 +25,7 @@
   --color-class-good: #5e5c55;
   --color-class-unknown: #5e5c55;
   --color-class-inaccuracy: var(--color-warning);
+  --color-class-missed_opportunity: var(--color-warning);
   --color-class-mistake: var(--color-danger);
   --color-class-blunder: var(--color-danger);
   --color-arrow-best: var(--color-primary-strong);

@@ -47,6 +47,18 @@ describe('Board com lances (árvore de aberturas)', () => {
     expect(container.querySelector('.board')).toHaveAttribute('role', 'img')
   })
 
+  it('miniatura (compact) não desenha coordenadas; o tabuleiro normal desenha', async () => {
+    const full = render(<Board fen={START} orientation="white" label="Normal" />)
+    await waitFor(() => expect(full.container.querySelectorAll('[data-piece]')).toHaveLength(32))
+    const notation = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll('span, div')).filter((el) => el.children.length === 0 && /^[a-h1-8]$/.test(el.textContent ?? ''))
+    expect(notation(full.container).length).toBeGreaterThanOrEqual(16)
+    full.unmount()
+    const small = render(<Board fen={START} orientation="white" label="Miniatura" compact />)
+    await waitFor(() => expect(small.container.querySelectorAll('[data-piece]')).toHaveLength(32))
+    expect(notation(small.container)).toHaveLength(0)
+  })
+
   it('segue arrumado depois que a posição muda', async () => {
     const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
     const { container, rerender, getByLabelText } = render(

@@ -123,6 +123,17 @@ export interface ErrorStats {
 
 export type Result = 'win' | 'draw' | 'loss'
 export type Classification = 'inaccuracy' | 'mistake' | 'blunder'
+/** As nove classes da etapa 9 (docs/API.md); `classification` continua só com as três de erro. */
+export type MoveClassId =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'inaccuracy'
+  | 'missed_opportunity'
+  | 'mistake'
+  | 'blunder'
 export type GameAnalysisStatus = 'pending' | 'queued' | 'analyzing' | 'done' | 'failed'
 
 export interface GameItem {
@@ -195,12 +206,24 @@ export interface GameMove {
   classification: Classification | null
   /** Do ponto de vista do usuário: é a série do gráfico. */
   user_win_chance_after: number | null
+  /** Etapa 9: nove classes; null sem análise ou na versão 1 da análise. */
+  move_class?: MoveClassId | null
 }
 
+export type ClassCountsBySide = Partial<Record<MoveClassId, number>>
+
 export interface GameDetail {
-  game: GameItem
+  /** `accuracy` só vem no detalhe (a lista não traz). */
+  game: GameItem & { accuracy?: { user: number | null; opponent: number | null } | null }
   engine: { version: string; depth: number } | null
   thresholds: ErrorStats['thresholds']
+  /** Etapa 9: a ordem das legendas e os cortes de agora (o front não fixa nenhum número). */
+  class_rules?: { order: string[] }
+  /** Etapa 9: `counts` é null quando `available` é falso (análise rápida ou ausente). */
+  review?: {
+    available: boolean
+    counts: { user: ClassCountsBySide; opponent: ClassCountsBySide } | null
+  }
   moves: GameMove[]
 }
 

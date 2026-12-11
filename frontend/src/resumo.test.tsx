@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
 import { MemoryRouter, useLocation } from 'react-router'
 import { App } from './App'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -19,7 +20,13 @@ const renderTracked = (path: string) =>
     </MemoryRouter>,
   )
 
-vi.mock('react-chessboard', () => ({ Chessboard: () => null }))
+const notation = vi.hoisted(() => ({ seen: [] as boolean[] }))
+vi.mock('react-chessboard', () => ({
+  Chessboard: ({ options }: { options: { showNotation?: boolean } }) => {
+    notation.seen.push(options.showNotation ?? true)
+    return null
+  },
+}))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -41,26 +48,40 @@ const moves = [
 ]
 
 describe('summary.ts', () => {
-  it('soma a perda do usuário por fase e ignora os lances do adversário', () => {
-    expect(phaseLosses(moves).map((p) => [p.phase, p.moves, p.loss])).toEqual([
-      ['opening', 2, 6.4],
-      ['middlegame', 1, 33.2],
-      ['endgame', 2, 23.1],
-    ])
+  it('tira a média da perda do usuário por lance em cada fase e ignora os lances do adversário', () => {
+    const [opening, middlegame, endgame] = phaseLosses(moves)
+    expect([opening.phase, opening.moves]).toEqual(['opening', 2])
+    expect(opening.loss).toBeCloseTo(3.2, 10)
+    expect([middlegame.phase, middlegame.moves, middlegame.loss]).toEqual(['middlegame', 1, 33.2])
+    expect(endgame.moves).toBe(2)
+    expect(endgame.loss).toBeCloseTo(11.55, 10)
     expect(phaseLosses([]).every((p) => p.loss === 0 && p.moves === 0)).toBe(true)
   })
 
+  it('a média por fase não passa de 100 mesmo com muitos lances ruins e não arredonda antes de tirar a média', () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      gameMove({ ply: 2 * i + 1, phase: 'middlegame', classification: 'blunder', win_chance_loss: 19.04 }),
+    )
+    const [, middle] = phaseLosses(many)
+    expect(middle.loss).toBeCloseTo(19.04, 10)
+    const odd = phaseLosses([
+      gameMove({ ply: 1, phase: 'opening', win_chance_loss: 0.04 }),
+      gameMove({ ply: 3, phase: 'opening', win_chance_loss: 0.05 }),
+    ])[0]
+    expect(odd.loss).toBeCloseTo(0.045, 10)
+  })
+
   it('conta por classe, e o adversário só aparece quando há classe dele', () => {
-    const base = classCounts(moves)
+    const base = classCounts({ moves })
     expect(base.rows.map((r) => [r.id, r.you, r.opponent])).toEqual([
       ['inaccuracy', 1, 0],
       ['mistake', 2, 0],
       ['blunder', 1, 0],
     ])
     expect(base.opponentKnown).toBe(false)
-    const others = classCounts([gameMove({ ply: 2, by_user: false, classification: 'mistake' })])
+    const others = classCounts({ moves: [gameMove({ ply: 2, by_user: false, classification: 'mistake' })] })
     expect(others.rows[1]).toMatchObject({ you: 0, opponent: 1 })
-    const both = classCounts([...moves, gameMove({ ply: 10, by_user: false, classification: 'blunder' })])
+    const both = classCounts({ moves: [...moves, gameMove({ ply: 10, by_user: false, classification: 'blunder' })] })
     expect(both.opponentKnown).toBe(true)
     expect(both.rows[2]).toMatchObject({ you: 1, opponent: 1 })
   })
@@ -143,7 +164,7 @@ describe('Revisão: abas', () => {
     const first = renderApp('/partidas/1?tab=resumo&ply=3')
     await screen.findByRole('tablist')
     expect(within(tabs()).getByRole('tab', { name: 'Resumo' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('heading', { name: 'Quanto você perdeu em cada fase' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Perda média por lance em cada fase' })).toBeInTheDocument()
     first.unmount()
     renderApp('/partidas/1?tab=linhas')
     await screen.findByRole('tablist')
@@ -198,14 +219,94 @@ describe('Revisão: resumo', () => {
   it('mostra a abertura, as perdas por fase, a contagem por classe e os momentos críticos', async () => {
     await open()
     expect(screen.getByText('Abertura: Italian Game (C50). Seu primeiro erro foi no lance 2 (Qh5), ainda na abertura.')).toBeInTheDocument()
-    const phases = within(screen.getByRole('heading', { name: 'Quanto você perdeu em cada fase' }).closest('section, div.card') as HTMLElement)
-    expect(phases.getByText('6,4 pontos')).toBeInTheDocument()
-    expect(phases.getByText('33,2 pontos')).toBeInTheDocument()
-    expect(phases.getByText('23,1 pontos')).toBeInTheDocument()
+    const phases = within(screen.getByRole('heading', { name: 'Perda média por lance em cada fase' }).closest('section, div.card') as HTMLElement)
+    expect(phases.getByText('3,2 pontos por lance (2 lances)')).toBeInTheDocument()
+    expect(phases.getByText('33,2 pontos por lance (1 lance)')).toBeInTheDocument()
+    expect(phases.getByText('11,6 pontos por lance (2 lances)')).toBeInTheDocument()
     const table = within(screen.getByRole('table'))
     expect(table.getByRole('row', { name: /Erro\s*2\s*—/ })).toBeInTheDocument()
     expect(screen.getByText('Os lances do adversário ainda não são classificados.')).toBeInTheDocument()
     expect(document.querySelectorAll('.critical-moments li')).toHaveLength(3)
+  })
+
+  const reviewV2 = {
+    available: true,
+    counts: {
+      user: { brilliant: 0, great: 3, best: 14, excellent: 8, good: 6, inaccuracy: 3, missed_opportunity: 1, mistake: 2, blunder: 1 },
+      opponent: { brilliant: 1, great: 1, best: 12, excellent: 9, good: 8, inaccuracy: 4, missed_opportunity: 0, mistake: 2, blunder: 0 },
+    },
+  }
+  const classRules = {
+    order: ['brilliant', 'great', 'best', 'excellent', 'good', 'inaccuracy', 'missed_opportunity', 'mistake', 'blunder'],
+  }
+
+  it('análise completa: as nove classes, na ordem da API, com as contagens dele e do adversário', async () => {
+    await open({}, gameDetail({ moves, review: reviewV2, class_rules: classRules }))
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    expect(rows.map((row) => Array.from(row.children).map((cell) => cell.textContent?.trim()))).toEqual([
+      ['!!Brilhante', '0', '1'],
+      ['!Ótimo', '3', '1'],
+      ['★Melhor', '14', '12'],
+      ['✓Excelente', '8', '9'],
+      ['•Bom', '6', '8'],
+      ['?!Imprecisão', '3', '4'],
+      ['×Oportunidade perdida', '1', '0'],
+      ['?Erro', '2', '2'],
+      ['??Capivarada', '1', '0'],
+    ])
+    expect(screen.queryByText('Os lances do adversário ainda não são classificados.')).toBeNull()
+  })
+
+  it('review indisponível não usa contagens, mesmo que venham', () => {
+    const result = classCounts({ moves, review: { available: false, counts: reviewV2.counts }, class_rules: classRules })
+    expect(result.rows.map((row) => row.id)).toEqual(['inaccuracy', 'mistake', 'blunder'])
+    expect(result.rows.map((row) => row.you)).toEqual([1, 2, 1])
+  })
+
+  it('segue a ordem que a API manda, sem fixar a do app', () => {
+    const reversed = [...classRules.order].reverse()
+    const result = classCounts({ moves, review: reviewV2, class_rules: { order: reversed } })
+    expect(result.rows.map((row) => row.id)).toEqual(reversed)
+    expect(classCounts({ moves, review: reviewV2 }).rows).toHaveLength(9)
+  })
+
+  it('análise rápida (review indisponível) volta às três classes de erro contadas dos lances', async () => {
+    await open({}, gameDetail({ moves, review: { available: false, counts: null }, class_rules: classRules }))
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(3)
+    expect(screen.getByText('Os lances do adversário ainda não são classificados.')).toBeInTheDocument()
+  })
+
+  it('classe que a API não conhece aparece neutra, e contagem ausente vale zero', () => {
+    const result = classCounts({
+      moves,
+      review: { available: true, counts: { user: { great: 2 }, opponent: {} } },
+      class_rules: { order: ['great', 'nova_classe'] },
+    })
+    expect(result.rows.map((row) => [row.id, row.label, row.you, row.opponent])).toEqual([
+      ['great', 'Ótimo', 2, 0],
+      ['nova_classe', 'Sem classe conhecida', 0, 0],
+    ])
+  })
+
+  it('depois de escolher um momento crítico o foco vai para o lance atual da faixa', async () => {
+    await open()
+    const button = document.querySelector<HTMLElement>('.critical-moments button')!
+    button.focus()
+    fireEvent.click(button)
+    await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.move-strip-list [aria-current]')))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Lance 3 das brancas: Bc4/)
+  })
+
+  it('a nota da aba Linhas fica fora do tablist, e a aba continua descrita por ela', async () => {
+    await open()
+    const list = screen.getByRole('tablist', { name: 'Painel da revisão' })
+    const note = document.getElementById('review-tab-linhas-note')!
+    expect(note).toBeInTheDocument()
+    expect(list.contains(note)).toBe(false)
+    expect(within(list).getByRole('tab', { name: 'Linhas' })).toHaveAccessibleDescription('Disponível com a análise profunda das linhas.')
+    expect(Array.from(list.children).every((child) => child.getAttribute('role') === 'tab')).toBe(true)
   })
 
   it('cada momento crítico leva ao lance e volta para a aba Lance', async () => {
@@ -233,8 +334,42 @@ describe('Revisão: resumo', () => {
       '/api/puzzles': { items: [{ id: 17, game_id: 1, ply: 5, move_number: 3, fen, color: 'white' }], total: 1 },
     })
     expect(await screen.findByRole('heading', { name: 'Táticas desta partida' })).toBeInTheDocument()
-    const train = screen.getByRole('link', { name: 'Treinar' })
+    const train = screen.getByRole('link', { name: 'Treinar a tática do lance 3' })
     expect(train.getAttribute('href')).toContain('puzzle=17')
+    expect(notation.seen).toContain(false)
+    expect(notation.seen).toContain(true)
+  })
+
+  it('táticas em ordem de lance e com o lance no nome do link', async () => {
+    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+    const items = [
+      { id: 30, game_id: 1, ply: 40, move_number: 20, fen, color: 'white' },
+      { id: 31, game_id: 1, ply: 6, move_number: 3, fen, color: 'white' },
+      { id: 32, game_id: 1, ply: 20, move_number: 10, fen, color: 'white' },
+    ]
+    await open({ '/api/puzzles': { items, total: 3 } })
+    await screen.findByRole('heading', { name: 'Táticas desta partida' })
+    const links = screen.getAllByRole('link', { name: /^Treinar a tática do lance/ })
+    expect(Array.from(document.querySelectorAll('.tactic-move')).map((el) => el.textContent)).toEqual(['Lance 3', 'Lance 10', 'Lance 20'])
+    expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+      'Treinar a tática do lance 3',
+      'Treinar a tática do lance 10',
+      'Treinar a tática do lance 20',
+    ])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      expect.stringContaining('puzzle=31'),
+      expect.stringContaining('puzzle=32'),
+      expect.stringContaining('puzzle=30'),
+    ])
+    expect(items.map((item) => item.id)).toEqual([30, 31, 32])
+  })
+
+  it('tática sem número de lance: link sem o número', async () => {
+    const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+    await open({ '/api/puzzles': { items: [{ id: 5, game_id: 1, ply: 6, move_number: null, fen, color: 'white' }], total: 1 } })
+    await screen.findByRole('heading', { name: 'Táticas desta partida' })
+    expect(screen.getByRole('link', { name: 'Treinar esta tática' })).toBeInTheDocument()
+    expect(document.querySelector('.tactic-move')).toBeNull()
   })
 
   it('pede só as táticas desta partida', async () => {
@@ -268,5 +403,25 @@ describe('Revisão: gráfico', () => {
     fireEvent.click(items[1])
     expect(screen.getByText('Posição antes de 3. Bc4')).toBeInTheDocument()
     expect(within(list).getAllByRole('button')[1]).toHaveAttribute('aria-current', 'step')
+  })
+})
+
+describe('Revisão: resumo, estilo', () => {
+  const css = readFileSync(`${process.cwd()}/src/styles/games.css`, 'utf8')
+
+  it('momentos críticos e lista do gráfico centram o texto na altura do botão', () => {
+    const block = css.match(/\.chart-items \.button,\s*\.critical-moments \.button \{([^}]*)\}/)
+    expect(block?.[1]).toMatch(/align-items:\s*center/)
+  })
+
+  it('até 480 px a perda por fase vira rótulo e valor na primeira linha e a barra embaixo, sem estourar', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 480px)'))
+    expect(phone).toMatch(/\.phase-loss li \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto/)
+    expect(phone).toMatch(/\.phase-loss-bar \{[^}]*grid-column:\s*1 \/ -1/)
+    expect(phone).toMatch(/\.phase-loss-value \{[^}]*white-space:\s*normal/)
+  })
+
+  it('o rótulo "Lance N" das táticas está estilizado', () => {
+    expect(css).toMatch(/\.tactic-move \{/)
   })
 })

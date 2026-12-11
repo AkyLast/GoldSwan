@@ -1,5 +1,5 @@
-import type { GameItem, GameMove, Phase } from './api/types'
-import { ERROR_CLASSES, classInfo, isClassId } from './classes'
+import type { GameDetail, GameItem, GameMove, MoveClassId, Phase } from './api/types'
+import { API_CLASS_ORDER, ERROR_CLASSES, classInfo, isClassId } from './classes'
 
 export const PHASES: { value: Phase; label: string }[] = [
   { value: 'opening', label: 'Abertura' },
@@ -11,15 +11,16 @@ export interface PhaseLoss {
   phase: Phase
   label: string
   moves: number
+  /** Perda média por lance do usuário na fase, em pontos de chance de vitória (sem arredondar). */
   loss: number
 }
 
-/** Pontos de chance de vitória que o usuário perdeu em cada fase (soma das perdas dos lances dele). */
+/** Perda média por lance, por fase: a soma passaria de 100 e não diria "quanto" de nada. */
 export function phaseLosses(moves: GameMove[]): PhaseLoss[] {
   return PHASES.map(({ value, label }) => {
     const own = moves.filter((m) => m.by_user && m.phase === value)
-    const loss = own.reduce((total, m) => total + (m.win_chance_loss ?? 0), 0)
-    return { phase: value, label, moves: own.length, loss: Math.round(loss * 10) / 10 }
+    const total = own.reduce((sum, m) => sum + (m.win_chance_loss ?? 0), 0)
+    return { phase: value, label, moves: own.length, loss: own.length === 0 ? 0 : total / own.length }
   })
 }
 
@@ -35,8 +36,24 @@ export interface ClassCounts {
   opponentKnown: boolean
 }
 
-/** Quantos lances de cada classe, dele e do adversário; sem classe do adversário nos dados, ele fica "sem dados". */
-export function classCounts(moves: GameMove[]): ClassCounts {
+/**
+ * Quantos lances de cada classe, dele e do adversário. Com a análise completa (`review.available`)
+ * usa as contagens do servidor, nas nove classes e na ordem de `class_rules.order`; senão, as três
+ * classes de erro contadas dos lances, e o adversário fica "sem dados" quando não vem classificado.
+ */
+export function classCounts(detail: Pick<GameDetail, 'moves' | 'review' | 'class_rules'>): ClassCounts {
+  const counts = detail.review?.available ? detail.review.counts : null
+  if (counts) {
+    const order = detail.class_rules?.order?.length ? detail.class_rules.order : API_CLASS_ORDER
+    const rows = order.map((id) => ({
+      id,
+      label: classInfo(id).label,
+      you: counts.user[id as MoveClassId] ?? 0,
+      opponent: counts.opponent[id as MoveClassId] ?? 0,
+    }))
+    return { rows, opponentKnown: true }
+  }
+  const { moves } = detail
   const rows = ERROR_CLASSES.map((id) => ({
     id,
     label: classInfo(id).label,

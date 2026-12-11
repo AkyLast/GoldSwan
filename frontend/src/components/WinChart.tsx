@@ -173,6 +173,8 @@ function Marker({ classification, cx, cy }: { classification: string; cx: number
       return <polygon points={starPoints(cx, cy)} className={className} />
     case 'circle':
       return <circle cx={cx} cy={cy} r={5} className={className} />
+    case 'cross':
+      return <path d={`M${cx - 5} ${cy - 5}l10 10M${cx + 5} ${cy - 5}l-10 10`} className={className} />
     default:
       return <circle cx={cx} cy={cy} r={3} className={className} />
   }

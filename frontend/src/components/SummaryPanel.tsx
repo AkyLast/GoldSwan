@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
 import { getPuzzles } from '../api/client'
-import type { GameItem, GameMove } from '../api/types'
+import type { GameDetail, GameItem, GameMove } from '../api/types'
 import { classInfo } from '../classes'
 import { notation } from '../chess'
+import { formatCount } from '../format'
 import { useResource } from '../hooks/useResource'
 import { trainingLink } from '../training'
 import { classCounts, criticalMoments, openingSentence, phaseLosses } from '../summary'
@@ -13,13 +14,15 @@ import { ClassificationMark } from './ClassificationMark'
 interface SummaryPanelProps {
   game: GameItem
   moves: GameMove[]
+  review?: GameDetail['review']
+  classRules?: GameDetail['class_rules']
   analyzed: boolean
   onPick: (ply: number) => void
 }
 
 const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-export function SummaryPanel({ game, moves, analyzed, onPick }: SummaryPanelProps) {
+export function SummaryPanel({ game, moves, review, classRules, analyzed, onPick }: SummaryPanelProps) {
   if (!analyzed) {
     return (
       <Card title="Resumo da partida">
@@ -30,7 +33,7 @@ export function SummaryPanel({ game, moves, analyzed, onPick }: SummaryPanelProp
 
   const losses = phaseLosses(moves)
   const highest = Math.max(...losses.map((item) => item.loss), 0)
-  const counts = classCounts(moves)
+  const counts = classCounts({ moves, review, class_rules: classRules })
   const moments = criticalMoments(moves)
 
   return (
@@ -39,7 +42,7 @@ export function SummaryPanel({ game, moves, analyzed, onPick }: SummaryPanelProp
         <p>{openingSentence(game, moves)}</p>
       </Card>
 
-      <Card title="Quanto você perdeu em cada fase">
+      <Card title="Perda média por lance em cada fase">
         <ul className="phase-loss">
           {losses.map((item) => (
             <li key={item.phase}>
@@ -48,12 +51,14 @@ export function SummaryPanel({ game, moves, analyzed, onPick }: SummaryPanelProp
                 <span style={{ width: highest > 0 ? `${(item.loss / highest) * 100}%` : '0%' }} />
               </span>
               <span className="phase-loss-value">
-                {item.moves === 0 ? 'sem lances' : `${oneDecimal(item.loss)} pontos`}
+                {item.moves === 0
+                  ? 'sem lances'
+                  : `${oneDecimal(item.loss)} pontos por lance (${formatCount(item.moves, 'lance', 'lances')})`}
               </span>
             </li>
           ))}
         </ul>
-        <p className="support">Pontos de chance de vitória perdidos em seus lances.</p>
+        <p className="support">Média de pontos de chance de vitória perdidos em cada lance seu, por fase.</p>
       </Card>
 
       <Card title="Lances por classe">
@@ -103,7 +108,7 @@ export function SummaryPanel({ game, moves, analyzed, onPick }: SummaryPanelProp
 
 function Tactics({ gameId }: { gameId: number }) {
   const puzzles = useResource(true, `game-puzzles:${gameId}`, () => getPuzzles({ game_id: gameId, limit: 3 }))
-  const items = puzzles.data?.items ?? []
+  const items = [...(puzzles.data?.items ?? [])].sort((a, b) => (a.move_number ?? 0) - (b.move_number ?? 0))
   if (items.length === 0) return null
 
   return (
@@ -116,9 +121,15 @@ function Tactics({ gameId }: { gameId: number }) {
                 fen={puzzle.fen}
                 orientation={puzzle.color}
                 label={`Posição de uma tática do lance ${puzzle.move_number ?? ''}`.trim()}
+                compact
               />
             </div>
-            <Link className="button" to={trainingLink({ puzzle: puzzle.id })}>
+            {puzzle.move_number !== null && <span className="tactic-move">Lance {puzzle.move_number}</span>}
+            <Link
+              className="button"
+              to={trainingLink({ puzzle: puzzle.id })}
+              aria-label={puzzle.move_number === null ? 'Treinar esta tática' : `Treinar a tática do lance ${puzzle.move_number}`}
+            >
               Treinar
             </Link>
           </li>

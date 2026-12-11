@@ -34,42 +34,44 @@ export function ReviewTabs({ tab, onChange }: ReviewTabsProps) {
   }
 
   return (
-    <div className="review-tabs" role="tablist" aria-label="Painel da revisão" onKeyDown={onKeyDown}>
-      {REVIEW_TABS.map((item) => (
+    <>
+      <div className="review-tabs" role="tablist" aria-label="Painel da revisão" onKeyDown={onKeyDown}>
+        {REVIEW_TABS.map((item) => (
+          <button
+            key={item.id}
+            ref={(element) => {
+              refs.current[item.id] = element
+            }}
+            type="button"
+            role="tab"
+            id={`review-tab-${item.id}`}
+            aria-selected={item.id === tab}
+            aria-controls={`review-panel-${item.id}`}
+            tabIndex={item.id === tab ? 0 : -1}
+            className="review-tab"
+            onClick={() => onChange(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
         <button
-          key={item.id}
-          ref={(element) => {
-            refs.current[item.id] = element
-          }}
           type="button"
           role="tab"
-          id={`review-tab-${item.id}`}
-          aria-selected={item.id === tab}
-          aria-controls={`review-panel-${item.id}`}
-          tabIndex={item.id === tab ? 0 : -1}
+          id="review-tab-linhas"
           className="review-tab"
-          onClick={() => onChange(item.id)}
+          aria-selected="false"
+          aria-disabled="true"
+          aria-describedby="review-tab-linhas-note"
+          tabIndex={-1}
+          title="Disponível com a análise profunda das linhas."
+          onClick={(event) => event.preventDefault()}
         >
-          {item.label}
+          Linhas
         </button>
-      ))}
-      <button
-        type="button"
-        role="tab"
-        id="review-tab-linhas"
-        className="review-tab"
-        aria-selected="false"
-        aria-disabled="true"
-        aria-describedby="review-tab-linhas-note"
-        tabIndex={-1}
-        title="Disponível com a análise profunda das linhas."
-        onClick={(event) => event.preventDefault()}
-      >
-        Linhas
-      </button>
+      </div>
       <span id="review-tab-linhas-note" className="visually-hidden">
         Disponível com a análise profunda das linhas.
       </span>
-    </div>
+    </>
   )
 }

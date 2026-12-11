@@ -149,6 +149,13 @@ a.button-secondary:hover {
   color: var(--color-text);
 }
 
+.mark-missed_opportunity {
+  border-color: var(--color-class-missed_opportunity);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
 .mark-mistake {
   border-color: var(--color-danger);
   border-radius: var(--radius-pill);
@@ -384,6 +391,12 @@ a.button-secondary:hover {
 .chart-marker-inaccuracy {
   fill: var(--color-surface);
   stroke: var(--color-warning);
+  stroke-width: 2.5;
+}
+
+.chart-marker-missed_opportunity {
+  fill: none;
+  stroke: var(--color-class-missed_opportunity);
   stroke-width: 2.5;
 }
 
@@ -811,6 +824,7 @@ a.button-secondary:hover {
 .chart-items .button,
 .critical-moments .button {
   display: flex;
+  align-items: center;
   width: 100%;
   justify-content: space-between;
   gap: 8px;
@@ -842,10 +856,31 @@ a.button-secondary:hover {
   white-space: nowrap;
 }
 
+@media (max-width: 480px) {
+  .phase-loss li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .phase-loss-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .phase-loss-value {
+    white-space: normal;
+    text-align: right;
+  }
+}
+
 .tactics li {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.tactic-move {
+  flex: 1 1 auto;
+  font-weight: 600;
 }
 
 .tactic-board {

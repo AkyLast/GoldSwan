@@ -56,6 +56,8 @@ interface BoardProps {
   badge?: BoardBadge
   /** Contexto lido antes da posição, ex.: "Posição antes de 3... Nf6". */
   label: string
+  /** Miniatura: sem coordenadas, que cobririam as peças. */
+  compact?: boolean
   /** Com ele o tabuleiro aceita lances (arrastar ou clicar origem e destino). */
   onMove?: (uci: string) => void
 }
@@ -128,7 +130,7 @@ const HIGHLIGHT: Record<'move' | 'error', CSSProperties> = {
   error: { ...tint('--color-danger', 35), boxShadow: 'inset 0 0 0 3px var(--color-danger)' },
 }
 
-export function Board({ fen, orientation, highlights = [], arrow, arrows = [], badge, label, onMove }: BoardProps) {
+export function Board({ fen, orientation, highlights = [], arrow, arrows = [], badge, label, compact = false, onMove }: BoardProps) {
   // O id entra em seletores da biblioteca: só letras e números.
   const id = `board${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -220,6 +222,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             onPieceDrop: ({ sourceSquare, targetSquare }) =>
               targetSquare ? tryMove(sourceSquare, targetSquare) : false,
             onSquareClick: ({ square }) => clickSquare(square),
+            showNotation: !compact,
             allowDrawingArrows: false,
             showAnimations: !reducedMotion,
             animationDurationInMs: 150,

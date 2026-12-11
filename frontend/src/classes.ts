@@ -8,11 +8,12 @@ export type ClassId =
   | 'excellent'
   | 'good'
   | 'inaccuracy'
+  | 'missed_opportunity'
   | 'mistake'
   | 'blunder'
 
 /** Formas usadas no gráfico: a classe não depende só de cor para ser reconhecida. */
-export type ClassShape = 'hex' | 'triangle' | 'star' | 'circle' | 'dot' | 'ring' | 'diamond' | 'square'
+export type ClassShape = 'hex' | 'triangle' | 'star' | 'circle' | 'dot' | 'ring' | 'diamond' | 'square' | 'cross'
 
 export interface ClassInfo {
   /** Também é o sufixo das classes CSS (`mark-<id>`, `chart-marker-<id>`). */
@@ -69,6 +70,13 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     shape: 'ring',
     description: 'Perdeu um pouco de chance de vitória.',
   },
+  missed_opportunity: {
+    id: 'missed_opportunity',
+    label: 'Oportunidade perdida',
+    symbol: '×',
+    shape: 'cross',
+    description: 'Deixou passar uma vantagem criada por um erro do adversário.',
+  },
   mistake: {
     id: 'mistake',
     label: 'Erro',
@@ -93,6 +101,19 @@ export const CLASS_ORDER: ClassId[] = [
   'excellent',
   'good',
   'inaccuracy',
+  'mistake',
+  'blunder',
+]
+
+/** A ordem das nove classes da API (`class_rules.order`), para quando a resposta não a traz. */
+export const API_CLASS_ORDER: ClassId[] = [
+  'brilliant',
+  'great',
+  'best',
+  'excellent',
+  'good',
+  'inaccuracy',
+  'missed_opportunity',
   'mistake',
   'blunder',
 ]

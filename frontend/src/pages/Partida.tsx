@@ -190,6 +190,9 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
       },
       { replace: true, state: location.state },
     )
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('.move-strip-list [aria-current]')?.focus()
+    })
   }
 
   const myErrors = moves.filter((m) => m.by_user && m.classification).map((m) => m.ply)
@@ -388,7 +391,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
 
             {tab === 'resumo' && (
               <div role="tabpanel" id="review-panel-resumo" aria-labelledby="review-tab-resumo" className="stack">
-                <SummaryPanel game={game} moves={moves} analyzed={analyzed} onPick={pickMoment} />
+                <SummaryPanel game={game} moves={moves} review={detail.review} classRules={detail.class_rules} analyzed={analyzed} onPick={pickMoment} />
               </div>
             )}
 

@@ -93,6 +93,17 @@ describe('Mapa único das classes de lance', () => {
     }
   })
 
+  it('oportunidade perdida tem rótulo, símbolo, forma, cor e CSS próprios, fora das oito da legenda', () => {
+    const info = classInfo('missed_opportunity')
+    expect(info).toMatchObject({ id: 'missed_opportunity', label: 'Oportunidade perdida', symbol: '×', shape: 'cross' })
+    const others = [...CLASS_ORDER].map((id) => CLASS_INFO[id])
+    expect(others.map((other) => other.symbol)).not.toContain(info.symbol)
+    expect(others.map((other) => other.shape)).not.toContain(info.shape)
+    expect(css('tokens.css')).toMatch(/--color-class-missed_opportunity:/)
+    expect(css('games.css')).toContain('.mark-missed_opportunity')
+    expect(css('games.css')).toContain('.chart-marker-missed_opportunity')
+  })
+
   it('ClassificationMark mostra a classe nova e uma desconhecida sem quebrar', () => {
     const { rerender } = render(<ClassificationMark classification="brilliant" showLabel />)
     expect(screen.getByText('Brilhante')).toBeInTheDocument()
