@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Sidebar } from './components/Sidebar'
@@ -289,6 +289,44 @@ describe('sequência no rodapé do menu', () => {
     streak = 3
     act(() => void go('/treino?puzzle=7'))
     expect(await screen.findByTitle('Sequência de treino: 3 dias seguidos')).toBeInTheDocument()
+  })
+
+  it('conta as leituras: ?ply, ?fen e ?line não relêem; trocar de rota e ?view/?puzzle em /treino relêem', async () => {
+    setPhone(false)
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ streak_days: 2, by_day: [], generation: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    let go!: ReturnType<typeof useNavigate>
+    function Spy() {
+      go = useNavigate()
+      return null
+    }
+    render(
+      <MemoryRouter initialEntries={['/partidas/1?ply=1']}>
+        <Sidebar user={{ name: 'alice' }} streakEnabled />
+        <Spy />
+      </MemoryRouter>,
+    )
+    await screen.findByTitle('Sequência de treino: 2 dias seguidos')
+    const reads = () => fetchMock.mock.calls.length
+    expect(reads()).toBe(1)
+    for (const to of ['/partidas/1?ply=2', '/partidas/1?ply=3&tab=resumo', '/partidas/1?ply=4']) {
+      act(() => void go(to))
+      await act(async () => {})
+    }
+    expect(reads()).toBe(1)
+    act(() => void go('/jogar?fen=8%2F8%2F4k3%2F8%2F8%2F8%2F4K3%2F8+w+-+-+0+1'))
+    await waitFor(() => expect(reads()).toBe(2))
+    for (const to of ['/jogar?line=e2e4', '/jogar?line=e2e4,e7e5', '/jogar?line=e2e4,e7e5&ply=1']) {
+      act(() => void go(to))
+      await act(async () => {})
+    }
+    expect(reads()).toBe(2)
+    act(() => void go('/treino'))
+    await waitFor(() => expect(reads()).toBe(3))
+    act(() => void go('/treino?view=map'))
+    await waitFor(() => expect(reads()).toBe(4))
+    act(() => void go('/treino?puzzle=7'))
+    await waitFor(() => expect(reads()).toBe(5))
   })
 
   it('1 dia usa o singular e 0 diz que não há dia ainda', async () => {
