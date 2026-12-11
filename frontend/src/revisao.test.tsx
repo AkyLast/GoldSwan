@@ -1,11 +1,23 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Chessboard } from 'react-chessboard'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
 
-vi.mock('react-chessboard', () => ({ Chessboard: () => null }))
+vi.mock('react-chessboard', () => {
+  const calls: any[] = []
+  function ChessboardMock(props: any) {
+    calls.push(props.options)
+    return null
+  }
+  ;(ChessboardMock as any).calls = calls
+  return { Chessboard: ChessboardMock }
+})
+
+const lastOptions = () => ((Chessboard as any).calls as any[]).at(-1)
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.localStorage.clear()
 })
 
 const bar = () => screen.getByRole('meter', { name: /Avaliação da posição/ })
@@ -233,5 +245,102 @@ describe('Revisão: faixa de lances', () => {
     const details = screen.getByText('Lista completa').closest('details')!
     expect(details).not.toHaveAttribute('open')
     expect(within(details).getByRole('list', { name: 'Lances' })).toBeInTheDocument()
+  })
+})
+
+describe('Revisão: classes e setas no tabuleiro', () => {
+  const moves = [
+    gameMove({ ply: 1, san: 'e4', uci: 'e2e4', classification: null }),
+    gameMove({ ply: 2, san: 'e5', uci: 'e7e5', by_user: false, classification: null }),
+    gameMove({
+      ply: 3,
+      san: 'Qh5',
+      uci: 'd1h5',
+      classification: 'blunder',
+      best: { san: 'Nf3', uci: 'g1f3' },
+    }),
+    gameMove({ ply: 4, san: 'Nc6', uci: 'b8c6', by_user: false, classification: null }),
+    gameMove({ ply: 5, san: 'Bc4', uci: 'f1c4', classification: 'best' as unknown as 'mistake', best: { san: 'Bc4', uci: 'f1c4' } }),
+    gameMove({ ply: 6, san: 'Nf6', uci: 'g8f6', by_user: false, classification: null }),
+    gameMove({ ply: 7, san: 'Nf3', uci: 'g1f3', classification: 'inaccuracy', best: { san: 'd3', uci: 'd2d3' } }),
+  ]
+  const badge = () => document.querySelector<HTMLElement>('.board-badge')
+
+  it('lance classificado: selo na casa de destino e as duas casas com a cor da classe', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=5')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(badge()).toHaveAttribute('data-square', 'c4')
+    expect(badge()!.querySelector('.mark-best')).not.toBeNull()
+    const styles = lastOptions().squareStyles
+    expect(Object.keys(styles).sort()).toEqual(['c4', 'f1'])
+    expect(styles.c4.backgroundImage).toContain('--color-class-best')
+    expect(styles.c4.backgroundImage).toContain('35%')
+    expect(styles.f1.backgroundImage).toContain('--color-class-best')
+  })
+
+  it('cada classe usa a própria variável de cor', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=7')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(lastOptions().squareStyles.f3.backgroundImage).toContain('--color-class-inaccuracy')
+    expect(badge()!.querySelector('.mark-inaccuracy')).not.toBeNull()
+  })
+
+  it('lance sem classe: sem selo e com o realce simples de lance', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=2')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(badge()).toBeNull()
+    expect(lastOptions().squareStyles.e5.backgroundImage).toContain('--color-warning')
+  })
+
+  it('o selo vai para a casa certa com o tabuleiro virado para as pretas', async () => {
+    stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves }))
+    renderApp('/partidas/1?ply=5')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(lastOptions().boardOrientation).toBe('black')
+    expect(badge()).toHaveAttribute('data-square', 'c4')
+    expect(badge()!.style.left).toBe('75%')
+    expect(badge()!.style.top).toBe('37.5%')
+  })
+
+  it('o interruptor esconde selo e cores, volta ao realce de erro e lembra a escolha', async () => {
+    stubGame(gameDetail({ moves }))
+    const view = renderApp('/partidas/1?ply=3')
+    const toggle = await screen.findByRole('checkbox', { name: 'Mostrar classes no tabuleiro' })
+    expect(toggle).toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(badge()).toBeNull()
+    expect(lastOptions().squareStyles.h5.boxShadow).toContain('--color-danger')
+    expect(window.localStorage.getItem('treinador.mostrar-classes')).toBe('off')
+    view.unmount()
+    renderApp('/partidas/1?ply=3')
+    const again = await screen.findByRole('checkbox', { name: 'Mostrar classes no tabuleiro' })
+    expect(again).not.toBeChecked()
+    expect(badge()).toBeNull()
+    fireEvent.click(again)
+    expect(badge()).not.toBeNull()
+    expect(window.localStorage.getItem('treinador.mostrar-classes')).toBe('on')
+  })
+
+  it('erro em "antes do lance": seta verde do melhor e vermelha do lance jogado; depois do lance, nenhuma', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=3')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(lastOptions().arrows).toEqual([
+      { startSquare: 'g1', endSquare: 'f3', color: 'var(--color-arrow-best)' },
+      { startSquare: 'd1', endSquare: 'h5', color: 'var(--color-arrow-bad)' },
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
+    expect(lastOptions().arrows).toEqual([])
+  })
+
+  it('o melhor lance jogado não tem seta, e lance não classificado como erro não tem seta vermelha', async () => {
+    stubGame(gameDetail({ moves }))
+    renderApp('/partidas/1?ply=5')
+    await screen.findByText('Mostrar classes no tabuleiro')
+    expect(lastOptions().arrows).toEqual([])
   })
 })

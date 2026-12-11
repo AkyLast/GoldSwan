@@ -378,3 +378,31 @@ describe('esqueletos de carregamento', () => {
     expect(loading).toMatch(/\.skeleton-board[^{]*\{[^}]*aspect-ratio:\s*1/)
   })
 })
+
+describe('Selo de classe no tabuleiro', () => {
+  it('o contorno do selo passa de 3:1 sobre as duas cores de casa e o texto passa de 4,5:1 sobre o fundo branco', () => {
+    for (const square of ['color-board-light', 'color-board-dark']) {
+      expect(contrast(token('color-text'), token(square))).toBeGreaterThanOrEqual(3)
+    }
+    for (const id of ['brilliant', 'great', 'best', 'excellent', 'good']) {
+      expect(contrast(token(`color-class-${id}`), token('color-surface'))).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(contrast(token('color-danger'), token('color-surface'))).toBeGreaterThanOrEqual(4.5)
+    expect(css('games.css')).toMatch(/\.board-badge \.mark\s*\{[^}]*box-shadow:\s*0 0 0 1\.5px var\(--color-text\)/)
+  })
+
+  it('o selo não captura o clique da casa e os erros usam a cor de aviso e de perigo', () => {
+    expect(css('games.css')).toMatch(/\.board-badge\s*\{[^}]*pointer-events:\s*none/)
+    const tokens = css('tokens.css')
+    expect(tokens).toMatch(/--color-class-inaccuracy:\s*var\(--color-warning\)/)
+    expect(tokens).toMatch(/--color-class-mistake:\s*var\(--color-danger\)/)
+    expect(tokens).toMatch(/--color-class-blunder:\s*var\(--color-danger\)/)
+    expect(tokens).toMatch(/--color-arrow-best:\s*var\(--color-primary-strong\)/)
+    expect(tokens).toMatch(/--color-arrow-bad:\s*var\(--color-danger\)/)
+  })
+
+  it('toda classe tem variável de cor própria', () => {
+    const tokens = css('tokens.css')
+    for (const id of CLASS_ORDER) expect(tokens).toMatch(new RegExp(`--color-class-${id}:`))
+  })
+})

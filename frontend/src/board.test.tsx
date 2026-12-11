@@ -1,6 +1,6 @@
 import { render, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { Board } from './components/Board'
+import { Board, squarePosition } from './components/Board'
 
 // Sem mock: o que importa aqui é o DOM que a biblioteca (react-chessboard + dnd-kit) gera de verdade.
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
@@ -56,5 +56,42 @@ describe('Board com lances (árvore de aberturas)', () => {
     rerender(<Board fen={afterE4} orientation="white" label="x" onMove={() => {}} />)
     await waitFor(() => expect(getByLabelText('peão branco em e4')).toBeInTheDocument())
     await waitFor(() => expect(container.querySelectorAll('[tabindex="0"]')).toHaveLength(0))
+  })
+})
+
+describe('Board: selo de classe sobre a casa de destino', () => {
+  it('calcula a casa nas duas orientações', () => {
+    expect(squarePosition('a1', 'white')).toEqual({ left: 0, top: 87.5 })
+    expect(squarePosition('h8', 'white')).toEqual({ left: 87.5, top: 0 })
+    expect(squarePosition('e4', 'white')).toEqual({ left: 50, top: 50 })
+    expect(squarePosition('a1', 'black')).toEqual({ left: 87.5, top: 0 })
+    expect(squarePosition('h8', 'black')).toEqual({ left: 0, top: 87.5 })
+    expect(squarePosition('e4', 'black')).toEqual({ left: 37.5, top: 37.5 })
+  })
+
+  it('põe o selo no canto superior direito da casa, sem tocar nas peças', async () => {
+    const { container, rerender } = render(
+      <Board fen={START} orientation="white" label="Posição" badge={{ square: 'e4', classification: 'blunder' }} />,
+    )
+    await waitFor(() => expect(container.querySelectorAll('[data-piece]')).toHaveLength(32))
+    const badge = container.querySelector<HTMLElement>('.board-badge')!
+    expect(badge).toHaveAttribute('aria-hidden', 'true')
+    expect(badge.style.left).toBe('62.5%')
+    expect(badge.style.top).toBe('50%')
+    expect(badge.querySelector('.mark-blunder')).not.toBeNull()
+    expect(badge.parentElement).toBe(container.querySelector('.board'))
+
+    rerender(<Board fen={START} orientation="black" label="Posição" badge={{ square: 'e4', classification: 'blunder' }} />)
+    const flipped = container.querySelector<HTMLElement>('.board-badge')!
+    expect(flipped.style.left).toBe('50%')
+    expect(flipped.style.top).toBe('37.5%')
+    expect(container.querySelectorAll('[data-piece]')).toHaveLength(32)
+  })
+
+  it('sem selo não desenha nada e uma classe desconhecida vira neutra', () => {
+    const { container, rerender } = render(<Board fen={START} orientation="white" label="Posição" />)
+    expect(container.querySelector('.board-badge')).toBeNull()
+    rerender(<Board fen={START} orientation="white" label="Posição" badge={{ square: 'a1', classification: 'zzz' }} />)
+    expect(container.querySelector('.board-badge .mark-unknown')).not.toBeNull()
   })
 })

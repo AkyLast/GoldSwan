@@ -520,6 +520,21 @@ a.button-secondary:hover {
   }
 }
 
+.board-badge {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  transform: translate(-100%, 0);
+  pointer-events: none;
+}
+
+.board-badge .mark {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 3px;
+  box-shadow: 0 0 0 1.5px var(--color-text);
+}
+
 /* Seletor de promoção: cobre o tabuleiro, sem depender só de cor (peça desenhada e nome escrito). */
 .board {
   position: relative;

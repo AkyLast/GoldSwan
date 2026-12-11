@@ -3,11 +3,40 @@ import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import type { Color } from '../api/types'
 import { describePosition } from '../chess'
+import { classInfo } from '../classes'
+import { ClassificationMark } from './ClassificationMark'
 import { PromotionPicker, type PromotionPiece } from './PromotionPicker'
 
 export interface SquareHighlight {
   square: string
-  tone: 'move' | 'error'
+  tone: 'move' | 'error' | 'class'
+  /** Com tone 'class': id da classe do lance, que dá a cor do realce. */
+  classification?: string
+}
+
+export interface BoardBadge {
+  square: string
+  classification: string
+}
+
+export interface BoardArrow {
+  from: string
+  to: string
+  role: 'best' | 'bad'
+}
+
+const ARROW_COLOR: Record<BoardArrow['role'], string> = {
+  best: 'var(--color-arrow-best)',
+  bad: 'var(--color-arrow-bad)',
+}
+
+/** Posição da casa em porcentagem do tabuleiro (canto superior esquerdo), nas duas orientações. */
+export function squarePosition(square: string, orientation: Color): { left: number; top: number } {
+  const file = square.charCodeAt(0) - 97
+  const rank = Number(square[1])
+  const column = orientation === 'white' ? file : 7 - file
+  const row = orientation === 'white' ? 8 - rank : rank - 1
+  return { left: column * 12.5, top: row * 12.5 }
 }
 
 interface BoardProps {
@@ -16,6 +45,10 @@ interface BoardProps {
   highlights?: SquareHighlight[]
   /** Seta do melhor lance. */
   arrow?: { from: string; to: string }
+  /** Setas com papel (melhor lance, lance ruim); somam-se a `arrow`. */
+  arrows?: BoardArrow[]
+  /** Selo da classe no canto superior direito da casa. */
+  badge?: BoardBadge
   /** Contexto lido antes da posição, ex.: "Posição antes de 3... Nf6". */
   label: string
   /** Com ele o tabuleiro aceita lances (arrastar ou clicar origem e destino). */
@@ -85,12 +118,12 @@ export function tidyBoardDom(root: HTMLElement) {
   }
 }
 
-const HIGHLIGHT: Record<SquareHighlight['tone'], CSSProperties> = {
+const HIGHLIGHT: Record<'move' | 'error', CSSProperties> = {
   move: tint('--color-warning', 45),
   error: { ...tint('--color-danger', 35), boxShadow: 'inset 0 0 0 3px var(--color-danger)' },
 }
 
-export function Board({ fen, orientation, highlights = [], arrow, label, onMove }: BoardProps) {
+export function Board({ fen, orientation, highlights = [], arrow, arrows = [], badge, label, onMove }: BoardProps) {
   // O id entra em seletores da biblioteca: só letras e números.
   const id = `board${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -150,8 +183,12 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
   }, [interactive])
 
   const squareStyles: Record<string, CSSProperties> = Object.fromEntries(
-    highlights.map((h) => [h.square, HIGHLIGHT[h.tone]]),
+    highlights.map((h) => [
+      h.square,
+      h.tone === 'class' ? tint(`--color-class-${classInfo(h.classification ?? '').id}`, 35) : HIGHLIGHT[h.tone],
+    ]),
   )
+  const allArrows: BoardArrow[] = [...(arrow ? [{ ...arrow, role: 'best' as const }] : []), ...arrows]
   if (selected) squareStyles[selected] = { ...squareStyles[selected], ...SELECTED }
   for (const { to } of targets) squareStyles[to] = { ...squareStyles[to], ...TARGET }
 
@@ -186,12 +223,24 @@ export function Board({ fen, orientation, highlights = [], arrow, label, onMove 
             alphaNotationStyle: { ...NOTATION, bottom: 1, right: 2 },
             numericNotationStyle: { ...NOTATION, top: 2, left: 2 },
             squareStyles,
-            arrows: arrow
-              ? [{ startSquare: arrow.from, endSquare: arrow.to, color: 'var(--color-primary-strong)' }]
-              : [],
+            arrows: allArrows.map((item) => ({
+              startSquare: item.from,
+              endSquare: item.to,
+              color: ARROW_COLOR[item.role],
+            })),
           }}
         />
       </div>
+      {badge && (
+        <span
+          className="board-badge"
+          aria-hidden="true"
+          data-square={badge.square}
+          style={{ left: `${squarePosition(badge.square, orientation).left + 12.5}%`, top: `${squarePosition(badge.square, orientation).top}%` }}
+        >
+          <ClassificationMark classification={badge.classification} />
+        </span>
+      )}
       {pending && (
         <PromotionPicker
           color={fen.split(' ')[1] === 'w' ? 'white' : 'black'}

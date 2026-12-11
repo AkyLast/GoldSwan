@@ -24,6 +24,11 @@
   --color-class-excellent: #3d6b17;
   --color-class-good: #5e5c55;
   --color-class-unknown: #5e5c55;
+  --color-class-inaccuracy: var(--color-warning);
+  --color-class-mistake: var(--color-danger);
+  --color-class-blunder: var(--color-danger);
+  --color-arrow-best: var(--color-primary-strong);
+  --color-arrow-bad: var(--color-danger);
   /* Barra de avaliação: a cor de cada lado é a da peça (texto >= 4,5:1 nos dois). */
   --color-eval-white: #ffffff;
   --color-eval-black: #2a2926;

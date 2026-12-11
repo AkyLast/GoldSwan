@@ -10,7 +10,7 @@ import {
   notation,
   uciSquares,
 } from '../chess'
-import { Board, type SquareHighlight } from '../components/Board'
+import { Board, type BoardArrow, type SquareHighlight } from '../components/Board'
 import { Card } from '../components/Card'
 import { ClassificationMark } from '../components/ClassificationMark'
 import { EvalBar } from '../components/EvalBar'
@@ -25,6 +25,8 @@ import { PageHeader } from '../components/PageHeader'
 import { ChartLegend, WinChart } from '../components/WinChart'
 import { formatDateTime, formatNumber } from '../format'
 import { useGame } from '../hooks/useGame'
+import { useShowClasses } from '../hooks/useShowClasses'
+import { ERROR_CLASSES, isClassId } from '../classes'
 
 const OWN_KEYS = 'a[href], button, input, select, textarea, summary, [contenteditable]'
 const SHORTCUT_AREAS = '.game-board, .chart, .move-list, .move-strip'
@@ -185,12 +187,26 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
       ? move.fen_before
       : move.fen_after
   const shownEval = !analyzed ? null : move ? (showBefore ? move.eval_before : move.eval_after) : { cp: 0, mate: null }
-  const tone: SquareHighlight['tone'] = move?.classification ? 'error' : 'move'
-  const highlights = move
-    ? Object.values(uciSquares(move.uci)).map((square) => ({ square, tone }))
+  const [showClasses, setShowClasses] = useShowClasses()
+  const classified = Boolean(move?.classification) && showClasses
+  const tone: SquareHighlight['tone'] = classified ? 'class' : move?.classification ? 'error' : 'move'
+  const highlights: SquareHighlight[] = move
+    ? Object.values(uciSquares(move.uci)).map((square) => ({
+        square,
+        tone,
+        classification: classified ? (move.classification ?? undefined) : undefined,
+      }))
     : []
   const bestArrow =
     move?.best && showBefore && move.best.uci !== move.uci ? uciSquares(move.best.uci) : undefined
+  const badArrows: BoardArrow[] =
+    move && showBefore && isClassId(move.classification) && ERROR_CLASSES.includes(move.classification)
+      ? [{ ...uciSquares(move.uci), role: 'bad' }]
+      : []
+  const badge =
+    move && classified && move.classification
+      ? { square: uciSquares(move.uci).to, classification: move.classification }
+      : undefined
   const boardLabel = !move
     ? 'Posição inicial'
     : `Posição ${showBefore ? 'antes' : 'depois'} de ${notation(move)}`
@@ -253,10 +269,21 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                   orientation={game.color}
                   highlights={highlights}
                   arrow={bestArrow}
+                  arrows={badArrows}
+                  badge={badge}
                   label={boardLabel}
                 />
               </div>
             </div>
+
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={showClasses}
+                onChange={(event) => setShowClasses(event.target.checked)}
+              />
+              <span>Mostrar classes no tabuleiro</span>
+            </label>
 
             <div className="board-caption">
               <span>{boardLabel}</span>
