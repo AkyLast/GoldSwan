@@ -254,6 +254,7 @@ export function actionHref(action: TipAction | null): string | null {
 const COLOR_NAME: Record<string, string> = { white: 'brancas', black: 'pretas' }
 const pct = (value: number) => `${formatNumber(value * 100)}%`
 const num = (value: number) => formatNumber(value)
+const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 type Format = (value: number) => string
 const FACTS: [field: string, label: string, format: Format][] = [
@@ -263,8 +264,8 @@ const FACTS: [field: string, label: string, format: Format][] = [
   ['user_moves', 'Lances seus', num],
   ['errors', 'Erros', num],
   ['errors_per_game', 'Erros por partida', num],
-  ['avg_loss_per_move', 'Perda média por lance (pontos)', num],
-  ['avg_loss_per_error', 'Perda média por erro (pontos)', num],
+  ['avg_loss_per_move', 'Perda média por lance (pontos)', oneDecimal],
+  ['avg_loss_per_error', 'Perda média por erro (pontos)', oneDecimal],
   ['share_of_errors', 'Parte dos seus erros', pct],
   ['share_of_puzzles', 'Parte dos seus puzzles', pct],
   ['puzzles', 'Puzzles', num],
@@ -281,7 +282,7 @@ const FACTS: [field: string, label: string, format: Format][] = [
   ['deviations', 'Desvios', num],
   ['deviation_rate', 'Taxa de desvio', pct],
   ['move_number', 'Lance nº', num],
-  ['loss', 'Perda (pontos)', num],
+  ['loss', 'Perda (pontos)', oneDecimal],
   ['win_chance_before', 'Chance de vitória antes', (v) => `${num(v)}%`],
   ['win_chance_after', 'Chance de vitória depois', (v) => `${num(v)}%`],
 ]
@@ -292,6 +293,9 @@ export interface StatFact {
   /** O número que sustenta a dica (não um volume como "Lances seus"). */
   highlight?: boolean
 }
+
+/** Menos tentativas que isto e a taxa de acerto não é destaque. */
+const MIN_SAMPLE = 10
 
 const HIGHLIGHT_ORDER = [
   'avg_loss_per_error',
@@ -336,7 +340,10 @@ export function describeStat(key: string, stat: Record<string, unknown>): StatVi
   else if (kind === 'kp') title = 'Posição-chave'
 
   const facts: StatFact[] = []
-  const main = HIGHLIGHT_ORDER.find((field) => typeof stat[field] === 'number' && Number.isFinite(stat[field]))
+  const present = (field: string) => typeof stat[field] === 'number' && Number.isFinite(stat[field])
+  // Uma taxa de acerto com poucas tentativas não sustenta nada: o número que importa é quantas foram.
+  const smallSample = present('accuracy') && present('attempts') && (stat.attempts as number) < MIN_SAMPLE
+  const main = HIGHLIGHT_ORDER.filter((field) => !(smallSample && field === 'accuracy')).find(present) ?? (smallSample ? 'attempts' : undefined)
   for (const [field, label, format] of FACTS) {
     const value = stat[field]
     if (typeof value === 'number' && Number.isFinite(value))

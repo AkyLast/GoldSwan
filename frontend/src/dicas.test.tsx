@@ -1278,8 +1278,22 @@ describe('Dicas: número em destaque por tipo de estatística', () => {
   it('trilha: a perda média por erro; abertura: o aproveitamento; puzzles: a taxa de acerto', () => {
     expect(main('trail.middlegame.hanging', { puzzles: 18, avg_loss_per_error: 39.6 })?.label).toBe('Perda média por erro (pontos)')
     expect(main('opening.white.queens-gambit-accepted', { games: 40, score: 0.4125 })).toMatchObject({ label: 'Aproveitamento', value: '41,25%' })
-    expect(main('puzzles', { attempts: 2, correct: 1, accuracy: 0.5 })).toMatchObject({ label: 'Taxa de acerto', value: '50%' })
+    expect(main('puzzles', { attempts: 12, correct: 6, accuracy: 0.5 })).toMatchObject({ label: 'Taxa de acerto', value: '50%' })
     expect(main('kp.1', { move_number: 14, loss: 16.7 })).toMatchObject({ label: 'Perda (pontos)' })
+  })
+
+  it('perdas médias e perda mostram sempre uma casa decimal', () => {
+    expect(main('phase.middlegame', { avg_loss_per_move: 6 })).toMatchObject({ value: '6,0' })
+    expect(main('trail.middlegame.hanging', { avg_loss_per_error: 40 })).toMatchObject({ value: '40,0' })
+    expect(main('kp.1', { move_number: 14, loss: 17 })).toMatchObject({ value: '17,0' })
+  })
+
+  it('taxa de acerto com menos de 10 tentativas não é destaque: o destaque é o número de tentativas', () => {
+    expect(main('puzzles', { attempts: 2, correct: 0, accuracy: 0 })).toMatchObject({ label: 'Tentativas', value: '2' })
+    expect(main('puzzles', { attempts: 9, correct: 4, accuracy: 0.44 })?.label).toBe('Tentativas')
+    expect(main('puzzles', { attempts: 10, correct: 5, accuracy: 0.5 })?.label).toBe('Taxa de acerto')
+    expect(main('x', { attempts: 2, accuracy: 0, score: 0.5 })?.label).toBe('Aproveitamento')
+    expect(describeStat('puzzles', { attempts: 2, accuracy: 0 }).facts.filter((fact) => fact.highlight)).toHaveLength(1)
   })
 
   it('com vários números de peso, a ordem de preferência decide', () => {
