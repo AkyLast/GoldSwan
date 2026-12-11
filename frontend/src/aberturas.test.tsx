@@ -191,7 +191,7 @@ describe('Aberturas: árvore', () => {
     const calls = stubApi()
     renderApp('/aberturas?color=white&line=')
 
-    const played = await screen.findByRole('list', { name: 'Lances jogados' })
+    const played = await screen.findByRole('table', { name: 'Lances jogados' })
     expect(within(played).getByText('Fora da base')).toBeInTheDocument()
     expect(within(played).getByText(/51,8% \(3 partidas analisadas\)/)).toBeInTheDocument()
     expect(within(played).getByText(/nenhuma partida analisada/)).toBeInTheDocument()
@@ -211,7 +211,7 @@ describe('Aberturas: árvore', () => {
   it('aceita lance jogado no tabuleiro e ignora lance ilegal', async () => {
     stubApi()
     renderApp('/aberturas?color=white&line=')
-    await screen.findByRole('list', { name: 'Lances jogados' })
+    await screen.findByRole('table', { name: 'Lances jogados' })
 
     act(() => {
       expect(board().onPieceDrop({ sourceSquare: 'e2', targetSquare: 'e5' })).toBe(false)
@@ -232,7 +232,7 @@ describe('Aberturas: árvore', () => {
   it('mostra o tabuleiro com a orientação de quem joga de pretas', async () => {
     stubApi()
     renderApp('/aberturas?color=black&line=')
-    await screen.findByRole('list', { name: 'Lances jogados' })
+    await screen.findByRole('table', { name: 'Lances jogados' })
     expect(board().boardOrientation).toBe('black')
   })
 
@@ -249,11 +249,11 @@ describe('Aberturas: árvore', () => {
       return undefined
     })
     renderApp('/aberturas?color=white&line=')
-    const played = await screen.findByRole('list', { name: 'Lances jogados' })
+    const played = await screen.findByRole('table', { name: 'Lances jogados' })
 
     fireEvent.click(within(played).getByRole('button', { name: '1. e4' }))
     // A lista da posição anterior não fica na tela enquanto a nova carrega.
-    expect(screen.queryByRole('list', { name: 'Lances jogados' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'Lances jogados' })).not.toBeInTheDocument()
     await waitFor(() => expect(release).toBeDefined())
 
     act(() => void navigate('/aberturas?color=white&line=e2e4,e7e5'))
@@ -284,7 +284,7 @@ describe('Aberturas: árvore', () => {
     expect(await screen.findByText('Falhou aqui.')).toBeInTheDocument()
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    expect(await screen.findByRole('list', { name: 'Lances jogados' })).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Lances jogados' })).toBeInTheDocument()
   })
 
   it('liga as partidas e os exemplos ao lance certo, inclusive sem lance seguinte', async () => {
@@ -469,7 +469,7 @@ describe('Período com as datas trocadas', () => {
     await screen.findByText('Período inválido')
 
     fireEvent.change(screen.getByLabelText('Até'), { target: { value: '2026-12-01' } })
-    expect(await screen.findByRole('list', { name: 'Lances jogados' })).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Lances jogados' })).toBeInTheDocument()
     expect(screen.queryByText('Período inválido')).not.toBeInTheDocument()
     const sent = calls.find((c) => c.path === '/api/openings/position')!
     expect([sent.params.get('from'), sent.params.get('to')]).toEqual(['2026-06-01', '2026-12-01'])
@@ -541,7 +541,7 @@ describe('Aberturas: repertório', () => {
       call.path === '/api/openings/position' ? position({ user_to_move: false }) : undefined,
     )
     renderApp('/aberturas?color=black&line=')
-    await screen.findByRole('list', { name: 'Lances jogados' })
+    await screen.findByRole('table', { name: 'Lances jogados' })
     expect(screen.queryByRole('button', { name: /repertório/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Seu repertório' })).not.toBeInTheDocument()
   })

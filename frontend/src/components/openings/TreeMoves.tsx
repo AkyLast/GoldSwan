@@ -1,9 +1,9 @@
 import type { Position, TreeMove } from '../../api/types'
 import { formatChance } from '../../chess'
-import { formatCount } from '../../format'
+import { formatCount, formatScore } from '../../format'
 import { plyNotation } from '../../openingParams'
 import { Card } from '../Card'
-import { TheoryBadge, recordText } from './shared'
+import { ResultBar, TheoryBadge, recordText } from './shared'
 
 interface TreeMovesProps {
   position: Position
@@ -27,7 +27,7 @@ export function TreeMoves({ position, filtered, ...actions }: TreeMovesProps) {
         {played.length === 0 ? (
           <p className="empty">Nenhuma partida seguiu daqui{scope}.</p>
         ) : (
-          <MoveItems label="Lances jogados" moves={played} {...actions} />
+          <MoveTable label="Lances jogados" moves={played} {...actions} />
         )}
       </Card>
       {unplayed.length > 0 && (
@@ -43,6 +43,104 @@ export function TreeMoves({ position, filtered, ...actions }: TreeMovesProps) {
         </Card>
       )}
     </>
+  )
+}
+
+function MoveTable({
+  label,
+  moves,
+  ply,
+  saving,
+  onPlay,
+  onMark,
+  onShowGames,
+}: Omit<TreeMovesProps, 'position' | 'filtered'> & { label: string; moves: TreeMove[] }) {
+  return (
+    <div className="tree-table-wrap">
+      <table className="data-table tree-table" aria-label={label}>
+        <thead>
+          <tr>
+            <th scope="col">Lance</th>
+            <th scope="col" className="tree-col-games">
+              Partidas
+            </th>
+            <th scope="col">Vitórias, empates e derrotas</th>
+            <th scope="col">Aproveitamento</th>
+            <th scope="col">Na base</th>
+            <th scope="col" className="tree-eval" aria-hidden="true" />
+            <th scope="col">
+              <span className="visually-hidden">Ações</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {moves.map((move) => {
+            const text = plyNotation(ply, move.san)
+            return (
+              <tr key={move.uci}>
+                <th scope="row" className="tree-col-move">
+                  <button
+                    type="button"
+                    className="button button-secondary tree-move-play"
+                    onClick={() => onPlay?.(move.uci)}
+                    disabled={!onPlay}
+                    title={move.opening ? `${move.opening.name}. Ver a posição depois deste lance` : 'Ver a posição depois deste lance'}
+                  >
+                    {text}
+                  </button>
+                  {move.in_repertoire && <span className="badge">No repertório</span>}
+                </th>
+                <td className="tree-col-games">
+                  <span className="tree-label" aria-hidden="true">
+                    Partidas:{' '}
+                  </span>
+                  {move.games.toLocaleString('pt-BR')}
+                </td>
+                <td className="tree-col-bar">
+                  <ResultBar wins={move.wins} draws={move.draws} losses={move.losses} />
+                </td>
+                <td className="tree-col-score">
+                  <span>{formatScore(move.score)}</span>
+                  <span className="support" aria-hidden="true">
+                    {move.avg_win_chance === null ? 'Chance —' : `Chance ${formatChance(move.avg_win_chance)}`}
+                  </span>
+                  <span className="visually-hidden">
+                    {move.avg_win_chance === null
+                      ? 'Chance média de vitória: — (nenhuma partida analisada)'
+                      : `Chance média de vitória: ${formatChance(move.avg_win_chance)} (${formatCount(move.analyzed_games, 'partida analisada', 'partidas analisadas')})`}
+                  </span>
+                </td>
+                <td className="tree-col-theory">
+                  <TheoryBadge inTheory={move.in_theory} />
+                </td>
+                <td className="tree-eval" aria-hidden="true" />
+                <td className="tree-col-actions">
+                  <button
+                    type="button"
+                    className="button button-link"
+                    aria-label={`Ver partidas com ${text}`}
+                    onClick={() => onShowGames(move.uci)}
+                  >
+                    Ver partidas
+                  </button>
+                  {onMark && !move.in_repertoire && (
+                    <button
+                      type="button"
+                      className="button button-link"
+                      aria-label={`Marcar no repertório: ${text}`}
+                      onClick={() => onMark(move.uci)}
+                      disabled={saving}
+                    >
+                      Marcar no repertório
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
 

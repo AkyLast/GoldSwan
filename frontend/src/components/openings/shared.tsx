@@ -38,12 +38,32 @@ export function RequestError({
   )
 }
 
-export function resultsText({ wins, draws, losses }: ResultCount): string {
+export function resultsText({ wins, draws, losses }: Pick<ResultCount, 'wins' | 'draws' | 'losses'>): string {
   return [
     formatCount(wins, 'vitória', 'vitórias'),
     formatCount(draws, 'empate', 'empates'),
     formatCount(losses, 'derrota', 'derrotas'),
   ].join(', ')
+}
+
+export function ResultBar({ wins, draws, losses }: Pick<ResultCount, 'wins' | 'draws' | 'losses'>) {
+  const total = wins + draws + losses
+  const share = (value: number) => (total === 0 ? 0 : (value / total) * 100)
+  return (
+    <div className="result-bar">
+      <span className="visually-hidden">{resultsText({ wins, draws, losses })}</span>
+      <span className="result-track" aria-hidden="true">
+        <span className="result-win" style={{ width: `${share(wins)}%` }} />
+        <span className="result-draw" style={{ width: `${share(draws)}%` }} />
+        <span className="result-loss" style={{ width: `${share(losses)}%` }} />
+      </span>
+      <span className="result-numbers" aria-hidden="true">
+        <span>{wins} V</span>
+        <span>{draws} E</span>
+        <span>{losses} D</span>
+      </span>
+    </div>
+  )
 }
 
 export function recordText(record: ResultCount & { score: number | null }): string {

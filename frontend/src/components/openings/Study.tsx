@@ -192,23 +192,25 @@ export function Study({ color, filters, position, move, page, version, observe }
                   onRemove={unmark}
                 />
               )}
-
-              <TreeMoves
-                position={data}
-                ply={ply}
-                filtered={Object.keys(filters).length > 0}
-                saving={repertoire.saving}
-                onPlay={canAdvance ? advance : undefined}
-                onMark={canMark && data.user_to_move ? mark : undefined}
-                onShowGames={(uci) => {
-                  setGamesParam('move', uci)
-                  document.getElementById('partidas-da-posicao')?.scrollIntoView?.()
-                }}
-              />
             </>
           )}
         </div>
       </div>
+
+      {data && (
+        <TreeMoves
+          position={data}
+          ply={ply}
+          filtered={Object.keys(filters).length > 0}
+          saving={repertoire.saving}
+          onPlay={canAdvance ? advance : undefined}
+          onMark={canMark && data.user_to_move ? mark : undefined}
+          onShowGames={(uci) => {
+            setGamesParam('move', uci)
+            document.getElementById('partidas-da-posicao')?.scrollIntoView?.()
+          }}
+        />
+      )}
 
       {data && <TheoryExits exits={data.theory_exits} games={data.stats.games} />}
 

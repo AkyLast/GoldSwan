@@ -30,6 +30,9 @@
   --color-arrow-best: var(--color-primary-strong);
   --color-arrow-bad: var(--color-danger);
   /* Barra de avaliação: a cor de cada lado é a da peça (texto >= 4,5:1 nos dois). */
+  --color-result-win: var(--color-primary);
+  --color-result-draw: var(--color-disabled);
+  --color-result-loss: var(--color-danger);
   --color-eval-white: #ffffff;
   --color-eval-black: #2a2926;
   --color-board-dark: #769656;
