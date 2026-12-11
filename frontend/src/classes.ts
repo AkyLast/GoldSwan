@@ -118,6 +118,9 @@ export const API_CLASS_ORDER: ClassId[] = [
   'blunder',
 ]
 
+/** Classes de erro com a análise completa: a oportunidade perdida entra entre a imprecisão e o erro. */
+export const ERROR_CLASSES_V2: ClassId[] = ['inaccuracy', 'missed_opportunity', 'mistake', 'blunder']
+
 /** As três que os dados atuais já trazem. */
 export const ERROR_CLASSES: ClassId[] = ['inaccuracy', 'mistake', 'blunder']
 
@@ -128,6 +131,16 @@ export const NEUTRAL: ClassInfo = {
   symbol: '·',
   shape: 'dot',
   description: 'Uma classe que esta versão do app ainda não reconhece.',
+}
+
+/** A classe do lance em toda a revisão: a da etapa 9 (`move_class`) e, sem ela, a de erro (`classification`). */
+export function moveClassOf(move: { move_class?: string | null; classification: string | null }): string | null {
+  return move.move_class ?? move.classification
+}
+
+/** A classe mostrada em marcas e gráfico: só lances de erro são marcados, com o nome da classe completa. */
+export function markClassOf(move: { move_class?: string | null; classification: string | null }): string | null {
+  return move.classification ? moveClassOf(move) : null
 }
 
 export function isClassId(value: unknown): value is ClassId {

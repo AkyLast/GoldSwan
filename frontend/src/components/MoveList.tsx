@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { GameMove } from '../api/types'
-import { classInfo } from '../classes'
+import { classInfo, markClassOf } from '../classes'
 import { ClassificationMark } from './ClassificationMark'
 
 interface MoveListProps {
@@ -34,7 +34,7 @@ export function MoveList({ moves, selectedPly, onSelect }: MoveListProps) {
           {(['white', 'black'] as const).map((color) => {
             const move = moves.find((m) => m.move_number === number && m.color === color)
             if (!move) return <span key={color} />
-            const mark = move.classification
+            const mark = markClassOf(move)
             return (
               <button
                 key={color}

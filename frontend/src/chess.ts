@@ -39,6 +39,21 @@ export function errorCounts({ inaccuracies, mistakes, blunders }: NonNullable<Ga
   }
 }
 
+/** O resumo dos erros do usuário: com a análise completa vem de `review.counts` (as quatro classes de erro), senão de `errors`. */
+export function errorSummary(
+  errors: NonNullable<GameItem['errors']>,
+  review?: { available: boolean; counts: { user: Partial<Record<string, number>> } | null },
+): string {
+  const user = review?.available ? review.counts?.user : null
+  if (!user) return Object.values(errorCounts(errors)).join(', ')
+  return [
+    formatCount(user.inaccuracy ?? 0, 'imprecisão', 'imprecisões'),
+    formatCount(user.missed_opportunity ?? 0, 'oportunidade perdida', 'oportunidades perdidas'),
+    formatCount(user.mistake ?? 0, 'erro', 'erros'),
+    formatCount(user.blunder ?? 0, 'capivarada', 'capivaradas'),
+  ].join(', ')
+}
+
 /** "3... Nf6" ou "4. Qxf7#" */
 export function notation(move: Pick<GameMove, 'move_number' | 'color' | 'san'>): string {
   return `${move.move_number}${move.color === 'white' ? '.' : '...'} ${move.san}`

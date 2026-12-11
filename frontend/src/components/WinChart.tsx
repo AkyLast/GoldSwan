@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { GameMove } from '../api/types'
 import { notation } from '../chess'
-import { classInfo, ERROR_CLASSES, type ClassId } from '../classes'
+import { classInfo, markClassOf, ERROR_CLASSES, type ClassId } from '../classes'
 
 const HEIGHT = 140
 // A margem esquerda deixa o marcador do ply 0 (raio 7) fora do rótulo "50%" do eixo.
@@ -21,7 +21,7 @@ const oneDecimal = (value: number) =>
 function describe(moves: GameMove[], ply: number): string {
   const move = moves[ply - 1]
   if (!move) return 'Posição inicial'
-  const mark = move.classification ? `, ${classInfo(move.classification).label}` : ''
+  const mark = markClassOf(move) ? `, ${classInfo(markClassOf(move)).label}` : ''
   const chance =
     move.user_win_chance_after === null
       ? ''
@@ -126,7 +126,7 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
             move.user_win_chance_after !== null && (
               <Marker
                 key={move.ply}
-                classification={move.classification}
+                classification={markClassOf(move)!}
                 cx={x(move.ply)}
                 cy={y(move.user_win_chance_after)}
               />

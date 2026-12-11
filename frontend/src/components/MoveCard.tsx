@@ -1,4 +1,5 @@
 import type { Color, Evaluation, GameMove } from '../api/types'
+import { moveClassOf } from '../classes'
 import { notation } from '../chess'
 import { flipEval, formatEval } from '../evaluation'
 import { arrowSpokenText, moveSentences, type ArrowLegend } from '../moveText'
@@ -28,7 +29,7 @@ export function MoveCard({ move, analyzed, userColor, shownEval, arrows, showing
     <div className="stack move-card">
       <div className="move-card-head">
         <strong className="move-card-san">{notation(move)}</strong>
-        {move.classification && <ClassificationMark classification={move.classification} showLabel />}
+        {moveClassOf(move) && <ClassificationMark classification={moveClassOf(move)!} showLabel />}
         {chip && (
           <span className="eval-chip" title={`Avaliação do motor ${when} do lance, do seu ponto de vista`}>
             <span className="visually-hidden">{`Avaliação do motor ${when} do lance, do seu ponto de vista: `}</span>

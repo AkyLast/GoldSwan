@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { getPuzzles } from '../api/client'
 import type { GameDetail, GameItem, GameMove } from '../api/types'
-import { classInfo } from '../classes'
+import { classInfo, markClassOf } from '../classes'
 import { notation } from '../chess'
 import { formatCount } from '../format'
 import { useResource } from '../hooks/useResource'
@@ -92,7 +92,7 @@ export function SummaryPanel({ game, moves, review, classRules, analyzed, onPick
               <li key={move.ply}>
                 <button type="button" className="button button-secondary" onClick={() => onPick(move.ply)}>
                   <span>{notation(move)}</span>
-                  <span>{classInfo(move.classification).label}</span>
+                  <span>{classInfo(markClassOf(move)).label}</span>
                   <span>−{oneDecimal(move.win_chance_loss ?? 0)}</span>
                 </button>
               </li>

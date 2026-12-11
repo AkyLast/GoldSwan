@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { MemoryRouter, useLocation } from 'react-router'
 import { App } from './App'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { markClassOf, moveClassOf } from './classes'
 import { classCounts, criticalMoments, openingSentence, phaseLosses } from './summary'
 import { gameDetail, gameItem, gameMove, renderApp, stubGame } from './test/revisao'
 
@@ -449,5 +450,73 @@ describe('Revisão: lista do gráfico', () => {
     await screen.findByRole('tablist')
     expect(await screen.findByText(/sua chance 25,0%/)).toBeInTheDocument()
     expect(screen.queryByText(/sua chance 25%/)).toBeNull()
+  })
+})
+
+describe('Revisão: a mesma classe em todo lugar (move_class com plano B em classification)', () => {
+  const v2 = [
+    gameMove({ ply: 1, san: 'e4', phase: 'opening', classification: null, move_class: 'best', win_chance_loss: 0 }),
+    gameMove({ ply: 2, san: 'Qh5', phase: 'opening', classification: 'inaccuracy', move_class: 'missed_opportunity', win_chance_loss: 12 }),
+    gameMove({ ply: 3, san: 'Bc4', phase: 'middlegame', classification: 'blunder', move_class: 'blunder', win_chance_loss: 33 }),
+  ]
+  const review = {
+    available: true,
+    counts: {
+      user: { brilliant: 0, great: 0, best: 1, excellent: 0, good: 0, inaccuracy: 0, missed_opportunity: 1, mistake: 0, blunder: 1 },
+      opponent: {},
+    },
+  }
+  const detail = gameDetail({ moves: v2, review, class_rules: { order: ['best', 'missed_opportunity', 'blunder'] }, game: gameItem({ errors: { inaccuracies: 1, mistakes: 0, blunders: 1 } }) })
+
+  it('markClassOf e moveClassOf: move_class vence; sem ela vale classification; só erros são marcados', () => {
+    expect(moveClassOf({ move_class: 'missed_opportunity', classification: 'inaccuracy' })).toBe('missed_opportunity')
+    expect(moveClassOf({ move_class: undefined, classification: 'mistake' })).toBe('mistake')
+    expect(moveClassOf({ move_class: null, classification: null })).toBeNull()
+    expect(moveClassOf({ move_class: 'best', classification: null })).toBe('best')
+    expect(markClassOf({ move_class: 'best', classification: null })).toBeNull()
+    expect(markClassOf({ move_class: 'missed_opportunity', classification: 'inaccuracy' })).toBe('missed_opportunity')
+    expect(markClassOf({ classification: 'mistake' })).toBe('mistake')
+  })
+
+  it('momentos críticos, faixa, lista e cartão chamam o lance pelo mesmo nome da tabela', async () => {
+    stubGame(detail)
+    renderApp('/partidas/1?tab=resumo')
+    await screen.findByRole('tablist')
+    const moment = document.querySelector('.critical-moments li:nth-child(2) button')!
+    expect(moment.textContent).toContain('Oportunidade perdida')
+    expect(moment.textContent).not.toContain('Imprecisão')
+    const chip = document.querySelector('.move-strip-list button[aria-label*="Qh5"]')!
+    expect(chip.getAttribute('aria-label')).toContain('Oportunidade perdida')
+  })
+
+  it('o cabeçalho usa review.counts quando existe, e errors quando não', async () => {
+    stubGame(detail)
+    renderApp('/partidas/1')
+    expect(await screen.findByText(/Seus erros: 0 imprecisões, 1 oportunidade perdida, 0 erros, 1 capivarada\./)).toBeInTheDocument()
+    cleanup()
+    stubGame(gameDetail({ moves: v2, game: gameItem({ errors: { inaccuracies: 1, mistakes: 0, blunders: 1 } }) }))
+    renderApp('/partidas/1')
+    expect(await screen.findByText(/Seus erros: 1 imprecisão, 0 erros, 1 capivarada\./)).toBeInTheDocument()
+  })
+
+  it('o gráfico e a lista dizem a classe completa do lance marcado', async () => {
+    stubGame(detail)
+    renderApp('/partidas/1')
+    await screen.findByRole('tablist')
+    const list = screen.getByRole('list', { name: 'Seus lances marcados' })
+    expect(within(list).getAllByRole('button')[0].textContent).toContain('Oportunidade perdida')
+    const plot = screen.getByRole('list', { name: 'Marcas dos seus erros no gráfico' }).closest('.card')!
+    expect(plot.querySelector('svg:not([aria-hidden]) .chart-marker-missed_opportunity, svg[role] .chart-marker-missed_opportunity')).not.toBeNull()
+    expect(plot.querySelector('svg:not([aria-hidden]) .chart-marker-inaccuracy, svg[role] .chart-marker-inaccuracy')).toBeNull()
+    expect(within(screen.getByRole('list', { name: 'Marcas dos seus erros no gráfico' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Imprecisão', 'Oportunidade perdida', 'Erro', 'Capivarada',
+    ])
+  })
+
+  it('o cartão do lance mostra a classe da etapa 9 mesmo em lance sem erro', async () => {
+    stubGame(detail)
+    renderApp('/partidas/1?ply=1')
+    await screen.findByRole('tablist')
+    expect(document.querySelector('.move-card-head')?.textContent).toContain('Melhor')
   })
 })

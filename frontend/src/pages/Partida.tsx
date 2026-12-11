@@ -5,7 +5,7 @@ import {
   COLOR_NAME,
   RESULT_LABEL,
   TIME_CLASS_LABEL,
-  errorCounts,
+  errorSummary,
   notation,
   uciSquares,
 } from '../chess'
@@ -29,7 +29,7 @@ import { formatDateTime } from '../format'
 import { useGame } from '../hooks/useGame'
 import { arrowLegendText } from '../moveText'
 import { useShowClasses } from '../hooks/useShowClasses'
-import { ERROR_CLASSES, isClassId } from '../classes'
+import { ERROR_CLASSES, ERROR_CLASSES_V2, isClassId, markClassOf } from '../classes'
 
 const OWN_KEYS = 'a[href], button, input, select, textarea, summary, [contenteditable]'
 const SHORTCUT_AREAS = '.game-board, .chart, .move-list, .move-strip'
@@ -253,7 +253,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     ? Object.values(uciSquares(move.uci)).map((square) => ({
         square,
         tone,
-        classification: classified ? (move.classification ?? undefined) : undefined,
+        classification: classified ? (markClassOf(move) ?? undefined) : undefined,
       }))
     : []
   const bestArrow =
@@ -265,8 +265,8 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const arrowsShown = { best: Boolean(bestArrow), bad: badArrows.length > 0 }
   const arrowLegend = arrowLegendText(arrowsShown)
   const badge =
-    move && classified && move.classification
-      ? { square: uciSquares(move.uci).to, classification: move.classification }
+    move && classified && markClassOf(move)
+      ? { square: uciSquares(move.uci).to, classification: markClassOf(move)! }
       : undefined
   const boardLabel = !move
     ? 'Posição inicial'
@@ -299,7 +299,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
         Você{rating(game.user_rating)} contra {game.opponent}
         {rating(game.opponent_rating)}.
         {engine && ` Analisada com ${engine.version}, profundidade ${engine.depth}.`}
-        {game.errors && ` Seus erros: ${Object.values(errorCounts(game.errors)).join(', ')}.`}
+        {game.errors && ` Seus erros: ${errorSummary(game.errors, detail.review)}.`}
       </p>
 
       {!analyzed && (
@@ -413,7 +413,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
             {analyzed && (
               <Card title="Sua chance de vitória">
                 <WinChart moves={moves} selectedPly={ply} onSelect={goTo} />
-                <ChartLegend />
+                <ChartLegend classes={detail.review?.available ? ERROR_CLASSES_V2 : undefined} />
                 <Disclosure summary="Ver o gráfico em lista" className="chart-list">
                   <ChartList moves={moves} selectedPly={ply} onSelect={goTo} />
                 </Disclosure>

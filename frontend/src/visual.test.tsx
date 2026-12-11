@@ -115,6 +115,14 @@ describe('Mapa único das classes de lance', () => {
     expect(document.querySelector('.mark-coisa-nova')).toBeNull()
   })
 
+  it('MoveList usa a classe da etapa 9 quando existe, no título e na marca', () => {
+    const moves = [move({ ply: 1, san: 'e4', classification: 'inaccuracy', move_class: 'missed_opportunity' })]
+    render(<MoveList moves={moves} selectedPly={1} onSelect={() => {}} />)
+    const button = screen.getByRole('button', { name: /e4/ })
+    expect(button).toHaveAttribute('title', 'Oportunidade perdida')
+    expect(button.querySelector('.mark-missed_opportunity')).not.toBeNull()
+  })
+
   it('MoveList usa o mapa e aceita classe desconhecida', () => {
     const moves = [
       move({ ply: 1, san: 'e4', classification: 'best' as never }),

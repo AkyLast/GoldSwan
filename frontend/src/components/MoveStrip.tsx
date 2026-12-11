@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import type { GameMove } from '../api/types'
-import { classInfo } from '../classes'
+import { classInfo, markClassOf } from '../classes'
 import { ClassificationMark } from './ClassificationMark'
 import { Icon } from './Icon'
 
@@ -87,7 +87,7 @@ interface MoveChipProps {
 }
 
 const MoveChip = memo(function MoveChip({ move, current, focusable, onSelect }: MoveChipProps) {
-  const mark = move.classification
+  const mark = markClassOf(move)
   const white = move.color === 'white'
   return (
     <li>
