@@ -20,7 +20,7 @@ function mateSentence(move: GameMove): string | null {
   if (mate === 0) return 'Este lance dá xeque-mate.'
   const forMover = mate > 0 === (move.color === 'white')
   const moves = Math.abs(mate)
-  if (forMover) return `Este lance leva a mate em ${moves}.`
+  if (forMover) return `Com este lance, ${move.by_user ? 'você' : 'o adversário'} tem mate em ${moves}.`
   return `Depois deste lance, ${move.by_user ? 'o adversário' : 'você'} tem mate em ${moves}.`
 }
 

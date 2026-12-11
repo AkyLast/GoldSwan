@@ -22,6 +22,7 @@ export function MoveCard({ move, analyzed, userColor, shownEval, arrows, showing
   const sentences = analyzed ? moveSentences(move) : []
   const canShowBest = analyzed && move.best !== null && move.best.uci !== move.uci
   const spoken = analyzed ? arrowSpokenText(move, arrows) : null
+  const when = showingBest ? 'antes' : 'depois'
 
   return (
     <div className="stack move-card">
@@ -29,9 +30,12 @@ export function MoveCard({ move, analyzed, userColor, shownEval, arrows, showing
         <strong className="move-card-san">{notation(move)}</strong>
         {move.classification && <ClassificationMark classification={move.classification} showLabel />}
         {chip && (
-          <span className="eval-chip" title="Avaliação do motor, do seu ponto de vista">
-            <span className="visually-hidden">Avaliação do motor, do seu ponto de vista: </span>
+          <span className="eval-chip" title={`Avaliação do motor ${when} do lance, do seu ponto de vista`}>
+            <span className="visually-hidden">{`Avaliação do motor ${when} do lance, do seu ponto de vista: `}</span>
             {chip}
+            <span className="eval-chip-when" aria-hidden="true">
+              {when}
+            </span>
           </span>
         )}
       </div>
@@ -41,15 +45,8 @@ export function MoveCard({ move, analyzed, userColor, shownEval, arrows, showing
       ))}
       {spoken && <p className="visually-hidden">{spoken}</p>}
       <div className="move-card-actions">
-        {canShowBest && (
-          <button
-            type="button"
-            className="button button-secondary"
-            aria-pressed={showingBest}
-            onClick={() => {
-              if (!showingBest) onShowBest()
-            }}
-          >
+        {canShowBest && !showingBest && (
+          <button type="button" className="button button-secondary" onClick={onShowBest}>
             Ver o melhor lance
           </button>
         )}

@@ -475,9 +475,13 @@ describe('Revisão: cartão do lance', () => {
     const c = within(card())
     expect(c.getByText('2. Qh5')).toBeInTheDocument()
     expect(c.getByText('Capivarada')).not.toHaveClass('visually-hidden')
-    expect(c.getByText('Avaliação do motor, do seu ponto de vista:').parentElement).toHaveTextContent('+0,2')
+    const before = c.getByText('Avaliação do motor antes do lance, do seu ponto de vista:').parentElement!
+    expect(before).toHaveTextContent('+0,2')
+    expect(before.querySelector('.eval-chip-when')).toHaveTextContent('antes')
     fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
-    expect(c.getByText('Avaliação do motor, do seu ponto de vista:').parentElement).toHaveTextContent('-0,9')
+    const after = c.getByText('Avaliação do motor depois do lance, do seu ponto de vista:').parentElement!
+    expect(after).toHaveTextContent('-0,9')
+    expect(after.querySelector('.eval-chip-when')).toHaveTextContent('depois')
     expect(c.getByText('Sua chance de vitória caiu de 52,0% para 31,5% (\u221220,5).')).toBeInTheDocument()
     expect(c.getByText('O melhor era Nf3.')).toBeInTheDocument()
     expect(c.getByText('Você jogou este lance.')).toBeInTheDocument()
@@ -487,7 +491,7 @@ describe('Revisão: cartão do lance', () => {
     stubGame(gameDetail({ game: gameItem({ color: 'black' }), moves }))
     renderApp('/partidas/1?ply=1')
     await screen.findByText('Mostrar classes no tabuleiro')
-    expect(within(card()).getByText('Avaliação do motor, do seu ponto de vista:').parentElement).toHaveTextContent('-0,4')
+    expect(within(card()).getByText('Avaliação do motor depois do lance, do seu ponto de vista:').parentElement).toHaveTextContent('-0,4')
   })
 
   it('"Ver o melhor lance" leva à posição de antes, com a seta e a legenda; some quando o lance foi o melhor', async () => {
@@ -496,11 +500,13 @@ describe('Revisão: cartão do lance', () => {
     await screen.findByText('Mostrar classes no tabuleiro')
     expect(document.querySelector('.board-legend')).toBeNull()
     const show = within(card()).getByRole('button', { name: 'Ver o melhor lance' })
-    expect(show).toHaveAttribute('aria-pressed', 'false')
+    expect(show).not.toHaveAttribute('aria-pressed')
     fireEvent.click(show)
     expect(screen.getByText('Seta verde: melhor lance.')).toBeInTheDocument()
     expect(lastOptions().arrows).toEqual([{ startSquare: 'c7', endSquare: 'c5', color: 'var(--color-arrow-best)' }])
-    expect(within(card()).getByRole('button', { name: 'Ver o melhor lance' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(card()).queryByRole('button', { name: 'Ver o melhor lance' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
+    expect(within(card()).getByRole('button', { name: 'Ver o melhor lance' })).toBeInTheDocument()
   })
 
   it('erro: a legenda cita as duas setas e o cartão tem o equivalente para leitor de tela', async () => {
@@ -545,7 +551,8 @@ describe('Revisão: cartão do lance', () => {
       }),
     )
     renderApp('/partidas/1?ply=1')
-    await screen.findByText('Mostrar classes no tabuleiro')
+    await screen.findByRole('heading', { name: 'Lance atual' })
+    expect(screen.queryByText('Mostrar classes no tabuleiro')).toBeNull()
     const c = within(card())
     expect(c.getByText('1. e4')).toBeInTheDocument()
     expect(document.querySelector('.eval-chip')).toBeNull()
@@ -556,7 +563,7 @@ describe('Revisão: cartão do lance', () => {
   it('partida não analisada ignora números que cheguem na resposta', async () => {
     stubGame(gameDetail({ game: gameItem({ analysis_status: 'pending' }), moves }))
     renderApp('/partidas/1?ply=3')
-    await screen.findByText('Mostrar classes no tabuleiro')
+    await screen.findByRole('heading', { name: 'Lance atual' })
     const c = within(card())
     expect(c.queryByText(/Sua chance de vitória/)).toBeNull()
     expect(c.queryByText(/O melhor era/)).toBeNull()

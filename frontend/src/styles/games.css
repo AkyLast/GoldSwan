@@ -730,6 +730,13 @@ a.button-secondary:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.eval-chip-when {
+  margin-left: 6px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  font-weight: 400;
+}
+
 .move-card-actions {
   display: flex;
   flex-wrap: wrap;

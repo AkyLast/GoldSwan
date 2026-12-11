@@ -50,13 +50,15 @@ describe('frases do lance', () => {
 
   it('mate a favor, mate contra e xeque-mate', () => {
     const forWhite = gameMove({ color: 'white', eval_after: { cp: null, mate: 3 }, best: null })
-    expect(moveSentences(forWhite)).toContain('Este lance leva a mate em 3.')
+    expect(moveSentences(forWhite)).toContain('Com este lance, você tem mate em 3.')
+    const forOpponent = gameMove({ color: 'black', by_user: false, eval_after: { cp: null, mate: -5 }, best: null })
+    expect(moveSentences(forOpponent)).toContain('Com este lance, o adversário tem mate em 5.')
     const against = gameMove({ color: 'white', by_user: true, eval_after: { cp: null, mate: -2 }, best: null })
     expect(moveSentences(against)).toContain('Depois deste lance, o adversário tem mate em 2.')
     const againstYou = gameMove({ color: 'black', by_user: false, eval_after: { cp: null, mate: 4 }, best: null })
     expect(moveSentences(againstYou)).toContain('Depois deste lance, você tem mate em 4.')
     const blackMates = gameMove({ color: 'black', eval_after: { cp: null, mate: -1 }, best: null })
-    expect(moveSentences(blackMates)).toContain('Este lance leva a mate em 1.')
+    expect(moveSentences(blackMates)).toContain('Com este lance, você tem mate em 1.')
     const done = gameMove({ color: 'white', eval_after: { cp: null, mate: 0 }, best: null })
     expect(moveSentences(done)).toContain('Este lance dá xeque-mate.')
   })

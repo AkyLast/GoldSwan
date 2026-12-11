@@ -323,14 +323,16 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
               </div>
             </div>
 
-            <label className="choice">
-              <input
-                type="checkbox"
-                checked={showClasses}
-                onChange={(event) => setShowClasses(event.target.checked)}
-              />
-              <span>Mostrar classes no tabuleiro</span>
-            </label>
+            {analyzed && (
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  checked={showClasses}
+                  onChange={(event) => setShowClasses(event.target.checked)}
+                />
+                <span>Mostrar classes no tabuleiro</span>
+              </label>
+            )}
 
             {arrowLegend && <p className="support board-legend">{arrowLegend}</p>}
 
