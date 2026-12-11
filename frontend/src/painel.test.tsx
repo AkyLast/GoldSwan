@@ -154,6 +154,23 @@ describe('Painel', () => {
     expect(screen.getByRole('link', { name: 'Ver na partida' })).toHaveAttribute('href', '/partidas/5?ply=10')
   })
 
+  it('o Painel leva às Dicas, que não estão na barra inferior do celular', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
+      if (url === '/api/sync') return jsonResponse(IDLE_SYNC)
+      if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+      if (url.startsWith('/api/stats/summary')) return jsonResponse(SAMPLE_SUMMARY)
+      if (url.startsWith('/api/stats/openings')) return jsonResponse({ openings: [] })
+      if (url.startsWith('/api/stats/worst-moves')) return jsonResponse({ thresholds: { inaccuracy: 5, mistake: 10, blunder: 20 }, moves: [] })
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp('/')
+    const link = await screen.findByRole('link', { name: 'Ver as dicas do treinador' })
+    expect(link).toHaveAttribute('href', '/dicas')
+  })
+
   it('card posição crítica mostra o tabuleiro do ponto de vista das PRETAS', async () => {
     const pretas = {
       ...WORST_MOVE,

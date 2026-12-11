@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { AnalysisPanel } from '../components/AnalysisPanel'
 import { CriticalPosition } from '../components/CriticalPosition'
 import {
@@ -81,6 +81,12 @@ export function Painel() {
       {enabled && (
         <>
           <SyncPanel status={sync.status} requestError={sync.requestError} />
+
+          <p className="support">
+            <Link className="text-link" to="/dicas">
+              Ver as dicas do treinador
+            </Link>
+          </p>
 
           {emptyDatabase && !sync.syncing && (
             <Notice title="Nenhuma partida por aqui ainda">

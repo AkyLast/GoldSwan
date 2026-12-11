@@ -561,23 +561,8 @@ a:hover {
   }
 }
 
-/* Celular: menu em seis colunas (ícone sobre o rótulo) e KPIs mais compactos. */
+/* Celular: KPIs mais compactos e tabelas sem largura mínima. */
 @media (max-width: 560px) {
-  .nav {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 2px;
-  }
-
-  .nav-link {
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    min-height: 52px;
-    padding: 6px 0;
-    font-size: var(--font-size-small);
-  }
-
   .kpi {
     padding: 16px;
   }
@@ -666,9 +651,97 @@ a:hover {
   }
 }
 
-/* Telas muito estreitas: seis itens em duas linhas de três, para os rótulos caberem. */
-@media (max-width: 400px) {
+/* Celular: barra de navegação fixa embaixo, com cinco itens; o topo fica só com marca e usuário. */
+@media (max-width: 640px) {
+  .sidebar {
+    overflow: visible;
+    flex-wrap: nowrap;
+    padding: 8px 16px;
+  }
+
   .nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    width: auto;
+    height: calc(var(--size-bottom-nav) + env(safe-area-inset-bottom, 0px));
+    padding: 0 4px env(safe-area-inset-bottom, 0px);
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .nav-link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: var(--size-target);
+    padding: 4px 0;
+    border-radius: 0;
+    font-size: var(--font-size-small);
+  }
+
+  .nav-link.active {
+    background: transparent;
+    box-shadow: inset 0 3px 0 var(--color-primary);
+  }
+
+  .content {
+    padding-bottom: calc(var(--size-bottom-nav) + env(safe-area-inset-bottom, 0px) + 20px);
+  }
+
+  .user-menu {
+    position: relative;
+    min-width: 0;
+  }
+
+  .user-button {
+    width: 100%;
+    min-height: var(--size-target);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .user-menu-icon {
+    flex: none;
+    transform: rotate(90deg);
+  }
+
+  .user-button[aria-expanded='true'] .user-menu-icon {
+    transform: rotate(-90deg);
+  }
+
+  .user-menu-list .nav-link {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 12px;
+    border-radius: var(--radius-control);
+    font-size: var(--font-size-base);
+  }
+
+  .user-menu-list .nav-link.active {
+    background: var(--color-primary-soft);
+    box-shadow: none;
+  }
+
+  .user-menu-list {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 30;
+    min-width: 180px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
   }
 }

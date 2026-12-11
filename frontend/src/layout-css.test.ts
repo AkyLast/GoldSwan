@@ -21,3 +21,49 @@ describe('layout: .content centralizado com largura máxima', () => {
     expect(content).toMatch(/min-width:\s*0/)
   })
 })
+
+describe('layout: barra de navegação inferior no celular', () => {
+  const phone = css.slice(css.indexOf('@media (max-width: 640px)'))
+  const block = (selector: string) => {
+    const match = phone.match(new RegExp(`\\n  ${selector.replace('.', '\\.')} \\{([^}]*)\\}`))
+    if (!match) throw new Error(`regra ${selector} não encontrada no bloco do celular`)
+    return match[1]
+  }
+
+  it('o nav fica fixo embaixo, com 5 colunas, 56 px e a área segura do aparelho', () => {
+    const nav = block('.nav')
+    expect(nav).toMatch(/position:\s*fixed/)
+    expect(nav).toMatch(/inset:\s*auto 0 0 0/)
+    expect(nav).toMatch(/grid-template-columns:\s*repeat\(5,/)
+    expect(nav).toMatch(/height:\s*calc\(var\(--size-bottom-nav\) \+ env\(safe-area-inset-bottom/)
+    expect(nav).toMatch(/padding:[^;]*env\(safe-area-inset-bottom/)
+    expect(readFileSync(`${process.cwd()}/src/styles/tokens.css`, 'utf8')).toMatch(/--size-bottom-nav:\s*56px/)
+  })
+
+  it('o conteúdo reserva o espaço da barra para nada ficar escondido atrás dela', () => {
+    expect(block('.content')).toMatch(
+      /padding-bottom:\s*calc\(var\(--size-bottom-nav\) \+ env\(safe-area-inset-bottom, 0px\) \+ \d+px\)/,
+    )
+  })
+
+  it('rótulos de 12 px, alvo de 44 px e o item ativo marcado por mais que a cor', () => {
+    const link = block('.nav-link')
+    expect(link).toMatch(/font-size:\s*var\(--font-size-small\)/)
+    expect(link).toMatch(/min-height:\s*var\(--size-target\)/)
+    expect(block('.nav-link.active')).toMatch(/box-shadow:\s*inset 0 3px 0/)
+    const tokens = readFileSync(`${process.cwd()}/src/styles/tokens.css`, 'utf8')
+    expect(tokens).toMatch(/--font-size-small:\s*12px/)
+    expect(tokens).toMatch(/--size-target:\s*44px/)
+  })
+
+  it('o topo não corta a lista do menu do usuário (overflow visível)', () => {
+    expect(block('.sidebar')).toMatch(/overflow:\s*visible/)
+    expect(block('.user-menu-list')).toMatch(/position:\s*absolute/)
+    expect(block('.user-menu-list .nav-link')).toMatch(/flex-direction:\s*row/)
+  })
+
+  it('a grade antiga de seis ou três colunas no topo saiu', () => {
+    expect(css).not.toMatch(/repeat\(6,/)
+    expect(css).not.toMatch(/repeat\(3, minmax\(0, 1fr\)\);\s*\}\s*\}\s*$/)
+  })
+})
