@@ -13,20 +13,32 @@ const TABS: [PlayMode, string][] = [
 export function Jogar() {
   const [search, setSearch] = useSearchParams()
   const params = readPlayParams(search)
-  const asked = search.getAll('level')
-  const levelIsClean = asked.length === 0 || (asked.length === 1 && asked[0] === String(params.level))
+  const canonical: Record<string, string | null> = {
+    mode: params.mode === 'bot' ? 'bot' : null,
+    level: params.level !== DEFAULT_LEVEL ? String(params.level) : null,
+    color: params.color !== 'white' ? params.color : null,
+  }
+  const isClean = (key: string, value: string | null) => {
+    const asked = search.getAll(key)
+    return value === null ? asked.length === 0 : asked.length === 1 && asked[0] === value
+  }
+  const clean = Object.entries(canonical).every(([key, value]) => isClean(key, value))
   useEffect(() => {
-    if (levelIsClean) return
+    if (clean) return
     setSearch(
       (current) => {
         const next = new URLSearchParams(current)
-        next.delete('level')
-        if (params.level !== DEFAULT_LEVEL) next.set('level', String(params.level))
+        for (const [key, value] of Object.entries(canonical)) {
+          if (isClean(key, value)) continue
+          next.delete(key)
+          if (value !== null) next.set(key, value)
+        }
         return next
       },
       { replace: true },
     )
-  }, [levelIsClean, params.level, setSearch])
+  }, [clean, params.mode, params.level, params.color, setSearch])
+
   // Cada aba guarda o último endereço: alternar entre elas não perde a linha nem a configuração.
   const last = useRef<Record<PlayMode, string>>({ free: playLink({ mode: 'free' }), bot: playLink({ mode: 'bot' }) })
   last.current[params.mode] = playLink(params)

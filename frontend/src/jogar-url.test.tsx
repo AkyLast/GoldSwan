@@ -50,12 +50,41 @@ describe('Jogar: ?level inválido é normalizado na URL', () => {
     expect(await screen.findByRole('radio', { name: 'Nível aprox. 1500' })).toBeChecked()
   })
 
-  it('nível válido, "max" e o padrão explícito não são reescritos', async () => {
-    for (const good of ['1500', 'max', '800']) {
+  it('o padrão explícito (level=800) também sai da URL; os outros parâmetros ficam', async () => {
+    renderApp('/jogar?mode=bot&level=800&color=black')
+    await waitFor(() => expect(location).toBe('/jogar?mode=bot&color=black'))
+    expect(await screen.findByRole('radio', { name: 'Nível aprox. 800' })).toBeChecked()
+  })
+
+  it('nível válido diferente do padrão e "max" não são reescritos', async () => {
+    for (const good of ['1500', 'max']) {
       const view = renderApp(`/jogar?mode=bot&level=${good}`)
       await screen.findByRole('group', { name: 'Nível do bot' })
       expect(location).toBe(`/jogar?mode=bot&level=${good}`)
       view.unmount()
     }
+  })
+})
+
+describe('Jogar: ?color e ?mode inválidos ou repetidos também são normalizados', () => {
+  it.each([
+    ['cor desconhecida', '/jogar?mode=bot&color=green&level=1500', '/jogar?mode=bot&level=1500'],
+    ['cor repetida, a primeira vale', '/jogar?mode=bot&color=black&color=random', '/jogar?mode=bot&color=black'],
+    ['cor repetida igual', '/jogar?mode=bot&color=black&color=black', '/jogar?mode=bot&color=black'],
+    ['cor padrão explícita', '/jogar?mode=bot&color=white&level=1500', '/jogar?mode=bot&level=1500'],
+    ['cor vazia', '/jogar?mode=bot&color=', '/jogar?mode=bot'],
+    ['modo desconhecido', '/jogar?mode=xyz&line=e2e4', '/jogar?line=e2e4'],
+    ['modo padrão explícito', '/jogar?mode=free&line=e2e4', '/jogar?line=e2e4'],
+    ['modo repetido', '/jogar?mode=bot&mode=free&color=black', '/jogar?color=black&mode=bot'],
+    ['tudo junto', '/jogar?mode=bot&mode=bot&level=999&color=x&line=e2e4', '/jogar?line=e2e4&mode=bot'],
+  ])('%s', async (_name, from, to) => {
+    renderApp(from)
+    await waitFor(() => expect(location).toBe(to))
+  })
+
+  it('valores válidos não são reescritos nem reordenados', async () => {
+    renderApp('/jogar?color=random&mode=bot&level=1500&clock=3%2B2')
+    await screen.findByRole('group', { name: 'Nível do bot' })
+    expect(location).toBe('/jogar?color=random&mode=bot&level=1500&clock=3%2B2')
   })
 })
