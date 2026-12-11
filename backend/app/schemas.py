@@ -241,7 +241,10 @@ class GameItem(BaseModel):
     errors: UserErrors | None
     analysis_version: int | None = None
     reanalysis: Literal["queued", "analyzing"] | None = None
-    accuracy: Accuracy | None = None
+
+
+class GameDetailItem(GameItem):
+    accuracy: Accuracy | None = None  # só no detalhe: a lista não paga a conta
 
 
 class GameList(BaseModel):
@@ -310,7 +313,7 @@ class Review(BaseModel):
 
 
 class GameDetail(BaseModel):
-    game: GameItem
+    game: GameDetailItem
     engine: EngineUsed | None
     thresholds: Thresholds
     class_rules: ClassRulesOut

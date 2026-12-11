@@ -3105,7 +3105,7 @@ O botão **"Reanalisar com a classificação completa"** do front chama `POST /a
 
 ## Precisão da partida
 
-Nota de 0 a 100 **por jogador** (`game.accuracy.user` e `game.accuracy.opponent`), informativa, **não** é classe.
+Nota de 0 a 100 **por jogador** (`game.accuracy.user` e `game.accuracy.opponent`), informativa, **não** é classe. **Só vem em `GET /api/games/{id}`**: a lista não traz `accuracy` (calculá-la lê todos os lances de cada partida da página e deixava a lista até 2,8× mais lenta com `limit=100`).
 
 ```
 precisão do lance = 103,1668 · exp(−0,04354 · perda) − 3,1669      limitada a [0, 100]
@@ -3124,13 +3124,14 @@ Tudo **acrescenta**; nenhum campo existente muda de nome, tipo ou significado.
 
 ### `GET /api/games` e `GET /api/games/{id}`: o item `game`
 
+No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.9 }`; a lista não.
+
 ```json
 {
   "id": 481, "analysis_status": "done",
   "errors": { "inaccuracies": 3, "mistakes": 1, "blunders": 2 },
   "analysis_version": 2,
-  "reanalysis": null,
-  "accuracy": { "user": 78.4, "opponent": 71.9 }
+  "reanalysis": null
 }
 ```
 
@@ -3138,7 +3139,7 @@ Tudo **acrescenta**; nenhum campo existente muda de nome, tipo ou significado.
 |---|---|
 | `analysis_version` | `1` ou `2` (ver acima); `null` se a partida não está `done` |
 | `reanalysis` | `null`, `"queued"` ou `"analyzing"`: a partida **já `done`** está na fila de complemento (ou em um motor). Enquanto isso `analysis_status` continua `done` e os lances continuam com as avaliações atuais |
-| `accuracy` | `{ "user", "opponent" }` (cada um número ou `null`); `null` se a análise não é `done` |
+| `accuracy` | **só no detalhe** (`GET /api/games/{id}`): `{ "user", "opponent" }` (cada um número ou `null`); `null` se a análise não é `done`. A lista (`GET /api/games`) **não tem** este campo |
 
 `analysis_status` **só** vira `queued`/`analyzing` por análise nova, como hoje.
 
@@ -3210,7 +3211,7 @@ Tudo **acrescenta**; nenhum campo existente muda de nome, tipo ou significado.
 | `only_move` | `second_margin ≥ class_rules.great_margin` (verdadeiro/falso); `null` quando não há `second_margin`. **Pode ser verdadeiro sem ser `great`** (recaptura, captura de dama ou torre) |
 
 Compatibilidade: `classification`, `errors`, `win_chance_*`, `best`, `eval_*` e `thresholds` são exatamente os de hoje. Partida não analisada: `review: { "available": false, "counts": null }`,
-`move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` e `analysis_version` nulos.
+`move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` (só no detalhe) e `analysis_version` nulos.
 
 ### `POST /api/analysis` (acréscimo)
 

@@ -207,7 +207,6 @@ def test_listagem_ordenada_mais_recente_primeiro(tmp_path):
             "errors": None,
             "analysis_version": None,
             "reanalysis": None,
-            "accuracy": None,
         }
 
 

@@ -18,6 +18,7 @@ from app.schemas import (
     EngineUsed,
     EvaluationOut,
     GameDetail,
+    GameDetailItem,
     GameItem,
     GameList,
     GameMove,
@@ -96,29 +97,12 @@ def user_errors(session: Session, game_ids: Iterable[int]) -> dict[int, UserErro
     }
 
 
-def accuracies(session: Session, game_ids: Iterable[int]) -> dict[int, Accuracy]:
-    """Precisão dos dois jogadores em várias partidas, com UMA consulta (a conta é em Python)."""
-    rows = session.execute(
-        select(Move.game_id, Move.color == Game.color, Move.win_chance_loss)
-        .join(Game, Move.game_id == Game.id)
-        .where(Move.game_id.in_(game_ids))
-    )
-    losses: dict[int, tuple[list[float], list[float]]] = {}
-    for game_id, by_user, loss in rows:
-        losses.setdefault(game_id, ([], []))[0 if by_user else 1].append(loss)
-    return {
-        game_id: Accuracy(user=game_accuracy(mine), opponent=game_accuracy(theirs))
-        for game_id, (mine, theirs) in losses.items()
-    }
-
-
 def to_item(
     game: Game,
     status: str,
     errors: dict[int, UserErrors],
     version: int | None = None,
     reanalysis: str | None = None,
-    accuracy: dict[int, Accuracy] | None = None,
 ) -> GameItem:
     counts = None
     if status == "done":  # partida analisada sem lances do usuário: tudo zero
@@ -142,7 +126,6 @@ def to_item(
         errors=counts,
         analysis_version=version if status == "done" else None,
         reanalysis=reanalysis,
-        accuracy=(accuracy or {}).get(game.id) if status == "done" else None,
     )
 
 
@@ -150,7 +133,7 @@ def list_games(
     session: Session, filters: GameFilters, queue: dict[int, str], limit: int, offset: int,
     completion: dict[int, str] | None = None,
 ) -> GameList:
-    """Sempre quatro consultas (total, página, erros, precisão), qualquer que seja o tamanho da página."""
+    """Sempre três consultas (total, página, erros), qualquer que seja o tamanho da página."""
     completion = completion or {}
     conditions = filters.conditions()
     total = session.scalar(
@@ -167,13 +150,12 @@ def list_games(
     ).all()
     ids = [game.id for game, _, _ in rows]
     errors = user_errors(session, ids)
-    precision = accuracies(session, ids)
     return GameList(
         total=total,
         limit=limit,
         offset=offset,
         games=[
-            to_item(game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id), precision)
+            to_item(game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id))
             for game, status, version in rows
         ],
     )
@@ -197,11 +179,9 @@ def get_game_detail(
 
     moves = build_moves(game, analyzed, version or 1, rules)
     review = build_review(moves, available=version is not None and version >= 2)
-    precision = {game.id: accuracy_of(game, analyzed)} if status == "done" else None
+    item = to_item(game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id))
     return GameDetail(
-        game=to_item(
-            game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), precision
-        ),
+        game=GameDetailItem(**item.model_dump(), accuracy=accuracy_of(game, analyzed) if status == "done" else None),
         engine=engine,
         thresholds=Thresholds(**THRESHOLDS),
         class_rules=ClassRulesOut(order=list(CLASS_ORDER), **vars(rules)),
