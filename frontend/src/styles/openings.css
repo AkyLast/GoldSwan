@@ -147,10 +147,6 @@
   border-top: 1px solid var(--color-border);
 }
 
-.pagination {
-  align-items: center;
-}
-
 /* Num card (coluna), a base de 200px do campo viraria altura. */
 .card > .field {
   flex: none;
@@ -231,15 +227,15 @@
   background: var(--color-track);
 }
 
-.result-win {
+.wdl-win {
   background: var(--color-result-win);
 }
 
-.result-draw {
+.wdl-draw {
   background: var(--color-result-draw);
 }
 
-.result-loss {
+.wdl-loss {
   background: var(--color-result-loss);
 }
 

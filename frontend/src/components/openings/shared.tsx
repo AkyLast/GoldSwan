@@ -53,9 +53,9 @@ export function ResultBar({ wins, draws, losses }: Pick<ResultCount, 'wins' | 'd
     <div className="result-bar">
       <span className="visually-hidden">{resultsText({ wins, draws, losses })}</span>
       <span className="result-track" aria-hidden="true">
-        <span className="result-win" style={{ width: `${share(wins)}%` }} />
-        <span className="result-draw" style={{ width: `${share(draws)}%` }} />
-        <span className="result-loss" style={{ width: `${share(losses)}%` }} />
+        <span className="wdl-win" style={{ width: `${share(wins)}%` }} />
+        <span className="wdl-draw" style={{ width: `${share(draws)}%` }} />
+        <span className="wdl-loss" style={{ width: `${share(losses)}%` }} />
       </span>
       <span className="result-numbers" aria-hidden="true">
         <span>{wins} V</span>

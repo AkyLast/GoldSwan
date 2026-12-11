@@ -122,8 +122,8 @@ describe('Árvore de aberturas: estilo', () => {
     expect(tokens).toMatch(/--color-result-win:\s*var\(--color-primary\)/)
     expect(tokens).toMatch(/--color-result-draw:\s*var\(--color-disabled\)/)
     expect(tokens).toMatch(/--color-result-loss:\s*var\(--color-danger\)/)
-    expect(css).toMatch(/\.result-win\s*\{\s*background:\s*var\(--color-result-win\)/)
-    expect(css).toMatch(/\.result-loss\s*\{\s*background:\s*var\(--color-result-loss\)/)
+    expect(css).toMatch(/\.wdl-win\s*\{\s*background:\s*var\(--color-result-win\)/)
+    expect(css).toMatch(/\.wdl-loss\s*\{\s*background:\s*var\(--color-result-loss\)/)
   })
 
   it('até 700 px cada linha vira cartão que quebra em linhas, com o cabeçalho só para leitor de tela', () => {
