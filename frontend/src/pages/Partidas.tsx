@@ -187,11 +187,11 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
           </span>
           <span className="support">{game.opening_name}</span>
         </span>
-        <span className="game-analysis">
+        <span className="game-analysis" title={game.analysis_status === 'done' && errors ? 'Imprecisões, erros e capivaradas da partida' : undefined}>
           {game.analysis_status === 'done' && errors ? (
             <>
               {/* Para leitor de tela, as contagens em palavras; na tela, símbolo e número. */}
-              <span className="visually-hidden">{Object.values(errorCounts(errors)).join(', ')}</span>
+              <span className="visually-hidden">Erros: {Object.values(errorCounts(errors)).join(', ')}</span>
               {(
                 [
                   ['inaccuracy', errors.inaccuracies],
