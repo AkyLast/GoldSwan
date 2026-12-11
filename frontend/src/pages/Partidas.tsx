@@ -1,4 +1,4 @@
-import { useEffect, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getGames, getOpenings } from '../api/client'
 import type { GameAnalysisStatus, GameFilters, GameItem, GamesPage } from '../api/types'
@@ -47,18 +47,24 @@ export function Partidas() {
   const inverted = isPeriodInverted(filters)
   // O nome das aberturas só fica completo depois do preenchimento do índice: recarrega ao fim.
   const { index, version } = useIndexStatus(enabled)
-  const games = useResource(enabled && !inverted, JSON.stringify([query, version]), () =>
-    getGames(query),
+  const games = useResource(
+    enabled && !inverted,
+    JSON.stringify([query, version]),
+    () => getGames(query),
+    // O refresh da contagem das classes roda de fundo: se falhar, a lista que está na tela fica.
+    { keepOnReloadError: true },
   )
 
   // Contando as classes em segundo plano: pergunta de novo em alguns segundos, só enquanto durar.
   const counting = games.data?.classes_index?.state === 'running'
-  const { reload } = games
+  const { reload, settled } = games
+  // Rearma a cada consulta terminada, inclusive a que falhou (os dados não mudam e o efeito não rodaria).
   useEffect(() => {
     if (!counting) return
     const timer = setTimeout(reload, CLASSES_POLL_MS)
     return () => clearTimeout(timer)
-  }, [counting, reload, games.data])
+  }, [counting, reload, settled])
+  const announcement = useClassesAnnouncement(games.data?.classes_index?.state)
 
   /** Muda um filtro e volta para a primeira página. */
   function setFilter(name: string, value: string) {
@@ -141,7 +147,12 @@ export function Partidas() {
                 {formatCount(data.total, 'partida', 'partidas')}
                 {data.total > PAGE_SIZE && ` · página ${page} de ${pages}`}
               </p>
-              <ClassesIndexNote index={data.classes_index} />
+              <ClassesIndexNote index={data.classes_index} announcement={announcement} />
+              {games.refreshError && (
+                <p className="support classes-note">
+                  Não foi possível atualizar a contagem agora. Tentando de novo em alguns segundos.
+                </p>
+              )}
               {data.games.length === 0 ? (
                 <Notice title="Esta página não tem partidas">
                   <button type="button" className="button button-secondary" onClick={() => goToPage(1)}>
@@ -183,13 +194,32 @@ export function Partidas() {
   )
 }
 
-function ClassesIndexNote({ index }: { index: GamesPage['classes_index'] }) {
+/** O que o leitor de tela ouve da contagem: só a mudança de estado, nunca o número que muda a cada consulta. */
+function useClassesAnnouncement(state: 'idle' | 'running' | 'failed' | undefined) {
+  const [announcement, setAnnouncement] = useState('')
+  const previous = useRef(state)
+  useEffect(() => {
+    if (state === 'running') setAnnouncement('Contando as classes dos lances.')
+    else if (previous.current === 'running' && state === 'idle') setAnnouncement('A contagem das classes terminou.')
+    else if (state === 'failed') setAnnouncement('')
+    previous.current = state
+  }, [state])
+  return announcement
+}
+
+function ClassesIndexNote({ index, announcement }: { index: GamesPage['classes_index']; announcement: string }) {
   const notice = classesNotice(index)
-  if (!notice) return null
   return (
-    <p className="support classes-note" role={notice.kind === 'failed' ? 'alert' : 'status'}>
-      {notice.text}
-    </p>
+    <>
+      <span className="visually-hidden" role="status">
+        {announcement}
+      </span>
+      {notice && (
+        <p className="support classes-note" role={notice.kind === 'failed' ? 'alert' : undefined}>
+          {notice.text}
+        </p>
+      )}
+    </>
   )
 }
 

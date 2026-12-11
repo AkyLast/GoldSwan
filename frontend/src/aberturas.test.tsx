@@ -288,6 +288,7 @@ describe('Aberturas: cartões do ranking', () => {
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
     const progress = cards[1].querySelector('.opening-repertoire')!
     expect(within(progress as HTMLElement).getByText('Repertório seguido em 41 de 84 partidas. Saiu dele em 17. Não chegou a uma posição marcada em 26.')).toHaveClass('visually-hidden')
+    expect(progress.querySelector('.support')).toHaveTextContent('Repertório: seguido em 41 de 84 partidas')
     expect(progress.querySelector('.rep-numbers')).toHaveTextContent('41 seguiu · 17 saiu · 26 não chegou')
     const widths = [...progress.querySelectorAll<HTMLElement>('.rep-track span')].map((el) => parseFloat(el.style.width))
     expect(widths[0]).toBeCloseTo(48.81, 1)

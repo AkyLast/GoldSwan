@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClassCountsBySide, GameItem } from './api/types'
 import { classChips, classesNotice, classesSpoken, gameClasses } from './gameClasses'
@@ -75,7 +75,9 @@ describe('Lista de partidas: as nove classes', () => {
   it('avisa discretamente quando a contagem está rodando, e não avisa em idle', async () => {
     list([withClasses(), gameItem({ id: 2, classes: null })], { state: 'running', pending_games: 3 })
     const { unmount } = renderApp('/partidas')
-    expect(await screen.findByText(/Contando as classes dos lances: 3 partidas faltam/)).toHaveAttribute('role', 'status')
+    const note = await screen.findByText(/Contando as classes dos lances: 3 partidas faltam/)
+    expect(note).not.toHaveAttribute('role')
+    expect(note.closest('[role="status"]')).toBeNull()
     unmount()
 
     list([withClasses()])
@@ -120,6 +122,89 @@ describe('Lista de partidas: as nove classes', () => {
   })
 })
 
+describe('Lista de partidas: o refresh de fundo', () => {
+  const gamesUrl = (call: unknown[]) => String(call[0]).startsWith('/api/games?')
+
+  it('uma falha no refresh de 5 s não apaga a lista: avisa e tenta de novo no ciclo seguinte', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let fail = false
+    const row = withClasses()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        if (url.pathname === '/api/health') return new Response(JSON.stringify({ status: 'ok', username: 'alice' }), { status: 200 })
+        if (url.pathname === '/api/stats/openings') return new Response(JSON.stringify({ openings: [] }), { status: 200 })
+        if (url.pathname === '/api/games') {
+          if (fail) return new Response(JSON.stringify({ error: { code: 'internal_error', message: 'falha' } }), { status: 500 })
+          return new Response(
+            JSON.stringify({ total: 1, limit: 20, offset: 0, games: [row], classes_index: { state: 'running', pending_games: 2 } }),
+            { status: 200 },
+          )
+        }
+        throw new Error(`Unexpected request: ${url}`)
+      }),
+    )
+    const spy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    renderApp('/partidas')
+    await screen.findByText(/Contando as classes dos lances: 2 partidas faltam/)
+    const first = spy.mock.calls.filter(gamesUrl).length
+
+    fail = true
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    expect(await screen.findByText(/Não foi possível atualizar a contagem agora/)).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /Bob/ })).toHaveLength(1)
+    expect(screen.queryByText('Não foi possível carregar as partidas')).toBeNull()
+    expect(spy.mock.calls.filter(gamesUrl).length).toBe(first + 1)
+
+    fail = false
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    await waitFor(() => expect(spy.mock.calls.filter(gamesUrl).length).toBe(first + 2))
+    await waitFor(() => expect(screen.queryByText(/Não foi possível atualizar a contagem/)).toBeNull())
+  })
+
+  it('a primeira carga que falha continua mostrando o erro de sempre, sem lista', async () => {
+    stubGame(gameDetail(), {})
+    renderApp('/partidas')
+    expect(await screen.findByText('Não foi possível carregar as partidas')).toBeInTheDocument()
+  })
+
+  it('o leitor de tela ouve só a mudança de estado, não o número que muda a cada consulta', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let pending = 5
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        if (url.pathname === '/api/health') return new Response(JSON.stringify({ status: 'ok', username: 'alice' }), { status: 200 })
+        if (url.pathname === '/api/stats/openings') return new Response(JSON.stringify({ openings: [] }), { status: 200 })
+        if (url.pathname !== '/api/games') return new Response(JSON.stringify({}), { status: 404 })
+        const index = { state: pending > 0 ? 'running' : 'idle', pending_games: pending }
+        pending = Math.max(0, pending - 2)
+        return new Response(JSON.stringify({ total: 1, limit: 20, offset: 0, games: [gameItem({ classes: null })], classes_index: index }), { status: 200 })
+      }),
+    )
+    renderApp('/partidas')
+    await screen.findByText(/5 partidas faltam/)
+    const region = () => document.querySelector('[role="status"].visually-hidden')!.textContent
+    await waitFor(() => expect(region()).toBe('Contando as classes dos lances.'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_500)
+    })
+    await screen.findByText(/3 partidas faltam/)
+    await waitFor(() => expect(region()).toBe('Contando as classes dos lances.'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000)
+    })
+    await waitFor(() => expect(screen.queryByText(/Contando as classes dos lances:/)).toBeNull())
+    await waitFor(() => expect(region()).toBe('A contagem das classes terminou.'))
+  })
+})
+
 describe('gameClasses: o vocabulário é o da revisão', () => {
   it('só usa as classes de partida concluída e que o servidor trouxe', () => {
     expect(gameClasses({ analysis_status: 'done', classes: { user: COUNTS, opponent: OPPONENT } })).toBe(COUNTS)
@@ -141,7 +226,13 @@ describe('gameClasses: o vocabulário é o da revisão', () => {
       expect(chip.count).toBe(row.you)
     }
     expect(fromList.map((c) => c.id)).toEqual(['brilliant', 'great', 'inaccuracy', 'missed_opportunity', 'mistake', 'blunder'])
-    expect(listItem.classes!.user).toEqual(detail.review!.counts!.user)
+    // O detalhe lê review.counts, a lista lê classes: a mesma partida diz os mesmos números nos dois.
+    for (const id of Object.keys(COUNTS) as (keyof ClassCountsBySide)[]) {
+      expect(fromDetail.rows.find((r) => r.id === id)?.you).toBe(COUNTS[id])
+    }
+    expect(fromList.reduce((sum, chip) => sum + chip.count, 0)).toBe(
+      fromDetail.rows.filter((r) => fromList.some((c) => c.id === r.id)).reduce((sum, r) => sum + r.you, 0),
+    )
   })
 
   it('classesSpoken ignora classes sem lance e usa o singular', () => {
