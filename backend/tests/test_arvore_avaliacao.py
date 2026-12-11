@@ -514,9 +514,11 @@ def test_evals_limites_e_erros_de_parametro(tree):
     assert tree.evals(wait_ms=5001).status_code == 422
     assert tree.evals(color="verde").status_code == 422
     assert tree.evals(moves="a" * 81).status_code == 422  # mais de 80 caracteres
+    assert tree.evals(moves="a2a3" + " " * 80, line="").status_code == 422  # curto de lances, mas longo demais: só o limite de texto pega
     assert tree.evals(line=",".join(["a2a3"] * 41)).status_code == 422
     twelve = ["a2a3", "b2b3", "c2c3", "d2d3", "e2e3", "f2f3", "g2g3", "h2h3", "a2a4", "b2b4", "c2c4", "d2d4"]
     assert tree.evals(moves=",".join(twelve), line="").status_code == 200  # 12 cabem
+    assert tree.evals(moves=",".join(twelve + ["e2e4"]), line="").status_code == 422  # o 13º, legal e distinto, não
 
 
 def test_sem_usuario_configurado_da_409(tmp_path):
