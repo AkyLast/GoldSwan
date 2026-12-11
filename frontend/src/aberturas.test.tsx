@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { App } from './App'
+import { MiniBoard } from './components/openings/MiniBoard'
 import { repertoireMarksOnLine } from './openingParams'
 import type {
   IndexStatus,
@@ -11,17 +13,20 @@ import type {
   TreeMove,
 } from './api/types'
 
-vi.mock('react-chessboard', () => {
+vi.mock('react-chessboard', async (importOriginal) => {
   const calls: any[] = []
   function ChessboardMock(props: any) {
     calls.push(props.options)
     return null
   }
   ;(ChessboardMock as any).calls = calls
-  return { Chessboard: ChessboardMock }
+  return { ...(await importOriginal<typeof import('react-chessboard')>()), Chessboard: ChessboardMock }
 })
 
 const board = () => ((Chessboard as any).calls as any[]).at(-1)
+
+const placed = (svg: Element) =>
+  [...svg.querySelectorAll('use')].map((use) => `${use.getAttribute('data-piece')}@${use.getAttribute('x')},${use.getAttribute('y')}`)
 
 const IDLE: IndexStatus = { state: 'idle', total_games: 10, pending_games: 0 }
 
@@ -213,11 +218,35 @@ describe('Aberturas: cartões do ranking', () => {
     expect(within(cards[0]).getByText('84 partidas')).toBeInTheDocument()
     expect(within(cards[0]).getByText('45 vitórias, 6 empates, 33 derrotas')).toBeInTheDocument()
     expect(within(cards[0]).getByText('57%')).toBeInTheDocument()
-    expect(within(cards[0]).getByRole('img', { name: /^Posição da linha principal de Queen's Pawn Game\./ })).toBeInTheDocument()
-    const boards = ((Chessboard as any).calls as any[]).filter((options) => options.position?.includes('3p4'))
-    expect(boards.length).toBeGreaterThan(0)
-    expect(boards[0].position).toBe('rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2')
-    expect(boards[0].showNotation).toBe(false)
+    const mini = within(cards[0]).getByRole('img', { name: /^Posição da linha principal de Queen's Pawn Game\. / })
+    expect(mini.tagName.toLowerCase()).toBe('svg')
+    expect(mini.getAttribute('aria-label')).toContain('Brancas: rei e1')
+    expect(placed(mini)).toHaveLength(32)
+    expect(placed(mini)).toContain('wP@3,4')
+    expect(placed(mini)).toContain('bP@3,3')
+    expect(placed(mini)).not.toContain('wP@3,6')
+    expect(placed(mini)).not.toContain('bP@3,1')
+    expect(mini.querySelectorAll('button, [tabindex], input')).toHaveLength(0)
+    expect(cards[0].querySelector('.board, [data-column]')).toBeNull()
+  })
+
+  it('as miniaturas reaproveitam as doze peças de um único sprite', async () => {
+    ranking({ color: 'white', index: IDLE, entries: [] })
+    renderApp('/aberturas?color=white')
+    await screen.findByRole('list', { name: 'Ranking de aberturas' })
+    expect(document.querySelectorAll('symbol[id^="mini-piece-"]')).toHaveLength(12)
+    expect(document.querySelector('.mini-sprite')).toHaveAttribute('aria-hidden', 'true')
+    const ids = [...document.querySelectorAll('.mini-board use')].map((use) => use.getAttribute('href')!.slice(1))
+    expect(ids.length).toBeGreaterThan(0)
+    for (const id of ids) expect(document.getElementById(id)?.tagName.toLowerCase()).toBe('symbol')
+  })
+
+  it('o tabuleiro da miniatura tem 32 casas escuras e a casa de baixo à esquerda escura', () => {
+    const { container } = render(<MiniBoard fen="8/8/8/8/8/8/8/8 w - - 0 1" orientation="white" label="vazio" />)
+    const dark = container.querySelector('path')!.getAttribute('d')!
+    expect(dark.match(/z/g)).toHaveLength(32)
+    expect(dark).toContain('M0 7h1v1h-1z')
+    expect(dark).not.toContain('M0 0h1v1h-1z')
   })
 
   it('a miniatura fica do lado de quem joga', async () => {
@@ -228,8 +257,11 @@ describe('Aberturas: cartões do ranking', () => {
     )
     renderApp('/aberturas?color=black')
     await screen.findByRole('list', { name: 'Ranking de aberturas' })
-    const mini = ((Chessboard as any).calls as any[]).filter((options) => options.position?.includes('2p5'))
-    expect(mini.at(-1).boardOrientation).toBe('black')
+    const mini = await screen.findByRole('img', { name: /^Posição da linha principal de Sicilian Defense\. / })
+    expect(placed(mini)).toContain('wP@3,3')
+    expect(placed(mini)).toContain('bP@5,4')
+    expect(placed(mini)).toContain('wK@3,0')
+    expect(placed(mini)).toContain('bK@3,7')
   })
 
   it('o cartão diz quantos lances marcados há na linha, sem razão nem porcentagem de partidas', async () => {
@@ -839,5 +871,30 @@ describe('Nomes de abertura da etapa 4', () => {
     const games = calls.find((c) => c.path === '/api/games' && c.params.has('opening'))!
     expect(games.params.get('opening')).toBe(name)
     expect(screen.getByLabelText('Abertura')).toHaveValue(name)
+  })
+})
+
+describe('Aberturas: cartões do ranking, estilo', () => {
+  const css = readFileSync(`${process.cwd()}/src/styles/openings.css`, 'utf8')
+  const block = (query: string) => {
+    const start = css.indexOf(`@media ${query} {`)
+    expect(start, query).toBeGreaterThan(-1)
+    return css.slice(start, css.indexOf('\n}\n', start))
+  }
+
+  it('a miniatura diminui no celular: 84 px até 480 px e 72 px até 360 px', () => {
+    expect(css).toMatch(/\.opening-mini \{[^}]*width:\s*112px/)
+    expect(block('(max-width: 480px)')).toMatch(/\.opening-mini \{[^}]*width:\s*84px/)
+    expect(block('(max-width: 360px)')).toMatch(/\.opening-mini \{[^}]*width:\s*72px/)
+  })
+
+  it('o aproveitamento fica na linha da barra entre 361 e 640 px, empilhado abaixo disso', () => {
+    expect(block('(min-width: 361px) and (max-width: 640px)')).toMatch(/\.opening-score \{[^}]*flex-direction:\s*row/)
+    expect(css).toMatch(/\.opening-games,\s*\.opening-score,\s*\.opening-repertoire \{[^}]*flex-direction:\s*column/)
+  })
+
+  it('a miniatura é um SVG que se ajusta à largura, sem o carregamento preguiçoso antigo', () => {
+    expect(css).toMatch(/\.mini-board \{[^}]*width:\s*100%/)
+    expect(css).not.toContain('lazy-board')
   })
 })

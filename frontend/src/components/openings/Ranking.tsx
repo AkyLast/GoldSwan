@@ -10,7 +10,7 @@ import { Card } from '../Card'
 import { Notice } from '../Notice'
 import { Loading } from '../Loading'
 import { ScoreBar } from '../OpeningsTable'
-import { LazyBoard } from './LazyBoard'
+import { MiniBoard, MiniBoardSprite } from './MiniBoard'
 import { RequestError, ResultBar, useObserveIndex, type IndexProps } from './shared'
 
 const RANKING_LIMIT = 50
@@ -62,13 +62,14 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
   const entries = repertoire.data?.entries ?? null
   return (
     <Card title={`Suas aberturas de ${COLOR_NAME[color]}`}>
+      <MiniBoardSprite />
       <ul className="opening-cards" aria-label="Ranking de aberturas">
         {data.openings.map((opening) => {
           const ucis = opening.line.map((move) => move.uci)
           return (
             <li key={opening.family} className="opening-card">
               <div className="opening-mini">
-                <LazyBoard
+                <MiniBoard
                   fen={replay(START_FEN, ucis).fen}
                   orientation={color}
                   label={`Posição da linha principal de ${opening.family}`}
