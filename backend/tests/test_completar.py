@@ -45,6 +45,9 @@ class RecordingEngine:
     lines: dict[str, list[chess.Move]] = {}
     script: list[str] = []
     wrong_best: set[int] = set()
+    eval_gate: threading.Event | None = None
+    eval_entered = threading.Event()
+    empty_lines = False
 
     @classmethod
     def reset(cls) -> None:
@@ -56,12 +59,18 @@ class RecordingEngine:
         cls.lines = {}
         cls.script = list(UCIS)
         cls.wrong_best = set()
+        cls.eval_gate = None
+        cls.eval_entered = threading.Event()
+        cls.empty_lines = False
 
     def new_game(self) -> None:
         pass
 
     def evaluate(self, board: chess.Board) -> PositionResult:
         self.calls.append(("evaluate", board.fen()))
+        self.eval_entered.set()
+        if self.eval_gate is not None:
+            self.eval_gate.wait(30)
         ply = len(board.move_stack)
         if ply < len(self.script) and ply not in self.wrong_best:
             return PositionResult(Evaluation(cp=20), chess.Move.from_uci(self.script[ply]))
@@ -78,6 +87,8 @@ class RecordingEngine:
 
     def evaluate_lines(self, board: chess.Board, count: int) -> list[LineResult]:
         self.calls.append(("lines", board.fen()))
+        if self.empty_lines:
+            return []
         pv = self.lines.get(board.fen()) or [next(iter(board.legal_moves))]
         return [LineResult(Evaluation(cp=20), pv)]
 
@@ -512,3 +523,49 @@ def test_combinacao_que_recupera_o_material_nao_e_sacrificio(tmp_path):
         wait_idle(app)
         detail = client.get(f"/api/games/{game_id}").json()
     assert detail["moves"][0]["sacrifice_value"] == 0
+
+
+def test_partida_nova_sem_mode_usa_o_padrao_do_env_e_nao_o_da_execucao_em_andamento(tmp_path):
+    app = build(tmp_path, analysis_mode="fast")
+    [old_id] = seed_old(app)
+    new_id = seed_game(app, UCIS, uuid="nova", analysis=None)
+    RecordingEngine.gate = threading.Event()
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        assert RecordingEngine.entered.wait(10)
+        assert client.post(f"/api/games/{new_id}/analysis").status_code == 202
+        RecordingEngine.gate.set()
+        wait_idle(app)
+    assert new_columns(app, old_id)[0] == 2
+    assert new_columns(app, new_id) == (1, [(None, None, None)] * 4)
+
+
+def test_o_inverso_execucao_fast_com_padrao_full(tmp_path):
+    app = build(tmp_path, analysis_mode="full")
+    batch_id = seed_game(app, UCIS, uuid="lote", analysis=None)
+    single_id = seed_game(app, UCIS, uuid="avulsa", analysis=None, end_time=datetime(2026, 11, 1, 12, 0))
+    RecordingEngine.eval_gate = threading.Event()
+    with TestClient(app) as client:
+        started = client.post("/api/analysis?limit=1&mode=fast").json()
+        assert started["params"]["mode"] == "fast"
+        assert RecordingEngine.eval_entered.wait(10)
+        assert client.post(f"/api/games/{single_id}/analysis").status_code == 202
+        RecordingEngine.eval_gate.set()
+        wait_idle(app)
+    assert new_columns(app, batch_id)[0] == 1
+    assert new_columns(app, single_id)[0] == 2
+
+
+def test_linha_vazia_do_motor_nao_conclui_e_nao_vira_sacrificio(tmp_path):
+    RecordingEngine.empty_lines = True
+    RecordingEngine.script = RETI_SCRIPT
+    app = build(tmp_path)
+    game_id = seed_game(app, ["e2e4"], analysis=None)
+    with app.state.session_factory.begin() as session:
+        session.get(Game, game_id).pgn = RETI_PGN
+    with TestClient(app) as client:
+        client.post(f"/api/games/{game_id}/analysis?mode=full")
+        wait_idle(app)
+        detail = client.get(f"/api/games/{game_id}").json()
+    assert detail["moves"][0]["sacrifice_value"] == 0
+    assert RecordingEngine.count("lines") >= 1

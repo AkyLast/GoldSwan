@@ -91,7 +91,7 @@ def sacrifice_value(board: chess.Board, move: chess.Move, engine: ChessEngine) -
     after = board.copy(stack=True)
     after.push(move)
     lines = engine.evaluate_lines(after, 1)
-    if lines and material_recovered(board, move, lines[0].pv):
+    if not lines or material_recovered(board, move, lines[0].pv):
         return 0
     return value
 

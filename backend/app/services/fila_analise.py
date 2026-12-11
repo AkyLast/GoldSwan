@@ -89,7 +89,7 @@ class AnalysisManager:
         self._pending: deque[int] = deque()  # fila: a próxima é a da esquerda
         self._current: set[int] = set()  # partidas que estão em um motor agora
         self._completing: set[int] = set()  # das partidas acima (e da fila), as que só serão completadas
-        self._job_modes: dict[int, str] = {}  # modo pedido para uma partida avulsa (vale mais que o da execução)
+        self._job_modes: dict[int, str] = {}  # modo de cada partida pedida avulsa: o do pedido ou o padrão do .env, nunca o da execução em andamento
         self._active = 0  # threads de análise vivas
         self._slots: set[EngineSlot] = set()
         self._stop = threading.Event()
@@ -274,8 +274,8 @@ class AnalysisManager:
         self._pending.appendleft(game_id)
         if kind == "complete":
             self._completing.add(game_id)
-        elif mode:
-            self._job_modes[game_id] = mode
+        else:
+            self._job_modes[game_id] = mode or self._default_mode
         if self._active < self._workers:  # alguma thread já tinha saído por falta de trabalho
             self._spawn_worker()
         return "queued", kind
