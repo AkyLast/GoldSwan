@@ -11,6 +11,7 @@ from app.api.errors import ApiError
 from app.schemas import Color, IndexStatus, PuzzleGeneration, TimeClass
 from app.services.aberturas import Theory, get_theory
 from app.services.classes import ClassRules
+from app.services.contagem_classes import ClassCountManager
 from app.services.estatisticas import Filters
 from app.services.fila_analise import AnalysisManager
 from app.services.linha import InvalidLine, Line, replay, split_line
@@ -28,6 +29,10 @@ def get_sync_manager(request: Request) -> SyncManager:
 
 def get_analysis_manager(request: Request) -> AnalysisManager:
     return request.app.state.analysis_manager
+
+
+def get_class_count_manager(request: Request) -> ClassCountManager:
+    return request.app.state.class_count_manager
 
 
 def get_username(request: Request) -> str | None:
@@ -53,6 +58,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 ClassRulesDep = Annotated[ClassRules, Depends(get_class_rules)]
 SyncManagerDep = Annotated[SyncManager, Depends(get_sync_manager)]
 AnalysisManagerDep = Annotated[AnalysisManager, Depends(get_analysis_manager)]
+ClassCountManagerDep = Annotated[ClassCountManager, Depends(get_class_count_manager)]
 OptionalUsernameDep = Annotated[str | None, Depends(get_username)]
 UsernameDep = Annotated[str, Depends(require_username)]
 

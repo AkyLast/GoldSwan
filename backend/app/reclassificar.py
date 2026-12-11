@@ -5,16 +5,18 @@ Use depois de mudar a fórmula ou a regra de fase em services/classificador.py:
     uv run python -m app.reclassificar
 
 (Mudar só os limites em THRESHOLDS não precisa disso.)
+Rode com o app parado: as contagens de classes guardadas das partidas recalculadas são invalidadas
+(`class_counts_key` vira NULL) e a próxima subida do app as recontará em segundo plano.
 """
 
 import chess
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import load_settings
 from app.db.database import create_db_engine
 from app.db.migrate import upgrade_to_head
-from app.db.models import Move
+from app.db.models import GameAnalysis, Move
 from app.services.classificador import Evaluation, game_phase, win_chance_loss
 
 BATCH = 5000
@@ -40,6 +42,13 @@ def reclassify(session_factory: sessionmaker[Session]) -> int:
                 return total
             total += len(moves)
             last_id = moves[-1].id
+            # A perda mudou: a contagem de classes guardada para estas partidas já não vale (a lista volta a
+            # `classes: null` e a próxima subida do app recontará). Na MESMA transação do lote.
+            session.execute(
+                update(GameAnalysis)
+                .where(GameAnalysis.game_id.in_({move.game_id for move in moves}))
+                .values(class_counts_key=None)
+            )
 
 
 def main() -> None:

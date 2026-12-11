@@ -25,6 +25,9 @@ from app.clock import utcnow
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
 from app.services.analise import AnalysisStopped, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game
+from app.services.classes import ClassRules
+from app.services.chave_classes import no_counts
+from app.services.contagem_classes import counts_columns
 from app.services.stockfish import ChessEngine, EngineCrashed, EngineNotFound
 
 logger = logging.getLogger(__name__)
@@ -74,7 +77,9 @@ class AnalysisManager:
         clock: Callable[[], datetime] = utcnow,
         on_game_analyzed: Callable[[], None] | None = None,
         default_mode: str = "full",
+        class_rules: ClassRules = ClassRules(),
     ):
+        self._class_rules = class_rules  # a contagem de classes guardada junto com a análise (etapa 10)
         self._default_mode = default_mode
         self._on_game_analyzed = on_game_analyzed  # chamado depois do commit de cada partida `done`
         self._session_factory = session_factory
@@ -471,9 +476,17 @@ class AnalysisManager:
     def _save(
         self, game_id: int, version: str, moves: list[Move], error: str | None = None, analysis_version: int = 1
     ) -> None:
-        """Grava a partida inteira em uma única transação curta."""
+        """Grava a partida inteira em uma única transação curta.
+
+        Análise completa (versão 2) grava também a contagem das classes; rápida (versão 1) e `failed` gravam NULL
+        EXPLÍCITO nas duas colunas (o `merge` mantém o valor antigo de uma coluna que não é informada).
+        """
         with self._session_factory.begin() as session:
             session.execute(delete(Move).where(Move.game_id == game_id))
+            counted = no_counts()
+            if analysis_version >= 2 and not error:
+                game = session.get(Game, game_id)
+                counted = counts_columns(game, {move.ply: move for move in moves}, self._class_rules)
             session.merge(
                 GameAnalysis(
                     game_id=game_id,
@@ -484,6 +497,7 @@ class AnalysisManager:
                     analyzed_at=self._clock().replace(tzinfo=None),
                     puzzle_version="",  # análise nova: os puzzles da partida precisam ser refeitos
                     analysis_version=analysis_version,
+                    **counted,
                 )
             )
             session.add_all(moves)
@@ -516,6 +530,13 @@ class AnalysisManager:
                         sacrifice_value=item.sacrifice_value,
                     )
                 )
+            session.flush()
+            rows = {row.ply: row for row in session.scalars(select(Move).where(Move.game_id == game_id))}
+            session.execute(  # a contagem das classes entra na mesma transação do complemento
+                update(GameAnalysis)
+                .where(GameAnalysis.game_id == game_id)
+                .values(**counts_columns(session.get(Game, game_id), rows, self._class_rules))
+            )
         return True
 
     def _notify_analyzed(self) -> None:

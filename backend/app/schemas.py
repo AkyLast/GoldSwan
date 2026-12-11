@@ -222,6 +222,13 @@ class Accuracy(BaseModel):
     opponent: float | None
 
 
+class ClassCounts(BaseModel):
+    """As nove classes por lado, as mesmas chaves e números de `review.counts` do detalhe."""
+
+    user: dict[MoveClass, int]
+    opponent: dict[MoveClass, int]
+
+
 class GameItem(BaseModel):
     id: int
     url: str
@@ -241,10 +248,16 @@ class GameItem(BaseModel):
     errors: UserErrors | None
     analysis_version: int | None = None
     reanalysis: Literal["queued", "analyzing"] | None = None
+    classes: ClassCounts | None = None  # as nove classes dos dois lados (etapa 10); None: ainda sem contagem
 
 
 class GameDetailItem(GameItem):
     accuracy: Accuracy | None = None  # só no detalhe: a lista não paga a conta
+
+
+class ClassesIndex(BaseModel):
+    state: Literal["running", "idle", "failed"]
+    pending_games: int
 
 
 class GameList(BaseModel):
@@ -252,6 +265,7 @@ class GameList(BaseModel):
     limit: int
     offset: int
     games: list[GameItem]
+    classes_index: ClassesIndex
 
 
 class EngineUsed(BaseModel):

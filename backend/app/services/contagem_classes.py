@@ -1,0 +1,159 @@
+"""Contagem das nove classes por partida, guardada para a lista (etapa 10). Contrato: docs/API.md, "Etapa 10".
+
+Por que guardar: a classe de um lance depende de recaptura (PGN) e do lance anterior; calcular isso para as 100
+partidas de uma página deixava a lista 2,8x mais lenta. A contagem sai da MESMA função da revisão
+(`build_moves` + `count_classes`, a única implementação) e é guardada em `game_analyses.class_counts`, junto com
+`class_counts_key`, um resumo das regras com que foi feita. Mudou um `CLASS_*` (ou o código das classes): a chave
+não bate, a lista mostra `classes: null` e uma thread em segundo plano recontará (ADR-004: mudar corte vale sem
+reanalisar).
+
+Quem grava a análise grava as duas colunas na mesma transação (`counts_columns`); a thread de recontagem só
+escreve se a partida continua como foi lida (`analyzed_at`, versão e chave), como as demais threads do app.
+"""
+
+import logging
+import threading
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.db.models import Game, GameAnalysis, Move
+from app.schemas import ClassCounts, ClassesIndex
+from app.services.classes import ClassRules
+from app.services.chave_classes import no_counts, rules_key
+from app.services.consulta_partidas import build_moves, build_review
+
+logger = logging.getLogger(__name__)
+
+BATCH = 20
+SHUTDOWN_TIMEOUT = 2
+
+
+def count_game(game: Game, rows: dict[int, Move], rules: ClassRules) -> ClassCounts:
+    """As nove classes dos dois lados de uma partida analisada na versão 2 (mesma conta da revisão)."""
+    review = build_review(build_moves(game, rows, 2, rules), available=True)
+    return ClassCounts(**review.counts.model_dump())
+
+
+def counts_columns(game: Game, rows: dict[int, Move], rules: ClassRules) -> dict:
+    """Valores das duas colunas para uma análise versão 2. Falha na conta nunca derruba a gravação da análise."""
+    try:
+        counts = count_game(game, rows, rules)
+    except Exception:
+        logger.exception("Não foi possível contar as classes da partida %s", game.id)
+        return no_counts()
+    return {"class_counts": counts.model_dump_json(), "class_counts_key": rules_key(rules)}
+
+
+def pending_condition(rules: ClassRules):
+    """Partidas analisadas na versão 2 cuja contagem falta ou foi feita com outras regras."""
+    return (
+        GameAnalysis.status == "done",
+        GameAnalysis.analysis_version >= 2,
+        or_(GameAnalysis.class_counts_key.is_(None), GameAnalysis.class_counts_key != rules_key(rules)),
+    )
+
+
+class ClassCountManager:
+    """Recontagem em segundo plano (mesma ideia do preenchimento do índice de posições)."""
+
+    def __init__(self, session_factory: sessionmaker[Session], rules: ClassRules):
+        self._session_factory = session_factory
+        self._rules = rules
+        self._lock = threading.Lock()
+        self._state = "idle"
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self._stop.clear()
+            self._state = "running"  # antes da thread: ninguém vê "idle" com pendências
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self.wait(SHUTDOWN_TIMEOUT)
+
+    def wait(self, timeout: float | None = None) -> None:
+        with self._lock:
+            thread = self._thread
+        if thread:
+            thread.join(timeout)
+
+    def status(self, session: Session, username: str) -> ClassesIndex:
+        """O estado é lido ANTES da contagem: se já diz "idle", a contagem é a final. Um COUNT, sem ler lances."""
+        with self._lock:
+            state = self._state
+        pending = session.scalar(
+            select(func.count())
+            .select_from(GameAnalysis)
+            .join(Game)
+            .where(Game.username == username.lower(), *pending_condition(self._rules))
+        )
+        return ClassesIndex(state=state, pending_games=pending)
+
+    # --- executado na thread de background ---
+
+    def _run(self) -> None:
+        try:
+            done = self._fill()
+            if done:
+                logger.info("Contagem de classes: %s partidas", done)
+        except Exception:
+            logger.exception("A contagem de classes das partidas parou")
+            self._set_state("failed")
+            return
+        self._set_state("idle")
+
+    def _fill(self) -> int:
+        done = last_id = 0
+        key = rules_key(self._rules)
+        while not self._stop.is_set():
+            with self._session_factory() as session:
+                batch = session.execute(
+                    select(GameAnalysis.game_id, GameAnalysis.analyzed_at)
+                    .where(GameAnalysis.game_id > last_id, *pending_condition(self._rules))
+                    .order_by(GameAnalysis.game_id)
+                    .limit(BATCH)
+                ).all()
+            if not batch:
+                break
+            for game_id, seen_at in batch:
+                if self._stop.is_set():
+                    break
+                try:
+                    done += self._count_one(game_id, seen_at, key)
+                except Exception:  # uma partida ruim não para as outras (fica pendente; o cursor não volta a ela)
+                    logger.exception("Não foi possível contar as classes da partida %s", game_id)
+            last_id = batch[-1].game_id
+        return done
+
+    def _count_one(self, game_id: int, seen_at, key: str) -> int:
+        """Conta fora de qualquer transação de escrita e grava só se a partida continua como foi lida."""
+        with self._session_factory() as session:
+            game = session.get(Game, game_id)
+            if game is None:
+                return 0
+            rows = {row.ply: row for row in session.scalars(select(Move).where(Move.game_id == game_id))}
+            counts = count_game(game, rows, self._rules)
+        with self._session_factory.begin() as session:
+            claimed = session.execute(
+                update(GameAnalysis)
+                .where(
+                    GameAnalysis.game_id == game_id,
+                    GameAnalysis.status == "done",
+                    GameAnalysis.analysis_version >= 2,
+                    GameAnalysis.analyzed_at == seen_at,
+                    or_(GameAnalysis.class_counts_key.is_(None), GameAnalysis.class_counts_key != key),
+                )
+                .values(class_counts=counts.model_dump_json(), class_counts_key=key)
+            )
+        return claimed.rowcount
+
+    def _set_state(self, state: str) -> None:
+        with self._lock:
+            self._state = state

@@ -163,9 +163,13 @@ def _seed(app, rows, analyses=(), moves=()):
 def test_listagem_banco_vazio(tmp_path):
     app = _build_app(tmp_path)
     with TestClient(app) as client:
+        app.state.class_count_manager.wait(10)  # a recontagem em segundo plano (etapa 10) termina logo
         res = client.get("/api/games")
         assert res.status_code == 200
-        assert res.json() == {"total": 0, "limit": 20, "offset": 0, "games": []}
+        assert res.json() == {
+            "total": 0, "limit": 20, "offset": 0, "games": [],
+            "classes_index": {"state": "idle", "pending_games": 0},
+        }
 
         det = client.get("/api/games/1")
         assert det.status_code == 404
@@ -207,6 +211,7 @@ def test_listagem_ordenada_mais_recente_primeiro(tmp_path):
             "errors": None,
             "analysis_version": None,
             "reanalysis": None,
+            "classes": None,
         }
 
 

@@ -131,6 +131,11 @@ class GameAnalysis(Base):
     puzzle_version: Mapped[str] = mapped_column(String(40), server_default="")
     # 1: análise rápida (só as classes de erro); 2: completa (colunas eval_second_* e sacrifice_value preenchidas).
     analysis_version: Mapped[int] = mapped_column(server_default="1")
+    # As nove classes dos dois lados (JSON), guardadas para a lista de partidas não recalculá-las (etapa 10).
+    # `class_counts_key` resume as regras com que foram contadas (services/contagem_classes.py): outra chave = recontar.
+    # Quem grava a análise grava SEMPRE as duas (NULL explícito em v1 e `failed`).
+    class_counts: Mapped[str | None] = mapped_column(Text)
+    class_counts_key: Mapped[str | None] = mapped_column(String(40))
 
 
 class Move(Base):
