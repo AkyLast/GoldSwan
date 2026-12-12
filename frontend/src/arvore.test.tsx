@@ -131,8 +131,19 @@ describe('Árvore de aberturas: estilo', () => {
     expect(css).toMatch(/\.wdl-loss\s*\{\s*background:\s*var\(--color-result-loss\)/)
   })
 
-  it('até 1180 px cada linha vira cartão que quebra em linhas, com o cabeçalho só para leitor de tela', () => {
-    const phone = css.slice(css.indexOf('@media (max-width: 1180px)'))
+  it('a barra fica em linha fina acima do tabuleiro: ele não perde largura para uma coluna de barra', () => {
+    const play = readFileSync(`${process.cwd()}/src/styles/play.css`, 'utf8')
+    expect(play).toMatch(/\.board-with-eval-top\s*\{[^}]*flex-direction:\s*column/)
+    expect(play).toMatch(/\.board-with-eval-top \.eval-bar-wrap\s*\{[^}]*flex-direction:\s*row/)
+  })
+
+  it('no cartão, a coluna de ações não tem largura mínima: "Ver partidas" sozinho encosta na borda', () => {
+    const card = css.slice(css.indexOf('@media (max-width: 1200px)'))
+    expect(card).toMatch(/\.tree-col-actions\s*\{[^}]*min-width:\s*0/)
+  })
+
+  it('até 1200 px cada linha vira cartão que quebra em linhas, com o cabeçalho só para leitor de tela', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 1200px)'))
     expect(phone).toMatch(/\.tree-table tr\s*\{[^}]*display:\s*flex/)
     expect(phone).toMatch(/\.tree-table thead\s*\{[^}]*position:\s*absolute[^}]*clip-path:\s*inset\(50%\)/)
     expect(phone).toMatch(/\.tree-eval\s*\{\s*flex:\s*1 1 100%/)

@@ -305,6 +305,32 @@
   min-width: 0;
 }
 
+/* Na árvore a barra fica em cima do tabuleiro, em linha fina: o tabuleiro é o elemento principal e mantém a largura que tinha sem a barra. */
+.board-with-eval-top {
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 641px) {
+  .board-with-eval-top .eval-bar-wrap {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .board-with-eval-top .eval-bar-wrap .eval-bar {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .board-with-eval-top .eval-bar-caption {
+    flex: none;
+    max-width: none;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 640px) {
   .board-with-eval {
     flex-direction: column;

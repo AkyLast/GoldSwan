@@ -115,6 +115,8 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     stubTreeApi({ position: () => treePosition(terminal, []), evalsFor: () => evals(terminal, []) })
     renderTree()
     const bar = await screen.findByRole('meter')
+    expect(bar.closest('.eval-bar-wrap')).toHaveClass('eval-bar-horizontal')
+    expect(bar.closest('.board-with-eval')).toHaveClass('board-with-eval-top')
     expect(bar).toHaveAttribute('aria-valuetext', expect.stringContaining('xeque-mate, o adversário vence'))
     expect(screen.getByText('Xeque-mate')).toHaveClass('eval-bar-caption-terminal')
     expect(screen.getByText('Xeque-mate, o adversário vence.')).toBeInTheDocument()

@@ -144,9 +144,10 @@ export function Study({ color, filters, position, move, page, version, observe }
             </p>
           )}
           <LinePath color={color} filters={filters} moves={position.moves} />
-          <div className="board-with-eval">
+          <div className="board-with-eval board-with-eval-top">
             {!hideBar && (
               <EvalBar
+                layout="horizontal"
                 orientation={color}
                 pov={color}
                 precise

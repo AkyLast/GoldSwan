@@ -354,7 +354,7 @@
 }
 
 /* Abaixo disso a tabela de sete colunas não cabe ao lado da barra lateral: cada lance vira um cartão. */
-@media (max-width: 1180px) {
+@media (max-width: 1200px) {
   .tree-table thead {
     position: absolute;
     width: 1px;
@@ -424,6 +424,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 16px;
+    min-width: 0;
     margin-left: auto;
     white-space: normal;
   }
