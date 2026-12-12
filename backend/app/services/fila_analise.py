@@ -26,8 +26,7 @@ from app.db.models import Game, GameAnalysis, Move
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
 from app.services.analise import AnalysisStopped, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game
 from app.services.classes import ClassRules
-from app.services.chave_classes import no_counts
-from app.services.contagem_classes import counts_columns
+from app.services.contagem_classes import analysis_columns, failed_columns
 from app.services.stockfish import ChessEngine, EngineCrashed, EngineNotFound
 
 logger = logging.getLogger(__name__)
@@ -478,15 +477,16 @@ class AnalysisManager:
     ) -> None:
         """Grava a partida inteira em uma única transação curta.
 
-        Análise completa (versão 2) grava também a contagem das classes; rápida (versão 1) e `failed` gravam NULL
-        EXPLÍCITO nas duas colunas (o `merge` mantém o valor antigo de uma coluna que não é informada).
+        Análise completa (versão 2) grava também a contagem das classes e a precisão; rápida (versão 1) grava só a
+        precisão e `failed` grava NULL EXPLÍCITO em todas (o `merge` mantém o valor antigo de uma coluna que não é
+        informada).
         """
         with self._session_factory.begin() as session:
             session.execute(delete(Move).where(Move.game_id == game_id))
-            counted = no_counts()
-            if analysis_version >= 2 and not error:
+            counted = failed_columns()
+            if not error:
                 game = session.get(Game, game_id)
-                counted = counts_columns(game, {move.ply: move for move in moves}, self._class_rules)
+                counted = analysis_columns(game, {move.ply: move for move in moves}, self._class_rules, analysis_version)
             session.merge(
                 GameAnalysis(
                     game_id=game_id,
@@ -535,7 +535,7 @@ class AnalysisManager:
             session.execute(  # a contagem das classes entra na mesma transação do complemento
                 update(GameAnalysis)
                 .where(GameAnalysis.game_id == game_id)
-                .values(**counts_columns(session.get(Game, game_id), rows, self._class_rules))
+                .values(**analysis_columns(session.get(Game, game_id), rows, self._class_rules, 2))
             )
         return True
 

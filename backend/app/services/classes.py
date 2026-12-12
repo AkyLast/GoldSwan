@@ -20,6 +20,8 @@ BIG_VICTIMS = (chess.QUEEN, chess.ROOK)
 ACCURACY_SCALE = 103.1668
 ACCURACY_DECAY = 0.04354
 ACCURACY_OFFSET = 3.1669
+MOVE_ACCURACY_DIGITS = 2
+GAME_ACCURACY_DIGITS = 1
 
 
 @dataclass(frozen=True)
@@ -102,14 +104,14 @@ def is_obvious_capture(board: chess.Board, move: chess.Move, previous_capture_sq
 def move_accuracy(loss: float) -> float:
     """Precisão de um lance, de 0 a 100 (fórmula pública do Lichess sobre a perda de chance de vitória)."""
     value = ACCURACY_SCALE * math.exp(-ACCURACY_DECAY * loss) - ACCURACY_OFFSET
-    return round(min(100.0, max(0.0, value)), 2)
+    return round(min(100.0, max(0.0, value)), MOVE_ACCURACY_DIGITS)
 
 
 def game_accuracy(losses: list[float]) -> float | None:
     """Média simples da precisão dos lances de um jogador, com uma casa; None sem lances."""
     if not losses:
         return None
-    return round(sum(move_accuracy(loss) for loss in losses) / len(losses), 1)
+    return round(sum(move_accuracy(loss) for loss in losses) / len(losses), GAME_ACCURACY_DIGITS)
 
 
 def count_classes(classes: list[str]) -> dict[str, int]:
