@@ -878,6 +878,26 @@ a:hover {
   }
 }
 
+@media (min-width: 641px) and (max-width: 767px) {
+  .nav {
+    gap: 6px;
+  }
+
+  .nav-link {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .nav-item-row .nav-link {
+    padding-right: 8px;
+  }
+
+  .nav-icon {
+    width: 24px;
+    height: 24px;
+  }
+}
+
 /* Celular: KPIs mais compactos e tabelas sem largura mínima. */
 @media (max-width: 560px) {
   .kpi {
