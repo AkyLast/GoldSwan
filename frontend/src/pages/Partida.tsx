@@ -292,6 +292,10 @@ function GameView({ back, detail, analysisMessage, requesting, asked, onAnalyze 
   const boardLabel = !move
     ? 'Posição inicial'
     : `Posição ${showBefore ? 'antes' : 'depois'} de ${notation(move)}`
+  const bestNamed =
+    showBefore && analyzed && move?.best
+      ? `. Melhor lance: ${move.best.san}${move.best.uci === move.uci ? ', o que foi jogado' : ''}`
+      : ''
   const bestMoveOffered = analyzed && move?.best != null && move.best.uci !== move.uci
 
   const subtitle = [
@@ -362,7 +366,7 @@ function GameView({ back, detail, analysisMessage, requesting, asked, onAnalyze 
                   arrow={bestArrow}
                   arrows={badArrows}
                   badge={badge}
-                  label={boardLabel}
+                  label={boardLabel + bestNamed}
                 />
               </div>
             </div>
@@ -387,7 +391,7 @@ function GameView({ back, detail, analysisMessage, requesting, asked, onAnalyze 
             {arrowLegend && <p className="support board-legend">{arrowLegend}</p>}
 
             <div className="board-caption">
-              <span>{boardLabel}</span>
+              <span>{boardLabel + bestNamed}</span>
               {move && (showBefore || !bestMoveOffered || tab !== 'lance') && (
                 <button
                   type="button"
