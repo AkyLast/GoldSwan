@@ -1,6 +1,8 @@
 """Etapa 10: contagem de classes guardada por partida (`classes` e `classes_index` em GET /api/games)."""
 
 import json
+import logging
+import threading
 from datetime import datetime
 
 from fastapi.testclient import TestClient
@@ -30,6 +32,19 @@ def settle(app) -> None:
     app.state.class_count_manager.wait(30)
 
 
+def settle_everything(app) -> None:
+    """Espera TODAS as threads de fundo da subida (índice de posições, puzzles e contagem de classes)."""
+    for name in ("index_manager", "puzzle_manager", "class_count_manager"):
+        getattr(app.state, name).wait(30)
+
+
+def hold_recount(monkeypatch) -> threading.Event:
+    """Faz a recontagem ficar `running` até o teste soltar (o `_fill` espera o evento)."""
+    release = threading.Event()
+    monkeypatch.setattr(ClassCountManager, "_fill", lambda self: release.wait(30) and 0)
+    return release
+
+
 def stored(app, game_id):
     with app.state.session_factory() as session:
         row = session.get(GameAnalysis, game_id)
@@ -52,16 +67,29 @@ def test_recontagem_na_subida_preenche_as_partidas_ja_analisadas_na_versao_2(tmp
     assert list(body["games"][0]["classes"]["user"]) == list(CLASS_ORDER)
 
 
-def test_a_lista_traz_nulo_e_pending_antes_da_recontagem(tmp_path):
-    app, [game_id] = seeded(tmp_path)  # lifespan não roda: a thread não foi iniciada
+def test_enquanto_a_recontagem_roda_a_lista_traz_nulo_e_pending_do_count(tmp_path, monkeypatch):
+    app, _ = seeded(tmp_path, count=2)
+    release = hold_recount(monkeypatch)
+    with TestClient(app) as client:
+        body = listing(client)
+        assert [g["classes"] for g in body["games"]] == [None, None]
+        assert body["classes_index"] == {"state": "running", "pending_games": 2}
+        release.set()
+        settle(app)
+
+
+def test_parada_a_lista_nao_consulta_o_banco_e_diz_pending_zero(tmp_path):
+    app, _ = seeded(tmp_path)  # lifespan não roda: a thread nunca começou, o estado é `idle`
+    manager = app.state.class_count_manager
     with app.state.session_factory() as session:
-        index = app.state.class_count_manager.status(session, "alice")
-    assert (index.state, index.pending_games) == ("idle", 1)
-    client = TestClient(app)  # sem `with`: sem lifespan
-    body = listing(client)
+        session.close = lambda: None  # o COUNT precisaria de uma conexão; `idle` não pode pedir nenhuma
+        session.execute = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("consultou o banco"))
+        session.scalar = session.execute
+        index = manager.status(session, "alice")
+    assert (index.state, index.pending_games) == ("idle", 0)
+    body = listing(TestClient(app))  # a partida ainda não foi contada, e `idle` não promete esperar por ela
     assert body["games"][0]["classes"] is None
-    assert body["classes_index"] == {"state": "idle", "pending_games": 1}
-    assert game_id
+    assert body["classes_index"] == {"state": "idle", "pending_games": 0}
 
 
 def test_invariantes_entre_classes_erros_e_revisao(tmp_path):
@@ -95,15 +123,20 @@ def test_analise_antiga_e_falha_nao_tem_classes_nem_pendencia(tmp_path):
     assert body["classes_index"] == {"state": "idle", "pending_games": 0}  # v1 e failed nunca entram na conta
 
 
-def test_chave_diferente_mostra_nulo_conta_pendente_e_a_recontagem_corrige(tmp_path):
+def test_chave_diferente_mostra_nulo_conta_pendente_e_a_recontagem_corrige(tmp_path, monkeypatch):
     app, [game_id] = seeded(tmp_path)
     with TestClient(app):
         settle(app)
     first_counts, first_key = stored(app, game_id)
     app2 = build_app(tmp_path, class_rules=ClassRules(excellent_loss=1.0))  # outro CLASS_EXCELLENT_LOSS
-    client = TestClient(app2)
-    body = listing(client)
-    assert body["games"][0]["classes"] is None and body["classes_index"]["pending_games"] == 1
+    with monkeypatch.context() as patch:
+        release = hold_recount(patch)
+        with TestClient(app2) as held:
+            body = listing(held)
+            assert body["games"][0]["classes"] is None
+            assert body["classes_index"] == {"state": "running", "pending_games": 1}
+            release.set()
+            settle(app2)
     with TestClient(app2) as live:
         settle(app2)
         body = listing(live)
@@ -150,7 +183,67 @@ def test_uma_partida_que_falha_na_contagem_nao_para_as_outras(tmp_path, monkeypa
         body = listing(client)
     by_id = {g["id"]: g["classes"] for g in body["games"]}
     assert by_id[ids[0]] is None and by_id[ids[1]] is not None
-    assert body["classes_index"] == {"state": "idle", "pending_games": 1}
+    assert body["classes_index"] == {"state": "idle", "pending_games": 0}  # `idle` não espera a que falhou
+    assert stored(app, ids[0]) == (None, None)  # continua pendente para a próxima subida
+
+
+class CountingFactory:
+    """Passa tudo para a fábrica de sessões de verdade e conta as transações de escrita (`begin`)."""
+
+    def __init__(self, real):
+        self.real = real
+        self.writes = 0
+
+    def __call__(self, *args, **kwargs):
+        return self.real(*args, **kwargs)
+
+    def begin(self):
+        self.writes += 1
+        return self.real.begin()
+
+
+def test_a_recontagem_grava_um_lote_por_transacao(tmp_path, monkeypatch):
+    import app.services.contagem_classes as module
+
+    monkeypatch.setattr(module, "BATCH", 3)
+    app, ids = seeded(tmp_path, count=7)
+    manager = app.state.class_count_manager
+    manager._session_factory = factory = CountingFactory(manager._session_factory)
+    with TestClient(app):
+        settle(app)
+    assert factory.writes == 3  # 3 + 3 + 1 partidas: um commit (um fsync) por lote, não por partida
+    assert all(stored(app, game_id)[1] == rules_key(RULES) for game_id in ids)
+
+
+def test_lote_que_nao_cabe_e_gravado_partida_a_partida(tmp_path, monkeypatch):
+    app, ids = seeded(tmp_path, count=3)
+    real = ClassCountManager._write
+
+    def fragile(self, session, game_id, seen_at, counts, key):
+        if game_id == ids[1]:
+            raise RuntimeError("banco ocupado")
+        return real(self, session, game_id, seen_at, counts, key)
+
+    monkeypatch.setattr(ClassCountManager, "_write", fragile)
+    with TestClient(app):
+        settle(app)
+    assert stored(app, ids[1]) == (None, None)  # a que falhou continua pendente
+    assert stored(app, ids[0])[1] == rules_key(RULES) and stored(app, ids[2])[1] == rules_key(RULES)
+
+
+def test_recontagem_de_pgn_corrompido_nao_poe_fen_nem_nomes_no_log(tmp_path, caplog):
+    from sqlalchemy import text
+
+    app, [game_id] = seeded(tmp_path)
+    corrupt = '[White "SegredoBranco"]\n[Black "SegredoPreto"]\n\n1. d4 d5 2. Qxx7 Nf6 *\n'
+    with app.state.session_factory.begin() as session:
+        session.execute(text("UPDATE games SET pgn = :pgn WHERE id = :id"), {"pgn": corrupt, "id": game_id})
+    caplog.set_level(logging.DEBUG)
+    with TestClient(app):
+        settle(app)
+    assert "illegal san" in caplog.text  # o python-chess reclamou do PGN durante a recontagem
+    for secret in ("SegredoBranco", "SegredoPreto", "rnbqkbnr", "PPPP1PPP", "KQkq"):
+        assert secret not in caplog.text
 
 
 def test_estado_failed_quando_a_thread_toda_cai(tmp_path, monkeypatch):
@@ -162,22 +255,35 @@ def test_estado_failed_quando_a_thread_toda_cai(tmp_path, monkeypatch):
     assert body["classes_index"]["state"] == "failed" and body["classes_index"]["pending_games"] == 1
 
 
-def test_a_lista_continua_com_quatro_consultas_qualquer_que_seja_a_pagina(tmp_path):
+def count_statements(app, client, **params) -> int:
+    engine = app.state.session_factory.kw["bind"]
+    statements = []
+    hook = lambda conn, cursor, statement, *rest: statements.append(statement)  # noqa: E731
+    event.listen(engine, "before_cursor_execute", hook)
+    try:
+        assert client.get("/api/games", params=params).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", hook)
+    return len(statements)
+
+
+def test_a_lista_parada_faz_tres_consultas_qualquer_que_seja_a_pagina(tmp_path):
     app, _ = seeded(tmp_path, count=6)
     with TestClient(app) as client:
+        settle_everything(app)  # nenhuma thread de fundo consulta o banco durante a contagem
+        counts = [count_statements(app, client, limit=limit) for limit in (1, 6)]
+    assert counts == [3, 3]  # total, página e erros; `idle` não faz o COUNT do classes_index
+
+
+def test_a_lista_com_a_recontagem_rodando_faz_quatro_consultas(tmp_path, monkeypatch):
+    app, _ = seeded(tmp_path, count=6)
+    release = hold_recount(monkeypatch)
+    with TestClient(app) as client:
+        app.state.index_manager.wait(30)
+        app.state.puzzle_manager.wait(30)
+        counts = [count_statements(app, client, limit=limit) for limit in (1, 6)]
+        release.set()
         settle(app)
-        app.state.index_manager.wait(30)  # nenhuma thread de fundo consultando durante a contagem
-        engine = app.state.session_factory.kw["bind"]
-        counts = []
-        for limit in (1, 6):
-            statements = []
-            hook = lambda conn, cursor, statement, *rest: statements.append(statement)  # noqa: E731
-            event.listen(engine, "before_cursor_execute", hook)
-            try:
-                assert client.get("/api/games", params={"limit": limit}).status_code == 200
-            finally:
-                event.remove(engine, "before_cursor_execute", hook)
-            counts.append(len(statements))
     assert counts == [4, 4]  # total, página, erros e o COUNT do classes_index
 
 
