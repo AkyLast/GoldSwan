@@ -37,7 +37,7 @@ import chess
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.clock import utcnow
-from app.services.avaliacoes import EvalCache, EvalLine, EvalResult, NewLine
+from app.services.avaliacoes import DEEP_MIN_DEPTH, EvalCache, EvalLine, EvalResult, NewLine
 from app.services.classificador import Evaluation
 from app.services.stockfish import EngineCrashed, EngineNotFound, SearchEngine, StopFlag
 
@@ -347,6 +347,9 @@ class EngineService:
         stopping.stop.set()  # fora do lock: acorda a busca (UCI stop)
         return True
 
+    def version(self) -> str:
+        return self._engine_version()
+
     def status(self, probe: bool = True) -> EngineStatus:
         """Estado do serviço. A primeira chamada abre e fecha UM motor só para ler a versão."""
         if probe and self._version is None:
@@ -599,7 +602,7 @@ class EngineService:
                     return None
                 continue
             except Exception as error:  # falha do próprio código: não deixa o trabalho pendurado
-                logger.exception("Falha inesperada no motor interativo")
+                logger.error("Falha inesperada no motor interativo (%s)", type(error).__name__)
                 if engine is not None:
                     self._close_engine(engine)
                 with self._cond:
@@ -713,13 +716,13 @@ class EngineService:
             if not lines:
                 raise EngineCrashed("o motor não devolveu nenhuma linha")
             reached = min(line.depth for line in lines)
-            try:
-                self._cache.store(epd, engine.name, reached, [NewLine(line.evaluation, line.pv) for line in lines])
-            except SQLAlchemyError as error:  # banco travado/cheio/somente leitura: a avaliação já foi paga, entrega
-                logger.warning("Cache de avaliações indisponível na gravação (%s)", type(error).__name__)
-                saved = False
-            else:
-                saved = True
+            saved = False
+            if reached >= depth or reached < DEEP_MIN_DEPTH:
+                try:
+                    self._cache.store(epd, engine.name, reached, [NewLine(line.evaluation, line.pv) for line in lines])
+                    saved = True
+                except SQLAlchemyError as error:  # banco travado/cheio/somente leitura: a avaliação já foi paga, entrega
+                    logger.warning("Cache de avaliações indisponível na gravação (%s)", type(error).__name__)
             self._count_search()
             stored = [EvalLine(rank, line.evaluation, line.pv[:16]) for rank, line in enumerate(lines, start=1)]
             return EvalResult(epd, reached, depth, multipv, stored, "engine", reached < depth, engine.name, stored=saved)

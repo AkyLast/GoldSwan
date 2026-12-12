@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 PV_MAX_PLIES = 16  # variante guardada: cobre os 8 a 12 meios-lances da análise profunda
 TRIM_BATCH = 500  # no máximo, linhas apagadas pela poda a cada escrita
+DEEP_MIN_DEPTH = 20
 
 
 @dataclass(frozen=True)
