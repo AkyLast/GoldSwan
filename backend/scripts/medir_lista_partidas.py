@@ -33,6 +33,7 @@ parser.add_argument("--backend", default=str(Path(__file__).resolve().parents[1]
 parser.add_argument("--games", type=int, default=200)
 parser.add_argument("--plies", type=int, default=80)
 parser.add_argument("--rounds", type=int, default=30)
+parser.add_argument("--sem-controles", action="store_true")
 args = parser.parse_args()
 sys.path.insert(0, args.backend)
 
@@ -140,8 +141,9 @@ if __name__ == "__main__":
                 f"precisão: {'accuracy' in body['games'][0]}; {len(body['games'])} partidas, "
                 f"{sum(game['analysis_version'] == 1 for game in body['games'])} em v1)"
             )
-            print(summary("lista, limit=100", timed(list_page, args.rounds)))
-            if counted:
+            values = timed(list_page, args.rounds)
+            print(summary("lista, limit=100", values), f" mínimo {min(values):.2f} ms")
+            if counted and not args.sem_controles:
                 from sqlalchemy import select
 
                 from app.services.contagem_classes import count_game
