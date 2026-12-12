@@ -233,7 +233,7 @@ describe('Revisão: abas', () => {
     lance.focus()
     fireEvent.keyDown(lance, { key: 'ArrowRight' })
     fireEvent.click(within(tabs()).getByRole('tab', { name: 'Lance' }))
-    expect(screen.getByText('Posição antes de 2. Qh5')).toBeInTheDocument()
+    expect(screen.getByText('Posição depois de 2. Qh5')).toBeInTheDocument()
   })
 })
 
@@ -348,7 +348,7 @@ describe('Revisão: resumo', () => {
     ])
     fireEvent.click(buttons[0])
     expect(within(tabs()).getByRole('tab', { name: 'Lance' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('Posição antes de 3. Bc4')).toBeInTheDocument()
+    expect(screen.getByText('Posição depois de 3. Bc4')).toBeInTheDocument()
   })
 
   it('partida sem análise: só o convite, sem números', async () => {
@@ -430,7 +430,7 @@ describe('Revisão: gráfico', () => {
     const items = within(list).getAllByRole('button')
     expect(items).toHaveLength(4)
     fireEvent.click(items[1])
-    expect(screen.getByText('Posição antes de 3. Bc4')).toBeInTheDocument()
+    expect(screen.getByText('Posição depois de 3. Bc4')).toBeInTheDocument()
     expect(within(list).getAllByRole('button')[1]).toHaveAttribute('aria-current', 'step')
   })
 })

@@ -232,9 +232,11 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     return () => window.removeEventListener('keydown', onKey)
   }, [ply, last, previousError, nextError, goTo])
 
-  // Num lance marcado, mostra a posição em que a decisão foi tomada; nos outros, o resultado.
-  const [override, setOverride] = useState<{ ply: number; before: boolean } | null>(null)
-  const showBefore = override?.ply === ply ? override.before : Boolean(move?.classification)
+  const [beforeAt, setBeforeAt] = useState<number | null>(null)
+  const showBefore = move !== undefined && beforeAt === ply
+  useEffect(() => {
+    setBeforeAt(null)
+  }, [ply])
 
   const fen = !move
     ? (moves[0]?.fen_before ?? 'start')
@@ -272,6 +274,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const boardLabel = !move
     ? 'Posição inicial'
     : `Posição ${showBefore ? 'antes' : 'depois'} de ${notation(move)}`
+  const bestMoveOffered = analyzed && move?.best != null && move.best.uci !== move.uci
 
   const subtitle = [
     formatDateTime(game.end_time),
@@ -355,11 +358,11 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
 
             <div className="board-caption">
               <span>{boardLabel}</span>
-              {move && (
+              {move && (showBefore || !bestMoveOffered) && (
                 <button
                   type="button"
                   className="button button-secondary"
-                  onClick={() => setOverride({ ply, before: !showBefore })}
+                  onClick={() => setBeforeAt(showBefore ? null : ply)}
                 >
                   {showBefore ? 'Ver depois do lance' : 'Ver antes do lance'}
                 </button>
@@ -430,7 +433,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                   shownEval={shownEval}
                   arrows={arrowsShown}
                   showingBest={showBefore}
-                  onShowBest={() => setOverride({ ply, before: true })}
+                  onShowBest={() => setBeforeAt(ply)}
                 />
               </div>
             </Card>

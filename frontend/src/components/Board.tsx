@@ -225,7 +225,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             showNotation: !compact,
             allowDrawingArrows: false,
             showAnimations: !reducedMotion,
-            animationDurationInMs: 150,
+            animationDurationInMs: 250,
             darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
             lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
             darkSquareNotationStyle: { color: 'var(--color-text)' },
