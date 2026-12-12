@@ -36,13 +36,16 @@ describe('menu lateral: região e alvo', () => {
 })
 
 describe('navegação no computador', () => {
-  it('seis itens no menu, usuário sem botão', () => {
+  it('seis itens no menu e o usuário no rodapé como botão que abre o menu do usuário', () => {
     setPhone(false)
     renderSidebar()
     expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual([
       'Painel', 'Partidas', 'Aberturas', 'Treino', 'Dicas', 'Jogar',
     ])
-    expect(screen.queryByRole('button', { name: /alice/ })).toBeNull()
+    const chip = screen.getByRole('button', { name: 'alice, Chess.com, mais telas e conta' })
+    expect(chip).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(chip)
+    expect(within(screen.getByRole('list', { name: 'Mais telas' })).getByRole('link', { name: 'Dicas' })).toHaveAttribute('href', '/dicas')
   })
 })
 
@@ -370,5 +373,108 @@ describe('sequência no menu dentro do app', () => {
     await act(async () => {})
     const urls = fetchMock.mock.calls.map((call) => String((call as unknown[])[0]))
     expect(urls.some((url) => url.includes('/api/training/stats'))).toBe(false)
+  })
+})
+
+
+describe('menu lateral: cartões, ícones e grupos', () => {
+  afterEach(() => window.localStorage.clear())
+
+  it('cada item tem um ícone decorativo e o nome em texto; grupos separados por filete', () => {
+    setPhone(false)
+    renderSidebar()
+    for (const link of within(nav()).getAllByRole('link')) {
+      const icon = link.querySelector('img.nav-icon')
+      expect(icon, link.textContent ?? '').toHaveAttribute('alt', '')
+      expect(icon).toHaveAttribute('aria-hidden', 'true')
+    }
+    expect(nav().querySelectorAll('.nav-separator')).toHaveLength(2)
+    expect([...nav().querySelectorAll('.nav-group')].map((group) => group.querySelectorAll('a').length)).toEqual([1, 3, 2])
+    expect(within(nav()).getByRole('link', { name: 'Partidas' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('nada comercial no menu', () => {
+    setPhone(false)
+    renderSidebar()
+    const text = document.querySelector('.sidebar')!.textContent ?? ''
+    expect(text).not.toMatch(/Pricing|Preços|desconto|Advento|baixar|novidade/i)
+  })
+
+  it('Treino abre as visões ?view=: Hoje, Mapa de treino e Estatísticas, com a atual marcada', () => {
+    setPhone(false)
+    renderSidebar('/treino?view=map')
+    const sub = document.getElementById('nav-training-views')!
+    expect(within(sub).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/treino', '/treino?view=map', '/treino?view=stats'])
+    expect(within(sub).getByRole('link', { name: 'Mapa de treino' })).toHaveAttribute('aria-current', 'page')
+    expect(within(sub).getByRole('link', { name: 'Hoje' })).not.toHaveAttribute('aria-current')
+    expect(within(nav()).getByRole('link', { name: 'Treino' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('fora do Treino as visões ficam fechadas e a seta abre e fecha, com estado para leitor de tela', () => {
+    setPhone(false)
+    renderSidebar('/partidas')
+    const toggle = screen.getByRole('button', { name: 'Mostrar as visões do treino' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(document.getElementById('nav-training-views')).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: 'Esconder as visões do treino' })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(document.getElementById('nav-training-views')!).getAllByRole('link')).toHaveLength(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Esconder as visões do treino' }))
+    expect(document.getElementById('nav-training-views')).toBeNull()
+  })
+
+  it('recolhido e no celular não há seta nem visões', () => {
+    window.localStorage.setItem(MENU_COLLAPSED_KEY, 'on')
+    setPhone(false)
+    renderSidebar('/treino')
+    expect(screen.queryByRole('button', { name: /visões do treino/ })).toBeNull()
+    expect(document.getElementById('nav-training-views')).toBeNull()
+    cleanup()
+    window.localStorage.clear()
+    setPhone(true)
+    renderSidebar('/treino')
+    expect(screen.queryByRole('button', { name: /visões do treino/ })).toBeNull()
+  })
+})
+
+describe('cartão de sequência: a semana', () => {
+  const stats = (by_day: { date: string; reviewed: number; correct: number }[]) => ({ streak_days: 3, by_day, generation: {} })
+
+  it('mostra os sete dias de segunda a domingo, treinados preenchidos e hoje marcado, com texto para leitor de tela', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 9, 12))
+    setPhone(false)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify(
+            stats([
+              { date: '2026-12-07', reviewed: 4, correct: 3 },
+              { date: '2026-12-08', reviewed: 0, correct: 0 },
+              { date: '2026-12-09', reviewed: 2, correct: 1 },
+            ]),
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    render(
+      <MemoryRouter>
+        <Sidebar user={{ name: 'alice' }} streakEnabled />
+      </MemoryRouter>,
+    )
+    const week = await screen.findByRole('list', { name: 'Dias treinados nesta semana' })
+    const cells = within(week).getAllByRole('listitem')
+    expect(cells.map((cell) => cell.querySelector('.menu-week-letter')?.textContent).join('')).toBe('STQQSSD')
+    expect(cells.map((cell) => cell.classList.contains('menu-week-trained'))).toEqual([true, false, true, false, false, false, false])
+    expect(cells.map((cell) => cell.classList.contains('menu-week-today'))).toEqual([false, false, true, false, false, false, false])
+    expect(cells[0]).toHaveTextContent('segunda-feira: treinou')
+    expect(cells[1]).toHaveTextContent('terça-feira: não treinou')
+    expect(cells[2]).toHaveTextContent('quarta-feira (hoje): treinou')
+    expect(cells[3]).toHaveTextContent('quinta-feira: ainda não chegou')
+    expect(cells[0].querySelector('.menu-week-box svg')).not.toBeNull()
+    expect(cells[1].querySelector('.menu-week-box svg')).toBeNull()
+    vi.useRealTimers()
   })
 })
