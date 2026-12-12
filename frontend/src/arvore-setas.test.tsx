@@ -58,9 +58,38 @@ describe('Árvore: setas dos lances da posição', () => {
     stubWith()
     renderTree()
     await screen.findByRole('list', { name: 'Melhores lances do motor' })
-    expect(screen.getByText('Seta verde: melhores lances do motor. Seta azul: lances que você mais jogou aqui.')).toBeInTheDocument()
-    const board = screen.getByRole('group', { name: /Seta verde de melhor lance do motor: de b1 para c3\./ })
-    expect(board).toHaveAccessibleName(/Seta azul de lance que você mais jogou: de e2 para e4\./)
+    expect(screen.getByText('Motor: Nc3, g3, h3 · Mais jogados: e4, d4, Nf3')).toBeInTheDocument()
+    expect(document.querySelectorAll('.board-legend .arrow-swatch-engine, .board-legend .arrow-swatch-played')).toHaveLength(2)
+    const board = screen.getByRole('group', { name: /Seta verde de melhor lance do motor para você, Nc3: de b1 para c3\./ })
+    expect(board).toHaveAccessibleName(/Seta azul de lance que você mais jogou, e4: de e2 para e4\./)
+  })
+
+  it.each([
+    { color: 'white', line: '', userToMove: true },
+    { color: 'white', line: 'e2e4', userToMove: false },
+    { color: 'black', line: '', userToMove: false },
+    { color: 'black', line: 'e2e4', userToMove: true },
+  ])('de $color, linha "$line": o texto diz de quem é cada seta', async ({ color, line, userToMove }) => {
+    stubTreeApi({
+      position: () => treePosition(ENGINE, MOVES, { color: color as 'white' | 'black', user_to_move: userToMove }),
+      evalsFor: () => evals(ENGINE, []),
+    })
+    renderTree(`/aberturas?color=${color}&line=${line}`)
+    await screen.findByRole('list', { name: 'Melhores lances do motor' })
+    const board = document.querySelector('.board')!
+    const name = board.getAttribute('aria-label')!
+    if (userToMove) {
+      expect(name).toContain('melhor lance do motor para você, Nc3')
+      expect(name).toContain('lance que você mais jogou, e4')
+      expect(name).not.toContain('adversário')
+      expect(screen.getByText('Motor: Nc3, g3, h3 · Mais jogados: e4, d4, Nf3')).toBeInTheDocument()
+    } else {
+      expect(name).toContain('melhor lance do motor para o adversário, Nc3')
+      expect(name).toContain('lance mais jogado pelo adversário, e4')
+      expect(name).not.toContain('você mais jogou')
+      expect(name).not.toContain('para você')
+      expect(screen.getByText('Motor: Nc3, g3, h3 · Mais jogados pelo adversário: e4, d4, Nf3')).toBeInTheDocument()
+    }
   })
 
   it('"Mostrar setas" liga e desliga as setas, a legenda e o texto, e fica salvo', async () => {
@@ -91,7 +120,7 @@ describe('Árvore: setas dos lances da posição', () => {
     renderTree()
     await screen.findByText(/Stockfish não encontrado/)
     expect(squares()).toEqual(['e2e4', 'd2d4', 'g1f3'])
-    expect(screen.getByText('Seta azul: lances que você mais jogou aqui.')).toBeInTheDocument()
+    expect(screen.getByText('Mais jogados: e4, d4, Nf3')).toBeInTheDocument()
   })
 
   it('um lance que é do motor e dos mais jogados tem uma seta só, a verde', async () => {
@@ -137,11 +166,11 @@ describe('treeArrows', () => {
     expect(engineMoveList(ready({ terminal: 'checkmate', best_moves: [] }))).toEqual([])
   })
 
-  it('foco em lance sem seta não esmaece nada; a legenda só cita o que existe', () => {
-    const set = treeArrows([{ uci: 'e2e4' }], [{ uci: 'd2d4' }], 'a2a3')
+  it('foco em lance sem seta não esmaece nada; a legenda só nomeia o que existe', () => {
+    const set = treeArrows([{ uci: 'e2e4', san: 'e4' }], [{ uci: 'e2e4', san: 'e4' }, { uci: 'd2d4', san: 'd4' }], 'a2a3', true)
     expect(set.arrows.every((arrow) => !arrow.dimmed)).toBe(true)
-    expect(treeArrowLegend(set, true)).toBe('Seta verde: melhores lances do motor. Seta azul: lances que você mais jogou aqui.')
-    expect(treeArrowLegend({ hasEngine: false, hasPlayed: true }, false)).toBe('Seta azul: lances que o adversário mais jogou aqui.')
-    expect(treeArrowLegend({ hasEngine: false, hasPlayed: false }, true)).toBeNull()
+    expect(treeArrowLegend(set, true).map((group) => group.text)).toEqual(['Motor: e4', 'Mais jogados: d4'])
+    expect(treeArrowLegend({ engineSans: [], playedSans: ['c5'] }, false).map((group) => group.text)).toEqual(['Mais jogados pelo adversário: c5'])
+    expect(treeArrowLegend({ engineSans: [], playedSans: [] }, true)).toEqual([])
   })
 })

@@ -20,32 +20,56 @@ export function mostPlayed(moves: readonly TreeMove[] | undefined): TreeMove[] {
 
 export interface TreeArrowSet {
   arrows: BoardArrow[]
-  hasEngine: boolean
-  hasPlayed: boolean
+  engineSans: string[]
+  playedSans: string[]
 }
 
+type NamedMove = { uci: string; san: string }
+
+const spokenArrow = (role: 'engine' | 'played', san: string, userToMove: boolean) =>
+  role === 'engine'
+    ? `Seta verde de melhor lance do motor para ${userToMove ? 'você' : 'o adversário'}, ${san}`
+    : `Seta azul de ${userToMove ? 'lance que você mais jogou' : 'lance mais jogado pelo adversário'}, ${san}`
+
 export function treeArrows(
-  engine: readonly Pick<BestMove, 'uci'>[],
-  played: readonly Pick<TreeMove, 'uci'>[],
+  engine: readonly NamedMove[],
+  played: readonly NamedMove[],
   focus: string | null,
+  userToMove: boolean,
 ): TreeArrowSet {
   const engineUcis = new Set(engine.map((move) => move.uci))
-  const entries: { uci: string; role: 'engine' | 'played' }[] = [
-    ...engine.map((move) => ({ uci: move.uci, role: 'engine' as const })),
-    ...played.filter((move) => !engineUcis.has(move.uci)).map((move) => ({ uci: move.uci, role: 'played' as const })),
+  const blue = played.filter((move) => !engineUcis.has(move.uci))
+  const entries = [
+    ...engine.map((move) => ({ ...move, role: 'engine' as const })),
+    ...blue.map((move) => ({ ...move, role: 'played' as const })),
   ]
   const focused = focus !== null && entries.some((entry) => entry.uci === focus)
   return {
-    arrows: entries.map(({ uci, role }) => ({ ...uciSquares(uci), role, dimmed: focused && uci !== focus })),
-    hasEngine: engine.length > 0,
-    hasPlayed: entries.some((entry) => entry.role === 'played'),
+    arrows: entries.map(({ uci, san, role }) => ({
+      ...uciSquares(uci),
+      role,
+      spoken: spokenArrow(role, san, userToMove),
+      dimmed: focused && uci !== focus,
+    })),
+    engineSans: engine.map((move) => move.san),
+    playedSans: blue.map((move) => move.san),
   }
 }
 
-export function treeArrowLegend({ hasEngine, hasPlayed }: Pick<TreeArrowSet, 'hasEngine' | 'hasPlayed'>, userToMove: boolean): string | null {
-  const parts = [
-    hasEngine ? 'Seta verde: melhores lances do motor.' : null,
-    hasPlayed ? (userToMove ? 'Seta azul: lances que você mais jogou aqui.' : 'Seta azul: lances que o adversário mais jogou aqui.') : null,
-  ].filter((part): part is string => part !== null)
-  return parts.length > 0 ? parts.join(' ') : null
+export interface ArrowGroup {
+  role: 'engine' | 'played'
+  text: string
+}
+
+export function treeArrowLegend(
+  { engineSans, playedSans }: Pick<TreeArrowSet, 'engineSans' | 'playedSans'>,
+  userToMove: boolean,
+): ArrowGroup[] {
+  const groups: ArrowGroup[] = []
+  if (engineSans.length > 0) groups.push({ role: 'engine', text: `Motor: ${engineSans.join(', ')}` })
+  if (playedSans.length > 0) {
+    const who = userToMove ? 'Mais jogados' : 'Mais jogados pelo adversário'
+    groups.push({ role: 'played', text: `${who}: ${playedSans.join(', ')}` })
+  }
+  return groups
 }

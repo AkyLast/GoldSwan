@@ -23,7 +23,7 @@ const ARROW_TEXT: Record<BoardArrow['role'], string> = {
   best: 'Seta do melhor lance',
   bad: 'Seta vermelha do lance jogado',
   engine: 'Seta verde de melhor lance do motor',
-  played: 'Seta azul de lance que você mais jogou',
+  played: 'Seta azul de lance mais jogado',
 }
 
 export interface BoardArrow {
@@ -31,6 +31,7 @@ export interface BoardArrow {
   to: string
   role: 'best' | 'bad' | 'engine' | 'played'
   dimmed?: boolean
+  spoken?: string
 }
 
 const ARROW_COLOR: Record<BoardArrow['role'], string> = {
@@ -221,7 +222,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
   )
   const allArrows: BoardArrow[] = [...(arrow ? [{ ...arrow, role: 'best' as const }] : []), ...arrows]
   const arrowText = allArrows
-    .map((item) => ` ${ARROW_TEXT[item.role]}: de ${item.from} para ${item.to}.`)
+    .map((item) => ` ${item.spoken ?? ARROW_TEXT[item.role]}: de ${item.from} para ${item.to}.`)
     .join('')
   if (selected) squareStyles[selected] = { ...squareStyles[selected], ...SELECTED }
   for (const { to } of targets) squareStyles[to] = { ...squareStyles[to], ...TARGET }

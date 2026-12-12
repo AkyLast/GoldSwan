@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   getPosition,
@@ -93,8 +93,9 @@ export function Study({ color, filters, position, move, page, version, observe }
     engineMoveList(engineView),
     mostPlayed(data?.moves),
     focused?.key === positionKey ? focused.uci : null,
+    data?.user_to_move ?? true,
   )
-  const arrowLegend = showArrows ? treeArrowLegend(arrowSet, data?.user_to_move ?? true) : null
+  const arrowLegend = showArrows ? treeArrowLegend(arrowSet, data?.user_to_move ?? true) : []
 
   const legal = legalMoves(position.fen)
   const canAdvance = ucis.length < MAX_LINE
@@ -189,7 +190,17 @@ export function Study({ color, filters, position, move, page, version, observe }
             <input type="checkbox" checked={showArrows} onChange={(event) => setShowArrows(event.target.checked)} />
             <span>Mostrar setas</span>
           </label>
-          {arrowLegend && <p className="support board-legend">{arrowLegend}</p>}
+          {arrowLegend.length > 0 && (
+            <p className="support board-legend">
+              {arrowLegend.map((group, index) => (
+                <Fragment key={group.role}>
+                  {index > 0 && ' · '}
+                  <span className={`arrow-swatch arrow-swatch-${group.role}`} aria-hidden="true" />
+                  {group.text}
+                </Fragment>
+              ))}
+            </p>
+          )}
           <div className="board-actions">
             <button
               type="button"
