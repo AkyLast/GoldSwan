@@ -173,6 +173,13 @@ describe('Lista de partidas: o refresh de fundo', () => {
     expect(await screen.findByText('Não foi possível carregar as partidas')).toBeInTheDocument()
   })
 
+  it('uma lista que já nasce concluída não anuncia "terminou": a região fica vazia', async () => {
+    list([withClasses()])
+    renderApp('/partidas')
+    await screen.findAllByRole('link', { name: /Bob/ })
+    expect(document.querySelector('[role="status"].visually-hidden')!.textContent).toBe('')
+  })
+
   it('o leitor de tela ouve só a mudança de estado, não o número que muda a cada consulta', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let pending = 5

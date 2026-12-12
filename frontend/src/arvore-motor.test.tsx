@@ -249,6 +249,40 @@ describe('Árvore com o motor: depois de desistir', () => {
     expect(await screen.findByText(/O motor não respondeu a todos os lances/)).toBeInTheDocument()
   })
 
+  it('o prazo recomeça depois de uma resposta completa: lance novo, muito depois, não desiste na primeira volta', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeObserver)
+    let clock = 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    const api = stubTreeApi({
+      position: () => treePosition(ready(), THREE_MOVES),
+      evalsFor: (call) => {
+        const asked = (call.params.get('moves') ?? '').split(',').filter(Boolean)
+        return asked.includes('d2d4')
+          ? evals(ready(), [childPending('d2d4', 'd4')], false)
+          : evals(ready(), asked.map((uci) => childReady(uci, uci, true)))
+      },
+    })
+    renderTree()
+    await waitFor(() => expect(FakeObserver.instances.at(-1)!.targets.size).toBe(3))
+    FakeObserver.instances.at(-1)!.show(['e2e4'])
+    await waitFor(() => expect(api.evalsCalls()).toHaveLength(1))
+    clock += 70_000
+    FakeObserver.instances.at(-1)!.show(['e2e4', 'd2d4'])
+    await waitFor(() => expect(api.evalsCalls()).toHaveLength(2))
+    await quiet(300)
+    expect(screen.queryByText(/O motor não respondeu a todos os lances/)).toBeNull()
+  })
+
+  it('lance pedido que nem apareceu na resposta também vira "O motor não respondeu" ao desistir', async () => {
+    let clock = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 20_000))
+    stubTreeApi({ position: () => treePosition(ready(), THREE_MOVES), evalsFor: () => evals(ready(), [], false) })
+    renderTree()
+    await screen.findByText(/O motor não respondeu a todos os lances/)
+    expect(row(/1\. d4/)).toHaveTextContent('O motor não respondeu')
+    expect(row(/1\. d4/)).not.toHaveTextContent('Calculando')
+  })
+
   it('um lance truncado com loss nulo, numa resposta completa, não é pedido de novo ao rolar', async () => {
     vi.stubGlobal('IntersectionObserver', FakeObserver)
     const api = stubTreeApi({
