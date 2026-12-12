@@ -2878,8 +2878,9 @@ A memória de hash total é `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_W
 - A FEN **não** é registrada em log (nem em nível INFO ou acima); o log de uma consulta traz só profundidade, MultiPV, origem (`cache`/`engine`) e duração (`avaliação: depth= multipv= resultado= duração=`). Quatro caminhos por onde ela poderia vazar, e como cada um é fechado:
   1. **Log de acesso do uvicorn** (`GET /api/engine/eval?fen=... HTTP/1.1`): o filtro `logging_setup.MaskAccessQuery` tira a query de **toda** linha de acesso (vira `?<omitido>`), não só da rota do motor. Decisão: comparar o caminho com a rota exata falharia com `%65`, barra final, maiúsculas ou `//`, e nenhuma query desta API é necessária para diagnosticar; tirar de todas é mais simples e não tem como ser contornado. Testado com um uvicorn de verdade e com essas variações.
   2. **Log do python-chess** (`Exception parsing pv from info ..., position at root: <FEN>`, nível ERROR quando o motor manda uma linha ilegível): o filtro `HideFen` no logger `chess.engine` troca qualquer FEN por `<posição omitida>` (o erro continua registrado).
-  3. **Erros do SQLAlchemy** (`[parameters: ...]` com o EPD): `create_engine(..., hide_parameters=True)`; o serviço também só registra o **tipo** do erro de banco.
-  4. **nginx (Docker):** o `access_log` usa o formato `goldfish` (`$request_method $uri`, sem query) e o `location /api/engine/` tem `error_log ... crit` (os erros de upstream do nginx trazem `request: "GET /api/engine/eval?fen=..."`; os outros `/api/` seguem com log de erro normal). Roteiro do Docker, passo 15: `D logs web | grep -c rnbqkbnr` deve dar `0`. **Não consegui rodar o nginx** nesta máquina (sem imagem local, sem rede): a sintaxe só foi conferida por teste estático; o passo do roteiro é a prova.
+  3. **Log do python-chess ao ler um PGN corrompido** (etapa 10; `illegal san ... in <FEN> while parsing <Game at 0x... ('Branco' vs. 'Preto', ...)>`, nível ERROR; a recontagem das classes lê todos os PGNs na subida): o mesmo `HideFen` está também no logger `chess.pgn` e troca a FEN por `<posição omitida>` e os cabeçalhos do `<Game ...>` (nomes dos jogadores) por `(cabeçalhos omitidos)`. O lance ilegal continua no log.
+  4. **Erros do SQLAlchemy** (`[parameters: ...]` com o EPD): `create_engine(..., hide_parameters=True)`; o serviço também só registra o **tipo** do erro de banco.
+  5. **nginx (Docker):** o `access_log` usa o formato `goldfish` (`$request_method $uri`, sem query) e o `location /api/engine/` tem `error_log ... crit` (os erros de upstream do nginx trazem `request: "GET /api/engine/eval?fen=..."`; os outros `/api/` seguem com log de erro normal). Roteiro do Docker, passo 15: `D logs web | grep -c rnbqkbnr` deve dar `0`. **Não consegui rodar o nginx** nesta máquina (sem imagem local, sem rede): a sintaxe só foi conferida por teste estático; o passo do roteiro é a prova.
 - `last_error.message` do `status` é um **texto fixo** por código (`engine_not_found`: "O Stockfish não foi encontrado ou não iniciou."; `engine_failed`: "O motor caiu durante uma busca."); nunca o caminho do Stockfish nem o texto de uma biblioteca.
 - `position_evals` **nunca** entra no resumo das dicas nem no que vai ao LLM (etapa 6, `ADR-015`). O chat (etapa 14) só o fará pelo mesmo caminho de "O que será enviado".
 - No Docker a `api` continua sem porta publicada; o nginx só repassa `/api/`. A espera máxima de uma chamada (5 s) cabe no tempo do proxy.
@@ -3583,15 +3584,16 @@ Se a posição está `unavailable`, **todos** os filhos vêm `unavailable` com o
 6. Quem para de repetir a chamada (mudou de posição, fechou a aba) faz os trabalhos expirarem em 10 s sem rodar (etapa 8). Nada precisa ser cancelado.
 7. Repetir a chamada com os mesmos `line` e `moves` é idempotente. Mudar `moves` (rolar a tabela) muda só quais filhos entram; os já calculados vêm do cache.
 
-**Tempo esperado (a medir de novo na fase de código; o contrato não promete segundos).** Medido pelo Crivo com o `EngineService` real, **1 worker**, **filhos em profundidade 14** (a configuração antiga), 14 posições, MultiPV 3 na posição e 12 filhos em MultiPV 1:
+**Tempo esperado (medido; o contrato não promete segundos).** Medido pelo Crivo com o `EngineService` real, **1 worker**, **filhos em profundidade 12** (o padrão), polling de 500 ms como o front, 14 posições, MultiPV 3 na posição e, no pior caso, **12 filhos fora de `best_moves`** (12 buscas mais a referência). Duas rodadas por linha; mediana / p90 / máximo:
 
-| Cenário | Barra (a posição), mediana | Tabela inteira, mediana (máx) |
+| Cenário | Barra (a posição) | Tabela inteira |
 |---|---|---|
-| máquina ociosa | 1,08 s | 5,95 s (10,3 s) |
-| 2 motores de fundo `nice 10` (`ANALYSIS_WORKERS=2`) | 1,75 s | 8,8 s (10,95 s) |
-| 4 motores de fundo | 2,64 s | 10,7 s (11,8 s) |
+| máquina ociosa | 1,1 s (máx 2,7 s: a 1ª chamada inclui a sondagem do motor) | **4,1-4,3 s** / 5,2 s / 6,0 s |
+| 2 motores de fundo `nice 10` (`ANALYSIS_WORKERS=2`) | 1,6-1,7 s | **5,6-5,9 s** / 6,9-7,0 s / 8,9 s |
+| 4 motores de fundo | 2,0 s | **6,7-7,0 s** / 8,0-8,2 s / 9,7 s |
+| controle: filhos em profundidade 14, ociosa | 1,1 s | 6,9 s / 7,6 s / 8,6 s |
 
-A decisão é **filhos em profundidade 12** (`OPENINGS_EVAL_CHILD_DEPTH`), o que deve baixar a tabela, mais 1 trabalho de referência. **Esses números serão medidos de novo com o Stockfish real na fase de código** (ocioso e com 2 e 4 motores de fundo) e entram no relatório; se a tabela ainda passar de poucos segundos, a saída é `ENGINE_INTERACTIVE_WORKERS=2` (sem código), decisão do dono. A barra e a tabela "enchem" aos poucos; o front não deve prometer prazo.
+A profundidade 12 tira ~2,7 s da tabela parada (6,9 s → 4,1 s). Os números são do pior caso: filhos que já estão em `best_moves` ou no cache não custam busca. A barra e a tabela "enchem" aos poucos; o front não deve prometer prazo. Se a tabela com o computador ocupado incomodar, a saída é `ENGINE_INTERACTIVE_WORKERS=2` (sem código), decisão do dono.
 
 **Erros:**
 
@@ -3601,6 +3603,8 @@ A decisão é **filhos em profundidade 12** (`OPENINGS_EVAL_CHILD_DEPTH`), o que
 | 422 | `invalid_parameter` | falta `color`; `line` com lance ilegal ou mais de 40 lances; `moves` com mais de 12 itens, repetido (**depois** de padronizar o roque), mal formado ou **ilegal na posição**; `wait_ms` fora da faixa |
 
 Motor ausente ou caído **não** é erro HTTP aqui: cada item vem `unavailable` e a resposta é `200` (`complete: true`). Não há código de erro novo.
+
+**Só a referência falhou (decidido na correção do código):** se a busca do filho do 1º lance (a referência do `loss`) vier `unavailable` mas os filhos tiverem valor (já no cache), eles saem `ready` com `loss: null` e `complete: true`: o `loss` precisa dos dois termos, e esperar mais uma busca que não vem faria o front repetir até desistir. A próxima chamada (outra posição, ou reabrir esta) tenta de novo, porque nada disso fica guardado.
 
 **Nota de implementação (privacidade).** `line` passa por `read_line` (`deps.py`, 40 lances) e **cada lance de `moves` por `parse_move`** (`linha.py`), com o parâmetro `moves` limitado a **80 caracteres** (12 lances de 5 caracteres e 11 vírgulas): ele padroniza o roque (`e1h1` → `e1g1`, e só **depois** disso confere repetição) e **não deixa a FEN na mensagem de erro**. Nunca `board.parse_uci` cru: o `IllegalMoveError` do python-chess traz a FEN na mensagem, que viraria 500 com a FEN no traceback.
 
@@ -3656,8 +3660,10 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 |---|---|---|---|
 | `classes` | objeto | **sim** | `null` se a partida não é `done`, se `analysis_version` é 1 (sem classes novas), ou **enquanto a contagem desta partida ainda não foi feita** (`classes_index.state: "running"`) |
 | `classes.user`, `classes.opponent` | objeto | não | **exatamente** as nove chaves de `class_rules.order`, inteiros ≥ 0; os mesmos números de `review.counts.user` e `review.counts.opponent` do **detalhe** da mesma partida |
-| `classes_index.state` | `idle` \| `running` \| `failed` | não | `running`: há partidas `done` na versão 2 cuja contagem está sendo (re)feita; consultar de novo em alguns segundos. `failed`: a thread parou por erro (ver o log; é retomada na próxima subida), como `index.state` da etapa 4 |
-| `classes_index.pending_games` | inteiro | não | quantas partidas `done` na versão 2 ainda esperam a contagem (`0` quando `idle`). Vem de **um `COUNT`** sobre `game_analyses` (`status = 'done'`, `analysis_version = 2`, `class_counts_key` nulo ou diferente da atual), sem ler `moves` nem PGN |
+| `classes_index.state` | `idle` \| `running` \| `failed` | não | `running`: há partidas `done` na versão 2 cuja contagem está sendo (re)feita; consultar de novo em alguns segundos. `idle`: a thread terminou (ou nunca foi preciso); **nada mais vai mudar sem nova subida**, então o front não precisa repetir. `failed`: a thread parou por erro (ver o log; é retomada na próxima subida), como `index.state` da etapa 4 |
+| `classes_index.pending_games` | inteiro | não | quantas partidas `done` na versão 2 ainda esperam a contagem. **`0` sempre que `idle`**, sem consultar o banco. Em `running` e `failed` vem de **um `COUNT`** sobre `game_analyses` (`status = 'done'`, `analysis_version = 2`, `class_counts_key` nulo ou diferente da atual), sem ler `moves` nem PGN |
+
+**`idle` com partidas sem `classes` (decidido na correção do código):** uma partida cuja contagem **falhou** (erro registrado no log: PGN estragado, por exemplo) fica com `classes: null` e **não é tentada de novo até a próxima subida**; a lista continua dizendo `idle` e `pending_games: 0`. Isto é de propósito: depois que a thread termina, o `COUNT` só poderia achar essas falhas (quem grava uma análise grava a contagem na mesma transação), e custava ~1 ms por chamada, crescendo com o número de partidas, para dar ao front uma espera que nunca termina. O front trata `classes: null` em uma partida `done` versão 2 com `idle` como "sem contagem nova" e mostra os três contadores de erro de sempre.
 
 **Invariantes (viram teste):**
 
@@ -3667,7 +3673,7 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 
 **Como é calculado sem custar o que a precisão custou:**
 
-- Migração `0008`: `game_analyses.class_counts` (texto JSON, nulo) e `game_analyses.class_counts_key` (texto, nulo). A lista já faz `LEFT JOIN game_analyses`; as duas colunas entram na mesma consulta. A lista passa de **3 para 4 consultas** (total, página, erros, mais o `COUNT` de `classes_index`), nenhuma lê `moves` além do que já lê nem PGN.
+- Migração `0008`: `game_analyses.class_counts` (texto JSON, nulo) e `game_analyses.class_counts_key` (texto, nulo). A lista já faz `LEFT JOIN game_analyses`; as duas colunas entram na mesma consulta. A lista continua com **3 consultas** (total, página, erros) quando `classes_index` é `idle`, o caso normal; só **durante a recontagem** (`running`) ou depois de uma falha da thread (`failed`) faz uma **4ª**, o `COUNT` de `pending_games`. Nenhuma lê `moves` além do que já lê nem PGN.
 - `class_counts_key` é um resumo (hash curto) de `ClassRules` + `THRESHOLDS` + a versão do código das classes.
 
 **Regra de gravação (uma só, para todos os caminhos que escrevem `game_analyses`):**
@@ -3682,8 +3688,8 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 
 - **`reclassificar`:** `app/reclassificar.py` reescreve `moves.win_chance_loss` e a fase **sem** tocar em `game_analyses`; sem ajuste, a lista continuaria com as classes antigas e divergiria do detalhe para sempre. Por isso, **na mesma transação de cada lote**, ele zera `class_counts_key` das partidas cujos lances reescreveu. É um comando offline: rode com o app parado; **na próxima subida** a recontagem em segundo plano refaz as contagens (a lista mostra `classes: null` e `classes_index.running` até lá). Teste: rodar o reclassificar com uma fórmula diferente, ver a lista voltar `null`, recontar e conferir de novo a igualdade com o detalhe.
 - Mudou um `CLASS_*` no `.env` (ou o código das classes): a chave guardada deixa de bater, e uma **thread em segundo plano**, a mesma ideia do preenchimento do índice de posições, recalcula as partidas em lotes (lê PGN e lances de cada uma uma vez). Enquanto não terminou, essas partidas vêm com `classes: null` e o front mostra os três contadores de erro de sempre.
-- A migração só **acrescenta duas colunas** (`ADD COLUMN`, nunca `batch_alter_table`: recriar `game_analyses` apagaria os gatilhos) e não escreve linhas; a primeira subida depois dela dispara o preenchimento das partidas já analisadas **na versão 2**. Medido pelo Crivo numa cópia, tratando as 857 do dono como versão 2: **15 a 17 s** (17 a 20 ms por partida).
-- **Aviso sobre os dados reais do dono:** as 857 partidas dele estão hoje na **versão 1**; `classes` vem `null` em todas até rodar o complemento (`POST /api/analysis/complete`). Não é defeito.
+- A migração só **acrescenta duas colunas** (`ADD COLUMN`, nunca `batch_alter_table`: recriar `game_analyses` apagaria os gatilhos) e não escreve linhas; a primeira subida depois dela dispara o preenchimento das partidas já analisadas **na versão 2**. A recontagem grava **um lote de 25 partidas por transação** (um `fsync` por lote, não por partida; cada `UPDATE` continua condicionado a `analyzed_at`, versão e chave, e uma partida que falha na conta não para as outras). Medido numa cópia (por `backup` do SQLite) do banco do dono, 857 partidas, **em HDD**: **21,5 s** (3 de 3 rodadas), contra **77 s** com um commit por partida; só a conta, sem gravar, leva ~15 s. Sem `fsync` (`synchronous=OFF`, como num SSD ou na memória) o commit por partida mediu 16,4 s: o custo era o disco girando, não a conta.
+- **Dados reais do dono:** as 857 partidas dele já estão `done` na **versão 2** (conferido numa cópia só de leitura); a primeira subida depois da migração recalcula todas em ~21,5 s (HDD) e a lista mostra `classes: null` e `classes_index.running` até lá. Partida de versão 1 (análise rápida) continua `null` até o complemento (`POST /api/analysis/complete`); não é defeito.
 
 **Meta de custo e como medir:** `GET /api/games?limit=100` com **mediana ≤ 1,10 ×** a da `main` (mesma máquina, mesmo banco sintético, execuções alternadas) e, em termos absolutos, **≤ 5 ms a mais**.
 `backend/scripts/medir_lista_partidas.py` (entra na fase de código): banco temporário em `tmp_path` ou `/tmp` (nunca `backend/data`) com 200 partidas `done` versão 2 de ~80 lances; 30 chamadas de `limit=100` em cada versão (a `main` num worktree, a branch no outro, ordem alternada, 3 de aquecimento descartadas), imprime mediana e p95 e a razão.
@@ -3716,7 +3722,7 @@ Cada família ganha, **aditivo**:
 - **Aviso ao front (não é a contagem de hoje):** `marked_positions` conta as marcas **alcançadas pelas partidas da família** (em qualquer ponto dos 40 primeiros meios-lances), não "N lances marcados nesta linha ou a partir dela", que é o que a tela de ranking mostra hoje (calculado no front a partir de `GET /api/repertoire`). Os dois números podem diferir; o front escolhe qual mostrar.
 - Respeita os mesmos filtros do ranking (`time_class`, `from`, `to`) e a mesma regra de partidas (só as já indexadas, sem `Desconhecida`).
 - **Consistência com a rota de desvios:** a soma de `deviated` das famílias retornadas é **≤** `total` de `GET /api/repertoire/deviations` com os mesmos filtros (igual quando o índice está completo, o `limit` não corta famílias e não há `Desconhecida`). Teste.
-- Custo: uma consulta agrupada a mais (marcas ⨝ posições ⨝ partidas, a mesma de `/api/repertoire/deviations`), **só se o usuário tem marcas na cor**. Meta: ≤ 100 ms a mais com 3.000 partidas e 50 marcas (a medir com o mesmo script de medição).
+- Custo: **+1 consulta sempre** ("há marcas nesta cor?") e **+2 quando há** (por partida, e as posições marcadas distintas; marcas ⨝ posições ⨝ partidas, a mesma junção de `/api/repertoire/deviations`). Medido pelo Crivo com 50 marcas em 857 partidas: +22 ms. Meta: ≤ 100 ms a mais com 3.000 partidas e 50 marcas (a medir com o mesmo script de medição).
 
 ## Compatibilidade (item 8)
 
@@ -3770,7 +3776,7 @@ Sem tabela nova para a avaliação: ela reaproveita `position_evals` (etapa 8), 
 | **Fila e ordem (M3, B3)** | 12 filhos + posição, 1 worker: a posição antes; a referência do 1º lance antes dos filhos; a linha de cima antes das de baixo. **Duas chamadas seguidas** (polling) com os mesmos `moves` continuam com a linha de cima pronta primeiro (mutação: enfileirar de cima para baixo inverte e derruba). `low` não expulsa trabalho de prioridade **maior**; com a fila cheia de `low`, o `low` novo expulsa o **mais antigo**; mudar `moves` não refaz o que está no cache; 13 filhos dão `422` |
 | Mesma chave (N5) | `/position` e `/evals` da mesma posição geram **uma** busca (contador do motor falso): mesmos `depth`, `multipv` e `time_limit` |
 | Privacidade e validação (B7) | nenhum `caplog` com FEN, `line` ou `moves`; `moves` com lance ilegal dá `422` **sem FEN** na mensagem e no log; `e1h1` e `e1g1` na mesma lista contam como repetidos; a rota nova não aceita `fen` (parâmetro desconhecido é ignorado, nunca lido) |
-| Lista | as invariantes de `classes` contra o detalhe em uma partida com cada uma das nove classes; corte do `.env` muda a chave, a recontagem roda e a lista passa de `null` para o número novo; `classes_index` (`pending_games` bate com o `COUNT`); partida versão 1 e não analisada vêm `null`; `classes` também no `game` do detalhe |
+| Lista | as invariantes de `classes` contra o detalhe em uma partida com cada uma das nove classes; corte do `.env` muda a chave, a recontagem roda e a lista passa de `null` para o número novo; `classes_index` (em `running`, `pending_games` bate com o `COUNT`; em `idle`, `0` sem consulta; a lista faz 3 consultas parada e 4 durante a recontagem); partida versão 1 e não analisada vêm `null`; `classes` também no `game` do detalhe |
 | **Gravação (B5, N4)** | reanálise rápida (v1) e `failed` deixam as duas colunas `NULL` mesmo com contagem anterior (mutação: omitir as colunas no `_save` derruba); complemento grava a contagem; a recontagem não sobrescreve o que uma análise acabou de gravar com a chave atual (relógio congelado) |
 | **`reclassificar` (A2)** | com contagens guardadas, rodar `reclassificar` com `win_chance_loss` diferente: `class_counts_key` fica `NULL`, a lista volta `null`, a recontagem refaz e a igualdade com o detalhe vale de novo (mutação: `reclassificar` sem zerar a chave derruba) |
 | Custo da lista | `scripts/medir_lista_partidas.py` com a meta acima, relatada com números; o controle precisa dar mais que 2 × |
@@ -3812,6 +3818,6 @@ Nada mais do Bloco F depende do back-end: o resto (ícones, esqueletos, selos no
 
 **Decididas pelo Orquestrador na revisão do contrato:** o `loss` usa sempre o mesmo método nos dois termos (seção "Selo por lance"); os filhos vão a profundidade 12 por padrão (`OPENINGS_EVAL_CHILD_DEPTH`) e a posição segue em 14; `ENGINE_INTERACTIVE_WORKERS` continua 1.
 
-**Resolvidas no texto pelo Fornalha (confirmar na fase de código):** `reclassificar` zera `class_counts_key` e a recontagem acontece na próxima subida; uma convenção só de contagem de mate (a partir da posição depois do lance); o motor **não** é aquecido na subida (a 1ª chamada paga ~335 ms, documentado; aquecer exigiria mudar a decisão da etapa 8); `pending_games` vem de um `COUNT` (4ª consulta da lista).
+**Resolvidas no texto pelo Fornalha (confirmar na fase de código):** `reclassificar` zera `class_counts_key` e a recontagem acontece na próxima subida; uma convenção só de contagem de mate (a partir da posição depois do lance); o motor **não** é aquecido na subida (a 1ª chamada paga ~335 ms, documentado; aquecer exigiria mudar a decisão da etapa 8); `pending_games` vem de um `COUNT` (4ª consulta da lista, só em `running` e `failed`; `idle` diz `0` sem consultar).
 
 **Em aberto:** nenhuma decisão de escopo. Fica para medir na fase de código: o tempo da tabela com filhos a profundidade 12 e se um segundo worker interativo será necessário (decisão do dono, sem código).
