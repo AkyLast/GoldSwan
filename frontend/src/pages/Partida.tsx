@@ -13,6 +13,7 @@ import { Board, type BoardArrow, type SquareHighlight } from '../components/Boar
 import { Card } from '../components/Card'
 import { Disclosure } from '../components/Disclosure'
 import { EvalBar } from '../components/EvalBar'
+import { GameAccuracy, hasAccuracy } from '../components/GameAccuracy'
 import { HealthNotices } from '../components/HealthNotices'
 import { Icon, type IconName } from '../components/Icon'
 import { useLayoutContext } from '../components/Layout'
@@ -209,6 +210,18 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     })
   }
 
+  const accuracyShown = analyzed && hasAccuracy(game.accuracy)
+  const explainSearch = (() => {
+    const next = new URLSearchParams(params)
+    next.set('tab', 'resumo')
+    return `?${next}`
+  })()
+  const focusSummaryTab = () => {
+    requestAnimationFrame(() => {
+      document.getElementById('review-tab-resumo')?.focus()
+    })
+  }
+
   const myErrors = moves.filter((m) => m.by_user && m.classification).map((m) => m.ply)
   const previousError = myErrors.filter((p) => p < ply).at(-1)
   const nextError = myErrors.find((p) => p > ply)
@@ -299,12 +312,25 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
           )
         }
       />
-      <p className="muted">
-        Você{rating(game.user_rating)} contra {game.opponent}
-        {rating(game.opponent_rating)}.
-        {engine && ` Analisada com ${engine.version}, profundidade ${engine.depth}.`}
-        {game.errors && ` Seus erros: ${errorSummary(game.errors, detail.review)}.`}
-      </p>
+      <div className="game-summary-line">
+        <p className="muted">
+          Você{rating(game.user_rating)} contra {game.opponent}
+          {rating(game.opponent_rating)}.
+          {engine && ` Analisada com ${engine.version}, profundidade ${engine.depth}.`}
+          {game.errors && ` Seus erros: ${errorSummary(game.errors, detail.review)}.`}
+          {accuracyShown && (
+            <>
+              {' '}
+              <Link className="cell-link" to={{ search: explainSearch }} replace state={location.state} onClick={focusSummaryTab}>
+                Como é calculada
+                <span className="visually-hidden"> a precisão: abre a aba Resumo</span>
+              </Link>
+              .
+            </>
+          )}
+        </p>
+        {accuracyShown && <GameAccuracy accuracy={game.accuracy} />}
+      </div>
 
       {!analyzed && (
         <AnalyzeNotice

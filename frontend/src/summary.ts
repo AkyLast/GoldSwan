@@ -64,13 +64,15 @@ export function classCounts(detail: Pick<GameDetail, 'moves' | 'review' | 'class
   return { rows, opponentKnown }
 }
 
-const accuracyText = (value: number) => `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+export const formatAccuracy = (value: number) => `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+
+export const spokenAccuracy = (value: number) => `${formatAccuracy(value).slice(0, -1)} por cento`
 
 /** "Precisão: 91,1% (você) · 79,2% (adversário)"; some quando a API não traz nenhuma (só vem no detalhe, análise concluída). */
 export function accuracySentence(accuracy: { user: number | null; opponent: number | null } | null | undefined): string | null {
   const parts = [
-    typeof accuracy?.user === 'number' ? `${accuracyText(accuracy.user)} (você)` : null,
-    typeof accuracy?.opponent === 'number' ? `${accuracyText(accuracy.opponent)} (adversário)` : null,
+    typeof accuracy?.user === 'number' ? `${formatAccuracy(accuracy.user)} (você)` : null,
+    typeof accuracy?.opponent === 'number' ? `${formatAccuracy(accuracy.opponent)} (adversário)` : null,
   ].filter((part): part is string => part !== null)
   return parts.length > 0 ? `Precisão: ${parts.join(' · ')}` : null
 }

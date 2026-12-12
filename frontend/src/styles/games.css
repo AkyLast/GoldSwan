@@ -998,3 +998,43 @@ a.button-secondary:hover {
 .status-line p {
   margin: 0;
 }
+
+.game-summary-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 24px;
+}
+
+.game-summary-line > p {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.game-accuracy-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.2;
+}
+
+.game-accuracy-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.game-accuracy-label {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.game-accuracy-value {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
