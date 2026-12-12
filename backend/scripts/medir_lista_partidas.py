@@ -1,6 +1,6 @@
 """Mede o custo de GET /api/games?limit=100 com a contagem de classes guardada (etapa 10), contra a main.
 
-Banco SINTÉTICO em /tmp (nunca o do usuário): 200 partidas analisadas na versão 2, cerca de 80 lances cada, lances
+Banco SINTÉTICO em /tmp (nunca o do usuário): 200 partidas analisadas (uma em cada quatro na versão 1), cerca de 80 lances cada, lances
 aleatórios (semente fixa). Faz 3 chamadas de aquecimento e 30 medidas; imprime a mediana e o p95 em ms de TEMPO DE CPU
 da thread que chama (não de relógio: com outros programas rodando, o relógio de parede varia 5 vezes). Mede as
 consultas e a serialização da resposta (list_games + model_dump_json), sem o HTTP.
@@ -63,6 +63,8 @@ def make_games(count: int, plies: int):
                 best_san=board.san(move if loss < 1 else next(iter(board.legal_moves))), win_chance_loss=loss,
                 eval_second_cp=cp - 30, sacrifice_value=rng.choice([0, 0, 0, 1, 3]),
             ))
+            if number % 4 == 3:
+                moves[-1].eval_second_cp = moves[-1].sacrifice_value = None
             ucis.append(move.uci())
             board.push(move)
         pgn = '[Event "x"]\n\n' + chess.Board().variation_san([chess.Move.from_uci(u) for u in ucis]) + " *"
@@ -83,7 +85,7 @@ def seed(app, games: int, plies: int) -> None:
             session.flush()
             session.add(GameAnalysis(
                 game_id=game.id, status="done", engine_version="Fake", depth=12, analyzed_at=when, puzzle_version="",
-                analysis_version=2,
+                analysis_version=1 if number % 4 == 3 else 2,
             ))
             for move in moves:
                 move.game_id = game.id
@@ -133,7 +135,11 @@ if __name__ == "__main__":
                     return result.model_dump_json()
 
             body = json.loads(list_page())
-            print(f"código: {args.backend}  (a lista traz classes: {'classes' in body['games'][0]}; {len(body['games'])} partidas)")
+            print(
+                f"código: {args.backend}  (a lista traz classes: {'classes' in body['games'][0]}; "
+                f"precisão: {'accuracy' in body['games'][0]}; {len(body['games'])} partidas, "
+                f"{sum(game['analysis_version'] == 1 for game in body['games'])} em v1)"
+            )
             print(summary("lista, limit=100", timed(list_page, args.rounds)))
             if counted:
                 from sqlalchemy import select
@@ -148,3 +154,14 @@ if __name__ == "__main__":
                             count_game(game, rows, _ClassRules())
 
                 print(summary("controle: contando na consulta", timed(on_query, max(5, args.rounds // 6))))
+
+                from app.services.consulta_partidas import accuracy_of
+
+                def on_query_accuracy():
+                    list_page()
+                    with app.state.session_factory() as session:
+                        for game in session.scalars(select(Game).order_by(Game.end_time.desc()).limit(100)):
+                            rows = {m.ply: m for m in session.scalars(select(Move).where(Move.game_id == game.id))}
+                            accuracy_of(game, rows)
+
+                print(summary("controle: precisão na consulta", timed(on_query_accuracy, max(5, args.rounds // 6))))

@@ -151,18 +151,18 @@ def test_a_recontagem_so_grava_se_a_partida_continua_como_foi_lida(tmp_path):
     with app.state.session_factory() as session:
         seen_at = session.get(GameAnalysis, game_id).analyzed_at
     # (a) outra análise trocou `analyzed_at` enquanto contava: nada é gravado
-    assert manager._count_one(game_id, datetime(2000, 1, 1), rules_key(RULES)) == 0
+    assert manager._count_one(game_id, datetime(2000, 1, 1)) == 0
     assert stored(app, game_id) == (None, None)
-    # (b) versão 1 agora (reanálise rápida): nada é gravado
+    # (b) versão 1 agora (reanálise rápida): as classes não são gravadas
     with app.state.session_factory.begin() as session:
         session.execute(update(GameAnalysis).values(analysis_version=1))
-    assert manager._count_one(game_id, seen_at, rules_key(RULES)) == 0
+    assert manager._count_one(game_id, seen_at, accuracy=False) == 0
     assert stored(app, game_id) == (None, None)
     with app.state.session_factory.begin() as session:
         session.execute(update(GameAnalysis).values(analysis_version=2))
     # (c) tudo igual: grava; (d) a chave já é a atual: não grava de novo
-    assert manager._count_one(game_id, seen_at, rules_key(RULES)) == 1
-    assert manager._count_one(game_id, seen_at, rules_key(RULES)) == 0
+    assert manager._count_one(game_id, seen_at, accuracy=False) == 1
+    assert manager._count_one(game_id, seen_at, accuracy=False) == 0
     assert stored(app, game_id)[1] == rules_key(RULES)
 
 
@@ -219,10 +219,10 @@ def test_lote_que_nao_cabe_e_gravado_partida_a_partida(tmp_path, monkeypatch):
     app, ids = seeded(tmp_path, count=3)
     real = ClassCountManager._write
 
-    def fragile(self, session, game_id, seen_at, counts, key):
+    def fragile(self, session, game_id, seen_at, result):
         if game_id == ids[1]:
             raise RuntimeError("banco ocupado")
-        return real(self, session, game_id, seen_at, counts, key)
+        return real(self, session, game_id, seen_at, result)
 
     monkeypatch.setattr(ClassCountManager, "_write", fragile)
     with TestClient(app):
