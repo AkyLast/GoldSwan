@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { GameMove } from '../api/types'
 import { notation } from '../chess'
 import { classInfo, markClassOf, ERROR_CLASSES, type ClassId } from '../classes'
+import { useStableCallback } from '../hooks/useStableCallback'
+import { oneDecimal } from '../numbers'
 
 const HEIGHT = 140
 // A margem esquerda deixa o marcador do ply 0 (raio 7) fora do rótulo "50%" do eixo.
@@ -15,9 +17,6 @@ interface WinChartProps {
   onSelect?: (ply: number) => void
 }
 
-const oneDecimal = (value: number) =>
-  value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-
 function describe(moves: GameMove[], ply: number): string {
   const move = moves[ply - 1]
   if (!move) return 'Posição inicial'
@@ -28,6 +27,10 @@ function describe(moves: GameMove[], ply: number): string {
       : `: sua chance ${oneDecimal(move.user_win_chance_after)}%`
   return `${notation(move)}${mark}${chance}`
 }
+
+const plotWidthOf = (width: number) => Math.max(1, width - PAD.left - PAD.right)
+const chartX = (ply: number, last: number, width: number) => PAD.left + (last ? (ply / last) * plotWidthOf(width) : 0)
+const chartY = (chance: number) => PAD.top + (1 - chance / 100) * (HEIGHT - PAD.top - PAD.bottom)
 
 /** Chance de vitória do usuário depois de cada lance, com os erros dele marcados. */
 export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
@@ -44,13 +47,12 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
   }, [])
 
   const last = moves.length
-  const plotWidth = Math.max(1, width - PAD.left - PAD.right)
-  const x = (ply: number) => PAD.left + (last ? (ply / last) * plotWidth : 0)
-  const y = (chance: number) => PAD.top + (1 - chance / 100) * (HEIGHT - PAD.top - PAD.bottom)
+  const plotWidth = plotWidthOf(width)
+  const x = (ply: number) => chartX(ply, last, width)
+  const y = chartY
 
   // O ponto 0 é a posição inicial, desenhada em 50.
-  const values = [50, ...moves.map((m) => m.user_win_chance_after)]
-  const points = values.flatMap((v, ply) => (v === null ? [] : [`${x(ply)},${y(v)}`])).join(' ')
+  const values = useMemo(() => [50, ...moves.map((m) => m.user_win_chance_after)], [moves])
 
   const plyAt = (event: MouseEvent<SVGSVGElement>) => {
     const left = event.currentTarget.getBoundingClientRect().left
@@ -88,20 +90,7 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
         onMouseLeave={() => setHover(null)}
         {...interactive}
       >
-        {[100, 50, 0].map((value) => (
-          <g key={value} aria-hidden="true">
-            <line
-              x1={PAD.left}
-              x2={width - PAD.right}
-              y1={y(value)}
-              y2={y(value)}
-              className={value === 50 ? 'chart-middle' : 'chart-grid'}
-            />
-            <text x={PAD.left - 10} y={y(value) + 4} textAnchor="end" className="chart-axis">
-              {value}%
-            </text>
-          </g>
-        ))}
+        <Grid width={width} />
 
         {selectedValue !== null && selectedValue !== undefined && (
           <line x1={x(selectedPly)} x2={x(selectedPly)} y1={PAD.top} y2={HEIGHT - PAD.bottom} className="chart-cursor" />
@@ -110,28 +99,7 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
           <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={HEIGHT - PAD.bottom} className="chart-hover" />
         )}
 
-        {points && (
-          <polygon
-            points={`${PAD.left},${y(0)} ${points} ${x(last)},${y(0)}`}
-            className="chart-area"
-            aria-hidden="true"
-          />
-        )}
-        <polyline points={points} className="chart-line" />
-
-        {moves.map(
-          (move) =>
-            move.by_user &&
-            markClassOf(move) &&
-            move.user_win_chance_after !== null && (
-              <Marker
-                key={move.ply}
-                classification={markClassOf(move)!}
-                cx={x(move.ply)}
-                cy={y(move.user_win_chance_after)}
-              />
-            ),
-        )}
+        <Series moves={moves} width={width} />
 
         {selectedValue !== null && selectedValue !== undefined && (
           <circle cx={x(selectedPly)} cy={y(selectedValue)} r={7} className="chart-selected" />
@@ -151,6 +119,57 @@ export function WinChart({ moves, selectedPly, onSelect }: WinChartProps) {
     </div>
   )
 }
+
+const Grid = memo(function Grid({ width }: { width: number }) {
+  return [100, 50, 0].map((value) => (
+    <g key={value} aria-hidden="true">
+      <line
+        x1={PAD.left}
+        x2={width - PAD.right}
+        y1={chartY(value)}
+        y2={chartY(value)}
+        className={value === 50 ? 'chart-middle' : 'chart-grid'}
+      />
+      <text x={PAD.left - 10} y={chartY(value) + 4} textAnchor="end" className="chart-axis">
+        {value}%
+      </text>
+    </g>
+  ))
+})
+
+const Series = memo(function Series({ moves, width }: { moves: GameMove[]; width: number }) {
+  const last = moves.length
+  const x = (ply: number) => chartX(ply, last, width)
+  const points = [50, ...moves.map((m) => m.user_win_chance_after)]
+    .flatMap((v, ply) => (v === null ? [] : [`${x(ply)},${chartY(v)}`]))
+    .join(' ')
+  return (
+    <>
+      {points && (
+        <polygon
+          points={`${PAD.left},${chartY(0)} ${points} ${x(last)},${chartY(0)}`}
+          className="chart-area"
+          aria-hidden="true"
+        />
+      )}
+      <polyline points={points} className="chart-line" />
+
+      {moves.map(
+        (move) =>
+          move.by_user &&
+          markClassOf(move) &&
+          move.user_win_chance_after !== null && (
+            <Marker
+              key={move.ply}
+              classification={markClassOf(move)!}
+              cx={x(move.ply)}
+              cy={chartY(move.user_win_chance_after)}
+            />
+          ),
+      )}
+    </>
+  )
+})
 
 // Cada classe tem uma forma própria (do mapa único): o gráfico não depende só de cor.
 function Marker({ classification, cx, cy }: { classification: string; cx: number; cy: number }) {
@@ -192,7 +211,7 @@ function starPoints(cx: number, cy: number): string {
 }
 
 /** Legenda das marcas; por padrão só as três que os dados atuais trazem. */
-export function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }) {
+export const ChartLegend = memo(function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }) {
   return (
     <ul className="chart-legend" aria-label="Marcas dos seus lances no gráfico">
       {classes.map((classification) => (
@@ -205,26 +224,40 @@ export function ChartLegend({ classes = ERROR_CLASSES }: { classes?: ClassId[] }
       ))}
     </ul>
   )
-}
+})
 
 /** O mesmo gráfico em lista: uma linha por lance marcado, para quem não enxerga o desenho. */
 export function ChartList({ moves, selectedPly, onSelect }: WinChartProps) {
-  const marked = moves.filter((m) => m.by_user && markClassOf(m))
+  const marked = useMemo(() => moves.filter((m) => m.by_user && markClassOf(m)), [moves])
+  const select = useStableCallback((ply: number) => onSelect?.(ply))
   if (marked.length === 0) return <p className="support">Nenhum dos seus lances foi marcado.</p>
   return (
     <ul className="chart-items" aria-label="Seus lances marcados">
       {marked.map((move) => (
-        <li key={move.ply}>
-          <button
-            type="button"
-            className="button button-secondary"
-            aria-current={move.ply === selectedPly ? 'step' : undefined}
-            onClick={() => onSelect?.(move.ply)}
-          >
-            {describe(moves, move.ply)}
-          </button>
-        </li>
+        <ChartItem key={move.ply} moves={moves} ply={move.ply} current={move.ply === selectedPly} onSelect={select} />
       ))}
     </ul>
   )
 }
+
+interface ChartItemProps {
+  moves: GameMove[]
+  ply: number
+  current: boolean
+  onSelect: (ply: number) => void
+}
+
+const ChartItem = memo(function ChartItem({ moves, ply, current, onSelect }: ChartItemProps) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="button button-secondary"
+        aria-current={current ? 'step' : undefined}
+        onClick={() => onSelect(ply)}
+      >
+        {describe(moves, ply)}
+      </button>
+    </li>
+  )
+})

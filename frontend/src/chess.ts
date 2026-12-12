@@ -3,6 +3,7 @@ import { Chess, type PieceSymbol } from 'chess.js'
 import type { Classification, Color, GameItem, GameMove, Result, TimeClass } from './api/types'
 import { CLASS_INFO } from './classes'
 import { formatCount } from './format'
+import { oneDecimal, upToOneDecimal } from './numbers'
 
 /** As três classes que os dados atuais trazem; vêm do mapa único em `classes.ts`. */
 export const CLASSIFICATIONS: Record<Classification, { symbol: string; label: string }> = {
@@ -27,12 +28,12 @@ export const TIME_CLASS_LABEL: Record<TimeClass, string> = {
 }
 
 export function formatChance(value: number): string {
-  return `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+  return `${upToOneDecimal(value)}%`
 }
 
 /** Sempre com uma casa ("55,0%"), como o back manda `win_pct`. */
 export function formatChanceExact(value: number): string {
-  return `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+  return `${oneDecimal(value)}%`
 }
 
 /** "1 imprecisão", "2 erros", "0 capivaradas" */

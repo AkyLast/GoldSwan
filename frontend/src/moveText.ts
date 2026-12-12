@@ -1,8 +1,7 @@
 import type { GameMove } from './api/types'
+import { oneDecimal } from './numbers'
 
 const MINUS = '−'
-
-const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 function chanceSentence(move: GameMove): string | null {
   const { win_chance_before: before, win_chance_after: after } = move

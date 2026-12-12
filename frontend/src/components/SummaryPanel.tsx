@@ -10,6 +10,7 @@ import { accuracySentence, classCounts, criticalMoments, openingSentence, phaseL
 import { Board } from './Board'
 import { Card } from './Card'
 import { ClassificationMark } from './ClassificationMark'
+import { oneDecimal } from '../numbers'
 
 interface SummaryPanelProps {
   game: GameItem
@@ -20,8 +21,6 @@ interface SummaryPanelProps {
   analyzed: boolean
   onPick: (ply: number) => void
 }
-
-const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 export function SummaryPanel({ game, moves, review, accuracy, classRules, analyzed, onPick }: SummaryPanelProps) {
   if (!analyzed) {

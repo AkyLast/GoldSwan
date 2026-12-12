@@ -1,3 +1,4 @@
+import { signedDecimal } from './numbers'
 // Avaliação da posição para a barra: do número do motor ao texto e à porcentagem do usuário.
 /** A mesma curva do back (ADR-003): chance de vitória, de 0 a 100, a partir de centipeões. */
 export function winChanceFromCp(cp: number): number {
@@ -44,11 +45,7 @@ export function formatEval({ cp, mate }: EvalInput): string | null {
     return mate > 0 ? `M${mate}` : `-M${Math.abs(mate)}`
   }
   if (typeof cp === 'number' && Number.isFinite(cp)) {
-    return (cp / 100).toLocaleString('pt-BR', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-      signDisplay: 'exceptZero',
-    })
+    return signedDecimal(cp / 100)
   }
   return null
 }

@@ -1,5 +1,6 @@
 import type { GameDetail, GameItem, GameMove, MoveClassId, Phase } from './api/types'
 import { API_CLASS_ORDER, ERROR_CLASSES, classInfo, isClassId } from './classes'
+import { oneDecimal } from './numbers'
 
 export const PHASES: { value: Phase; label: string }[] = [
   { value: 'opening', label: 'Abertura' },
@@ -64,7 +65,7 @@ export function classCounts(detail: Pick<GameDetail, 'moves' | 'review' | 'class
   return { rows, opponentKnown }
 }
 
-export const formatAccuracy = (value: number) => `${value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+export const formatAccuracy = (value: number) => `${oneDecimal(value)}%`
 
 export const spokenAccuracy = (value: number) => `${formatAccuracy(value).slice(0, -1)} por cento`
 

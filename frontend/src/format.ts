@@ -3,6 +3,7 @@ import type { Color, ErrorStats, OpeningStat, Summary } from './api/types'
 import type { Kpi } from './components/KpiGrid'
 import type { OpeningRow } from './components/OpeningsTable'
 import { gamesLink } from './gameFilters'
+import { dateTimeText, integerText } from './numbers'
 
 /** Abaixo disto a barra de aproveitamento fica vermelha. */
 export const LOW_SCORE = 0.4
@@ -10,7 +11,7 @@ export const LOW_SCORE = 0.4
 const COLOR_LABEL: Record<Color, 'Brancas' | 'Pretas'> = { white: 'Brancas', black: 'Pretas' }
 
 export function formatCount(value: number, singular: string, plural: string): string {
-  return `${value.toLocaleString('pt-BR')} ${value === 1 ? singular : plural}`
+  return `${integerText(value)} ${value === 1 ? singular : plural}`
 }
 
 export function formatScore(score: number | null): string {
@@ -18,7 +19,7 @@ export function formatScore(score: number | null): string {
 }
 
 export function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  return dateTimeText(iso)
 }
 
 /** "2025-07" -> "07/2025" */
