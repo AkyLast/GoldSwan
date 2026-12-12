@@ -209,3 +209,36 @@ describe('Revisão: interruptor "Mostrar setas"', () => {
     expect(window.localStorage.getItem('treinador.setas')).toBe('on')
   })
 })
+
+describe('Revisão: ver o melhor lance também fora da aba Lance', () => {
+  async function openResumo(ply: number) {
+    stubGame(gameDetail({ moves }))
+    renderApp(`/partidas/1?tab=resumo&ply=${ply}`)
+    await screen.findByRole('list', { name: 'Faixa de lances' })
+  }
+
+  it('na aba Resumo o botão do tabuleiro oferece "Ver o melhor lance" só para o lance selecionado', async () => {
+    await openResumo(4)
+    expect(screen.queryByRole('button', { name: 'Ver antes do lance' })).toBeNull()
+    expect(shownPosition()).toBe(afterFen(4))
+    expect(shownArrows()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Ver o melhor lance' }))
+    expect(shownPosition()).toBe(moves[3].fen_before)
+    expect(shownArrows()).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Ver depois do lance' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
+    expect(shownPosition()).toBe(afterFen(5))
+    expect(shownArrows()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Lance anterior' }))
+    expect(shownPosition()).toBe(afterFen(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Ver o melhor lance' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ver depois do lance' }))
+    expect(shownPosition()).toBe(afterFen(4))
+  })
+
+  it('na aba Lance continua um só botão "Ver o melhor lance", o do cartão', async () => {
+    await open(4)
+    expect(screen.getAllByRole('button', { name: 'Ver o melhor lance' })).toHaveLength(1)
+    expect(document.querySelector('.board-caption button')).toBeNull()
+  })
+})

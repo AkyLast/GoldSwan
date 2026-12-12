@@ -394,13 +394,13 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
 
             <div className="board-caption">
               <span>{boardLabel}</span>
-              {move && (showBefore || !bestMoveOffered) && (
+              {move && (showBefore || !bestMoveOffered || tab !== 'lance') && (
                 <button
                   type="button"
                   className="button button-secondary"
                   onClick={() => setBeforeAt(showBefore ? null : ply)}
                 >
-                  {showBefore ? 'Ver depois do lance' : 'Ver antes do lance'}
+                  {showBefore ? 'Ver depois do lance' : bestMoveOffered ? 'Ver o melhor lance' : 'Ver antes do lance'}
                 </button>
               )}
             </div>
