@@ -62,7 +62,11 @@ def test_registro_de_outro_formato_passa_sem_quebrar():
 
 
 def test_configure_logging_poe_os_filtros_uma_vez_so():
-    targets = [(logging.getLogger("uvicorn.access"), MaskAccessQuery), (logging.getLogger("chess.engine"), HideFen)]
+    targets = [
+        (logging.getLogger("uvicorn.access"), MaskAccessQuery),
+        (logging.getLogger("chess.engine"), HideFen),
+        (logging.getLogger("chess.pgn"), HideFen),
+    ]
     saved = [(logger, [f for f in logger.filters if isinstance(f, kind)]) for logger, kind in targets]
     for logger, items in saved:
         for item in items:
@@ -97,6 +101,41 @@ def test_pv_ilegivel_do_motor_nao_poe_a_fen_no_log(chess_logs):
     assert "pv" in text and FEN_PLACEHOLDER in text  # o erro continua registrado, só a posição some
     for secret in ("rnbqkbnr", "PPPP1PPP", "KQkq", FEN):
         assert secret not in text
+
+
+CORRUPT_PGN = '[White "SegredoBranco"]\n[Black "SegredoPreto"]\n\n1. e4 e5 2. Qxx7 Nc6 3. Nf3 *\n'
+
+
+def test_pgn_corrompido_nao_poe_fen_nem_nomes_no_log(chess_logs):
+    import io
+
+    import chess.pgn
+
+    game = chess.pgn.read_game(io.StringIO(CORRUPT_PGN))
+    assert game.errors  # o python-chess achou o lance ilegal e registrou
+    text = chess_logs.text
+    assert "illegal san" in text and FEN_PLACEHOLDER in text and "cabeçalhos omitidos" in text  # o erro fica, o resto some
+    for secret in ("SegredoBranco", "SegredoPreto", "rnbqkbnr", "PPPP1PPP", "KQkq"):
+        assert secret not in text
+
+
+def test_o_python_chess_sem_o_filtro_poe_fen_e_nomes_do_pgn_no_log(caplog):
+    """Sonda: sem o filtro o PGN corrompido vaza a FEN e os nomes (prova que o teste acima pega o vazamento)."""
+    import io
+
+    import chess.pgn
+
+    logger = logging.getLogger("chess.pgn")
+    saved = [f for f in logger.filters if isinstance(f, HideFen)]
+    for item in saved:
+        logger.removeFilter(item)
+    try:
+        caplog.set_level(logging.DEBUG, logger="chess.pgn")
+        chess.pgn.read_game(io.StringIO(CORRUPT_PGN))
+        assert "rnbqkbnr" in caplog.text and "SegredoBranco" in caplog.text
+    finally:
+        for item in saved:
+            logger.addFilter(item)
 
 
 def test_o_python_chess_sem_o_filtro_realmente_poe_a_fen_no_log(caplog):
