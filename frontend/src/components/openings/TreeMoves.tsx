@@ -141,11 +141,9 @@ function MoveTable({
                 </td>
                 {withEngine && (
                   <td className="tree-eval">
-                    {engine!.items[move.uci] || engine!.requested.includes(move.uci) ? (
-                      <span className="tree-label" aria-hidden="true">
-                        Motor:{' '}
-                      </span>
-                    ) : null}
+                    <span className="tree-label" aria-hidden="true">
+                      Motor:{' '}
+                    </span>
                     <MoveEvalContent
                       item={engine!.items[move.uci]}
                       requested={engine!.requested.includes(move.uci)}

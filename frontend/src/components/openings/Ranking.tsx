@@ -105,6 +105,18 @@ export function Ranking({ color, filters, version, observe }: RankingProps) {
 function RepertoireProgress({ games, repertoire }: { games: number; repertoire: RankedRepertoire }) {
   const { followed, deviated, not_reached: notReached } = repertoire
   const share = (value: number) => (games === 0 ? 0 : (value / games) * 100)
+  // Com marcas na cor mas nenhuma partida chegando a elas, "seguido em 0 de N" leria como "você nunca segue o repertório".
+  if (followed + deviated === 0) {
+    return (
+      <div className="opening-repertoire">
+        <span className="support">
+          {games === 1
+            ? 'A partida não chegou às posições marcadas'
+            : `Nenhuma das ${formatCount(games, 'partida', 'partidas')} chegou às posições marcadas`}
+        </span>
+      </div>
+    )
+  }
   const spoken = `Repertório seguido em ${followed} de ${formatCount(games, 'partida', 'partidas')}. Saiu dele em ${deviated}. Não chegou a uma posição marcada em ${notReached}.`
   return (
     <div className="opening-repertoire">

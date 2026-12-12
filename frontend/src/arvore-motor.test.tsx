@@ -100,7 +100,10 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     const api = stubTreeApi({ position: () => treePosition(unavailable(), THREE_MOVES) })
     renderTree()
     expect(await screen.findByText(/Stockfish não encontrado\. A árvore continua funcionando/)).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
+    // Sem motor a barra some: fica só o aviso do cartão.
+    expect(screen.queryByRole('img', { name: /Avaliação da posição/ })).toBeNull()
+    expect(screen.queryByRole('status', { name: /Avaliação da posição/ })).toBeNull()
+    expect(document.querySelector('.eval-bar-wrap')).toBeNull()
     expect(screen.queryByRole('columnheader', { name: /Motor/ })).toBeNull()
     expect(screen.getByRole('button', { name: '1. e4' })).toBeEnabled()
     await quiet(500)
@@ -154,7 +157,7 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
             ),
     })
     renderTree()
-    expect(await screen.findByText(/O motor está demorando/)).toBeInTheDocument()
+    expect(await screen.findByText(/Não foi possível consultar o motor/)).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
     // Passa o tempo em que os lances visíveis são escolhidos: parado por erro, nada é pedido sozinho.
     await quiet(500)
@@ -178,6 +181,50 @@ describe('Árvore com o motor: a barra e os melhores lances', () => {
     expect(calls).toBeLessThan(8)
     await quiet(600)
     expect(api.evalsCalls()).toHaveLength(calls)
+  })
+})
+
+describe('Árvore com o motor: linhas sem avaliação e posição com erro', () => {
+  const FOURTEEN = ['a3', 'b3', 'c3', 'd3', 'e3', 'f3', 'g3', 'h3', 'a4', 'b4', 'c4', 'd4', 'e4', 'f4'].map((san, i) =>
+    treeMove(`${san[0]}${san[1] === '3' ? 2 : 3}${san}`, san, 20 - i),
+  )
+
+  it('com 14 lances, os que passam do teto de 12 mostram "—" com explicação, não uma célula vazia', async () => {
+    stubTreeApi({
+      position: () => treePosition(ready(), FOURTEEN),
+      evalsFor: (call) =>
+        evals(
+          ready(),
+          (call.params.get('moves') ?? '').split(',').filter(Boolean).map((uci) => childReady(uci, uci, true)),
+        ),
+    })
+    renderTree()
+    await waitFor(() => expect(row(/1\. f4/)).toHaveTextContent('Avaliado quando o lance aparece na tela, até 12 de uma vez'))
+    expect(row(/1\. e4/)).toHaveTextContent('Avaliado quando o lance aparece na tela, até 12 de uma vez')
+    expect(within(row(/1\. f4/)).getByText('—').closest('[title]')).toHaveAttribute('title', 'Avaliado quando o lance aparece na tela, até 12 de uma vez')
+    await waitFor(() => expect(row(/1\. a3/)).toHaveTextContent('Motor, depois do lance'))
+    expect(row(/1\. a3/)).not.toHaveTextContent('Avaliado quando o lance aparece')
+  })
+
+  it('erro em /position (422): a barra vira "indisponível" e não fica calculando', async () => {
+    stubTreeApi({
+      position: () =>
+        json({ error: { code: 'invalid_parameter', message: 'Parâmetro inválido: from.' } }, 422),
+    })
+    renderTree('/aberturas?color=white&line=&from=2025-13-45')
+    expect(await screen.findByText(/Parâmetro inválido/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Avaliação da posição: indisponível' })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Avaliação da posição: calculando' })).toBeNull()
+  })
+
+  it('erro de consulta não é demora: o texto diz que não foi possível consultar, não "demorando"', async () => {
+    stubTreeApi({
+      position: () => treePosition(pending(), THREE_MOVES),
+      evalsFor: () => json({ error: { code: 'internal_error', message: 'Erro interno.' } }, 500),
+    })
+    renderTree()
+    expect(await screen.findByText(/Não foi possível consultar o motor\./)).toBeInTheDocument()
+    expect(screen.queryByText(/O motor está demorando/)).toBeNull()
   })
 })
 
@@ -222,7 +269,7 @@ describe('Árvore com o motor: depois de desistir', () => {
       evalsFor: () => json({ error: { code: 'internal_error', message: 'Erro interno.' } }, 500),
     })
     renderTree()
-    await screen.findByText(/O motor está demorando/)
+    await screen.findByText(/Não foi possível consultar o motor/)
     expect(api.evalsCalls()).toHaveLength(1)
     await waitFor(() => expect(FakeObserver.instances.at(-1)!.targets.size).toBe(3))
     FakeObserver.instances.at(-1)!.show(['e2e4', 'd2d4'])

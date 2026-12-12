@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import type { BestMove, EvalRules, MoveEvalItem, PositionEval } from '../../api/types'
 import type { TreeEvalPhase } from '../../hooks/useTreeEval'
-import { ENGINE_GAVE_UP, evalText, formatPoints, formatWinPct, lossSeal, moveSeal, type MoveSeal } from '../../treeEval'
+import { ENGINE_FAILED, ENGINE_GAVE_UP, ENGINE_NOT_ASKED, evalText, formatPoints, formatWinPct, lossSeal, moveSeal, type MoveSeal } from '../../treeEval'
 import { plyNotation } from '../../openingParams'
 import { Card } from '../Card'
 
@@ -40,14 +40,18 @@ export function EngineCard({ position, phase, ply, userToMove, onRetry, onPlay }
           <Ready position={position} ply={ply} userToMove={userToMove} onPlay={onPlay} />
           {gaveUp && (
             <>
-              <p role="status">O motor não respondeu a todos os lances. A árvore continua funcionando.</p>
+              <p role="status">
+                {phase === 'error'
+                  ? 'Não foi possível consultar o motor para todos os lances. A árvore continua funcionando.'
+                  : 'O motor não respondeu a todos os lances. A árvore continua funcionando.'}
+              </p>
               {retryButton}
             </>
           )}
         </>
       ) : gaveUp ? (
         <>
-          <p role="status">{ENGINE_GAVE_UP}</p>
+          <p role="status">{phase === 'error' ? ENGINE_FAILED : ENGINE_GAVE_UP}</p>
           {retryButton}
         </>
       ) : (
@@ -174,7 +178,8 @@ export function MoveEvalContent({
   stalled?: boolean
 }) {
   if (!item) {
-    return requested ? stalled ? <Stalled /> : <Pending /> : null
+    if (!requested) return <NotAsked />
+    return stalled ? <Stalled /> : <Pending />
   }
   const { eval: result } = item
   if (result.status === 'pending') return stalled ? <Stalled /> : <Pending />
@@ -219,6 +224,16 @@ function Stalled() {
     <span className="eval-value" title="O motor não respondeu">
       <span aria-hidden="true">—</span>
       <span className="visually-hidden">O motor não respondeu</span>
+    </span>
+  )
+}
+
+/** Linha sem avaliação porque o servidor só avalia 12 lances por vez: um traço discreto, nunca célula vazia. */
+function NotAsked() {
+  return (
+    <span className="eval-value eval-value-none" title={ENGINE_NOT_ASKED}>
+      <span aria-hidden="true">—</span>
+      <span className="visually-hidden">{ENGINE_NOT_ASKED}</span>
     </span>
   )
 }

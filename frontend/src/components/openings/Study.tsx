@@ -65,10 +65,14 @@ export function Study({ color, filters, position, move, page, version, observe }
   const engine = useTreeEval({ color, line, initial: data?.eval, visible: data ? rows.visible : [] })
   const engineView = engine.position
   const engineOff = engineView?.status === 'unavailable'
+  // Sem motor (o back disse) ou sem o campo `eval`: nada a mostrar, só o aviso do cartão. A moldura da barra
+  // fica enquanto a posição carrega e some quando se sabe que não há avaliação (sem reservar espaço à toa).
+  const hideBar = engineOff || (data !== null && data !== undefined && !data.eval)
+  // Falha da própria posição (ex.: 422 por um parâmetro inválido) não pode deixar a barra "calculando".
   const barStatus =
     engineView?.status === 'ready'
       ? 'ready'
-      : engineView?.status === 'unavailable' || engine.phase === 'gave-up' || engine.phase === 'error' || (data && !data.eval)
+      : engine.phase === 'gave-up' || engine.phase === 'error' || (resource.error && !data)
         ? 'unavailable'
         : 'pending'
   const treeEngine: TreeEngine = {
@@ -141,16 +145,18 @@ export function Study({ color, filters, position, move, page, version, observe }
           )}
           <LinePath color={color} filters={filters} moves={position.moves} />
           <div className="board-with-eval">
-            <EvalBar
-              orientation={color}
-              pov={color}
-              precise
-              status={barStatus}
-              cp={engineView?.status === 'ready' ? engineView.cp : undefined}
-              mate={engineView?.status === 'ready' ? engineView.mate : undefined}
-              winPct={engineView?.status === 'ready' ? engineView.win_pct : undefined}
-              terminal={engineView?.status === 'ready' ? engineView.terminal : null}
-            />
+            {!hideBar && (
+              <EvalBar
+                orientation={color}
+                pov={color}
+                precise
+                status={barStatus}
+                cp={engineView?.status === 'ready' ? engineView.cp : undefined}
+                mate={engineView?.status === 'ready' ? engineView.mate : undefined}
+                winPct={engineView?.status === 'ready' ? engineView.win_pct : undefined}
+                terminal={engineView?.status === 'ready' ? engineView.terminal : null}
+              />
+            )}
             <div className="board-slot">
               <Board
                 fen={position.fen}

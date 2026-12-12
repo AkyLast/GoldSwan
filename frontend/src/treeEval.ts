@@ -108,6 +108,10 @@ export function evalText(numbers: Numbers): EvalText {
 
 /** O que a tela mostra da posição quando o motor não a entrega. */
 export const ENGINE_GAVE_UP = 'O motor está demorando. A árvore continua funcionando.'
+/** Falha da consulta (rede ou HTTP): não é demora, e dizer "demorando" esconde que algo quebrou. */
+export const ENGINE_FAILED = 'Não foi possível consultar o motor. A árvore continua funcionando.'
+/** Linha que o servidor não avaliou (o contrato limita a 12 lances por vez). */
+export const ENGINE_NOT_ASKED = 'Avaliado quando o lance aparece na tela, até 12 de uma vez'
 
 export function positionRules(position: PositionEval | null | undefined, previous: EvalRules | null): EvalRules | null {
   if (position && position.status !== 'unavailable' && position.rules) return position.rules
