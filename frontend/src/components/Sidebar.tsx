@@ -108,7 +108,9 @@ function UserContent({ user }: { user: SidebarUser }) {
         {user.initial ?? '?'}
       </span>
       <div className="user-info">
-        <div className="user-name">{user.name}</div>
+        <div className="user-name" title={user.name}>
+          {user.name}
+        </div>
         {user.detail && <div className="support">{user.detail}</div>}
       </div>
     </>

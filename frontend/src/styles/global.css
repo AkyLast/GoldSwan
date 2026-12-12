@@ -168,7 +168,14 @@ a:hover {
 
 .user-info {
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+
+/* Um nome de usuário comprido (o Chess.com chega a 25 caracteres) termina em reticências em vez de quebrar no meio. */
+.user-name,
+.user-info .support {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-name {
@@ -280,6 +287,7 @@ a:hover {
 }
 
 .table-scroll {
+  position: relative;
   overflow-x: auto;
 }
 

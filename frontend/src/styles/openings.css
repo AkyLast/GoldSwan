@@ -146,6 +146,7 @@
 }
 
 .tree-table-wrap {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -192,10 +193,11 @@
 
 .tree-col-score .support {
   display: block;
+  white-space: normal;
 }
 
 .tree-eval {
-  min-width: 128px;
+  min-width: 112px;
   white-space: nowrap;
 }
 
@@ -216,6 +218,11 @@
 .eval-value {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.eval-value-none {
+  color: var(--color-text-muted);
+  font-weight: 400;
 }
 
 .eval-value-pending {
@@ -300,7 +307,7 @@
 }
 
 .tree-col-actions {
-  white-space: nowrap;
+  min-width: 96px;
 }
 
 .tree-col-actions .button-link + .button-link {
@@ -346,7 +353,8 @@
   color: var(--color-text-muted);
 }
 
-@media (max-width: 700px) {
+/* Abaixo disso a tabela de sete colunas não cabe ao lado da barra lateral: cada lance vira um cartão. */
+@media (max-width: 1180px) {
   .tree-table thead {
     position: absolute;
     width: 1px;

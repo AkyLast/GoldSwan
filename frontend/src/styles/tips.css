@@ -41,6 +41,7 @@
   font-size: var(--font-size-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  position: relative;
 }
 
 .plain-list {

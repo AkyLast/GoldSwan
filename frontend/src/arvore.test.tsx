@@ -131,8 +131,8 @@ describe('Árvore de aberturas: estilo', () => {
     expect(css).toMatch(/\.wdl-loss\s*\{\s*background:\s*var\(--color-result-loss\)/)
   })
 
-  it('até 700 px cada linha vira cartão que quebra em linhas, com o cabeçalho só para leitor de tela', () => {
-    const phone = css.slice(css.indexOf('@media (max-width: 700px)'))
+  it('até 1180 px cada linha vira cartão que quebra em linhas, com o cabeçalho só para leitor de tela', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 1180px)'))
     expect(phone).toMatch(/\.tree-table tr\s*\{[^}]*display:\s*flex/)
     expect(phone).toMatch(/\.tree-table thead\s*\{[^}]*position:\s*absolute[^}]*clip-path:\s*inset\(50%\)/)
     expect(phone).toMatch(/\.tree-eval\s*\{\s*flex:\s*1 1 100%/)

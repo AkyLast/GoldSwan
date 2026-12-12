@@ -111,3 +111,13 @@ describe('layout: menu recolhido', () => {
     expect(total - 2 * padding - border).toBeGreaterThanOrEqual(target)
   })
 })
+
+describe('layout: nome de usuário comprido', () => {
+  it('termina em reticências, sem quebrar no meio da palavra', () => {
+    const name = rule('.user-name')
+    const shared = css.match(/\.user-name,\s*\.user-info \.support \{([^}]*)\}/)?.[1] ?? ''
+    expect(name + shared).toMatch(/text-overflow:\s*ellipsis/)
+    expect(shared).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.user-info')).not.toMatch(/overflow-wrap:\s*anywhere/)
+  })
+})
