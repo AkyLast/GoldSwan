@@ -565,7 +565,7 @@ a.button-secondary:hover {
   transition-duration: var(--piece-move) !important;
 }
 
-.board:has([data-piece][style*='transition']) .board-badge-arriving {
+.board-badge-arriving {
   visibility: hidden;
 }
 

@@ -158,6 +158,23 @@ export function tidyBoardDom(root: HTMLElement) {
   }
 }
 
+function placement(fen: string): string {
+  return new Chess(fen)
+    .board()
+    .flat()
+    .flatMap((piece) => (piece ? [`${piece.color}${piece.type.toUpperCase()}-${piece.square}`] : []))
+    .sort()
+    .join()
+}
+
+function piecesAtRest(root: HTMLElement, expected: string): boolean {
+  const pieces = [...root.querySelectorAll<HTMLElement>('[data-piece]')]
+  return (
+    pieces.every((piece) => !piece.style.transition) &&
+    pieces.map((piece) => `${piece.dataset.piece}-${piece.id.slice(-2)}`).sort().join() === expected
+  )
+}
+
 const HIGHLIGHT: Record<'move' | 'error', CSSProperties> = {
   move: tint('--color-warning', 45),
   error: { ...tint('--color-danger', 35), boxShadow: 'inset 0 0 0 3px var(--color-danger)' },
@@ -221,6 +238,22 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
     return () => observer.disconnect()
   }, [interactive])
 
+  const [landedFen, setLandedFen] = useState<string | null>(null)
+  if (landedFen !== null && landedFen !== fen) setLandedFen(null)
+  const inFlight = Boolean(badge?.arriving) && landedFen !== fen
+  useEffect(() => {
+    const root = surface.current
+    if (!root || !inFlight) return
+    const expected = placement(fen)
+    let still = 0
+    let frame = requestAnimationFrame(function check() {
+      still = piecesAtRest(root, expected) ? still + 1 : 0
+      if (still === 2) setLandedFen(fen)
+      else frame = requestAnimationFrame(check)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [inFlight, fen])
+
   const squareStyles: Record<string, CSSProperties> = Object.fromEntries(
     highlights.map((h) => [
       h.square,
@@ -279,7 +312,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
       </div>
       {badge && (
         <span
-          className={badge.arriving ? 'board-badge board-badge-arriving' : 'board-badge'}
+          className={inFlight ? 'board-badge board-badge-arriving' : 'board-badge'}
           aria-hidden="true"
           data-square={badge.square}
           style={{ left: `${squarePosition(badge.square, orientation).left + 12.5}%`, top: `${squarePosition(badge.square, orientation).top}%` }}

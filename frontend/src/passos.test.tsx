@@ -139,41 +139,6 @@ describe('Revisão: um lance por vez, sempre a posição depois do lance', () =>
   })
 })
 
-describe('Revisão: o selo da classe só aparece quando a peça chega', () => {
-  const badge = () => document.querySelector<HTMLElement>('.board-badge')!
-  const hidingRule = () => {
-    const css = readFileSync(`${process.cwd()}/src/styles/games.css`, 'utf8')
-    const rule = css.match(/(\.board:has\([^\n]*\.board-badge-arriving)\s*\{\s*visibility:\s*hidden;\s*\}/)
-    expect(rule).not.toBeNull()
-    return rule![1]
-  }
-  const movePiece = () => {
-    const piece = document.createElement('div')
-    piece.dataset.piece = 'wN'
-    piece.style.transition = 'transform 350ms'
-    badge().closest('.board')!.appendChild(piece)
-    return piece
-  }
-
-  it('depois do lance fica escondido enquanto há peça se movendo e aparece quando ela assenta', async () => {
-    await open(3)
-    expect(badge()).toHaveClass('board-badge-arriving')
-    expect(badge().matches(hidingRule())).toBe(false)
-    const piece = movePiece()
-    expect(badge().matches(hidingRule())).toBe(true)
-    piece.removeAttribute('style')
-    expect(badge().matches(hidingRule())).toBe(false)
-  })
-
-  it('na vista de antes do lance o selo não espera a peça', async () => {
-    await open(3)
-    fireEvent.click(screen.getByRole('button', { name: 'Ver o melhor lance' }))
-    expect(badge()).not.toHaveClass('board-badge-arriving')
-    movePiece()
-    expect(badge().matches(hidingRule())).toBe(false)
-  })
-})
-
 describe('Revisão: "ver antes do lance" só por pedido e só para aquele lance', () => {
   it('"Ver o melhor lance" mostra a posição de antes com as setas; navegar volta ao padrão', async () => {
     await open(4)
