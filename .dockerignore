@@ -48,3 +48,4 @@ coverage
 .idea
 .vscode
 *.log
+.trabalho/

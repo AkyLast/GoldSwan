@@ -43,3 +43,6 @@ memoria/.obsidian/
 base/
 /icons/
 backups/
+
+# área de trabalho do time (worktrees, cópias, fichas): nada sai da pasta do projeto
+/.trabalho/
