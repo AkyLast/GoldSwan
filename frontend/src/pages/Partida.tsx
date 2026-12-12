@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import type { GameDetail, GameMove } from '../api/types'
 import {
@@ -104,8 +104,8 @@ function GamePage({ id }: { id: string }) {
 
   return (
     <>
-      {back}
       <GameView
+        back={back}
         detail={game.data}
         analysisMessage={game.analysisMessage}
         requesting={game.requesting}
@@ -117,6 +117,7 @@ function GamePage({ id }: { id: string }) {
 }
 
 interface GameViewProps {
+  back: ReactNode
   detail: GameDetail
   analysisMessage: string | null
   requesting: boolean
@@ -124,7 +125,7 @@ interface GameViewProps {
   onAnalyze: () => void
 }
 
-function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: GameViewProps) {
+function GameView({ back, detail, analysisMessage, requesting, asked, onAnalyze }: GameViewProps) {
   const { game, moves, engine } = detail
   const [params, setParams] = useSearchParams()
   const location = useLocation()
@@ -304,6 +305,12 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   return (
     <>
       <title>{`Partida contra ${game.opponent} · Treinador`}</title>
+      <div className="review-top">
+        {back}
+        {accuracyShown && (
+          <GameAccuracy accuracy={game.accuracy} to={{ search: explainSearch }} state={location.state} onClick={focusSummaryTab} />
+        )}
+      </div>
       <PageHeader
         title={`Contra ${game.opponent}`}
         subtitle={subtitle}
@@ -316,25 +323,12 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
           )
         }
       />
-      <div className="game-summary-line">
-        <p className="muted">
-          Você{rating(game.user_rating)} contra {game.opponent}
-          {rating(game.opponent_rating)}.
-          {engine && ` Analisada com ${engine.version}, profundidade ${engine.depth}.`}
-          {game.errors && ` Seus erros: ${errorSummary(game.errors, detail.review)}.`}
-          {accuracyShown && (
-            <>
-              {' '}
-              <Link className="cell-link" to={{ search: explainSearch }} replace state={location.state} onClick={focusSummaryTab}>
-                Como é calculada
-                <span className="visually-hidden"> a precisão: abre a aba Resumo</span>
-              </Link>
-              .
-            </>
-          )}
-        </p>
-        {accuracyShown && <GameAccuracy accuracy={game.accuracy} />}
-      </div>
+      <p className="muted">
+        Você{rating(game.user_rating)} contra {game.opponent}
+        {rating(game.opponent_rating)}.
+        {engine && ` Analisada com ${engine.version}, profundidade ${engine.depth}.`}
+        {game.errors && ` Seus erros: ${errorSummary(game.errors, detail.review)}.`}
+      </p>
 
       {!analyzed && (
         <AnalyzeNotice

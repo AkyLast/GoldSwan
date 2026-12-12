@@ -1035,42 +1035,51 @@ a.button-secondary:hover {
   margin: 0;
 }
 
-.game-summary-line {
+.review-top {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 24px;
-}
-
-.game-summary-line > p {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.game-accuracy-list {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  line-height: 1.2;
-}
-
-.game-accuracy-item {
-  display: flex;
-  align-items: baseline;
   gap: 8px;
+  margin-bottom: -12px;
 }
 
-.game-accuracy-label {
+.review-top > .text-link {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.game-accuracy {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  align-content: center;
+  gap: 0 8px;
+  min-height: var(--size-target);
+  margin-left: auto;
   color: var(--color-text-muted);
-  font-size: 0.875rem;
+  font-size: var(--font-size-small);
+  line-height: 14px;
+  text-decoration: none;
 }
 
-.game-accuracy-value {
-  font-size: 1rem;
+.game-accuracy-title {
+  color: var(--color-primary-strong);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.game-accuracy-item strong {
+  color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
+
+@media (max-width: 480px) {
+  .game-accuracy {
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+  }
+}
+
