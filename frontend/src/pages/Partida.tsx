@@ -246,10 +246,12 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   }, [ply, last, previousError, nextError, goTo])
 
   const [beforeAt, setBeforeAt] = useState<number | null>(null)
-  const showBefore = move !== undefined && beforeAt === ply
-  useEffect(() => {
+  const [plyOfBefore, setPlyOfBefore] = useState(ply)
+  if (plyOfBefore !== ply) {
+    setPlyOfBefore(ply)
     setBeforeAt(null)
-  }, [ply])
+  }
+  const showBefore = move !== undefined && beforeAt === ply
 
   const fen = !move
     ? (moves[0]?.fen_before ?? 'start')
