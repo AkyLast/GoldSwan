@@ -1053,6 +1053,20 @@ a.button-secondary:hover {
   font-size: var(--font-size-small);
   line-height: 14px;
   text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+.game-accuracy:hover {
+  background: var(--color-primary-soft);
+  box-shadow: 0 0 0 4px var(--color-primary-soft);
+}
+
+.game-accuracy:focus-visible {
+  outline-offset: 4px;
+}
+
+.game-accuracy:hover .game-accuracy-title {
+  text-decoration-thickness: 2px;
 }
 
 .game-accuracy-title {
