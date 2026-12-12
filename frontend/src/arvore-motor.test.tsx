@@ -206,6 +206,20 @@ describe('Árvore com o motor: linhas sem avaliação e posição com erro', () 
     expect(row(/1\. a3/)).not.toHaveTextContent('Avaliado quando o lance aparece')
   })
 
+  it('a linha sem avaliação também leva o rótulo "Motor:" (no cartão estreito o traço precisa dizer de quê é)', async () => {
+    stubTreeApi({
+      position: () => treePosition(ready(), FOURTEEN),
+      evalsFor: (call) =>
+        evals(
+          ready(),
+          (call.params.get('moves') ?? '').split(',').filter(Boolean).map((uci) => childReady(uci, uci, true)),
+        ),
+    })
+    renderTree()
+    await waitFor(() => expect(row(/1\. f4/)).toHaveTextContent('Avaliado quando o lance aparece'))
+    expect(row(/1\. f4/).querySelector('.tree-eval .tree-label')).toHaveTextContent('Motor:')
+  })
+
   it('erro em /position (422): a barra vira "indisponível" e não fica calculando', async () => {
     stubTreeApi({
       position: () =>
