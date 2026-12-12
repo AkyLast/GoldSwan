@@ -20,7 +20,6 @@ from app.schemas import (
     EngineUsed,
     EvaluationOut,
     GameDetail,
-    GameDetailItem,
     GameItem,
     GameList,
     GameMove,
@@ -43,7 +42,7 @@ from app.services.classes import (
     second_margin,
 )
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
-from app.services.chave_classes import read_counts, rules_key
+from app.services.chave_classes import accuracy_key, read_accuracy, read_counts, rules_key
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
 
@@ -107,6 +106,7 @@ def to_item(
     version: int | None = None,
     reanalysis: str | None = None,
     classes: ClassCounts | None = None,
+    accuracy: Accuracy | None = None,
 ) -> GameItem:
     counts = None
     if status == "done":  # partida analisada sem lances do usuário: tudo zero
@@ -131,6 +131,7 @@ def to_item(
         analysis_version=version if status == "done" else None,
         reanalysis=reanalysis,
         classes=classes if status == "done" else None,
+        accuracy=accuracy if status == "done" else None,
     )
 
 
@@ -142,6 +143,7 @@ def list_games(
     """Sempre as mesmas consultas (total, página, erros; e a do `classes_index`, feita por quem chama),
     qualquer que seja o tamanho da página: as classes vêm guardadas em `game_analyses`, junto com a página."""
     current_key = rules_key(rules)
+    current_accuracy_key = accuracy_key()
     completion = completion or {}
     conditions = filters.conditions()
     total = session.scalar(
@@ -151,6 +153,7 @@ def list_games(
         select(
             Game, GameAnalysis.status, GameAnalysis.analysis_version,
             GameAnalysis.class_counts, GameAnalysis.class_counts_key,
+            GameAnalysis.accuracy_user, GameAnalysis.accuracy_opponent, GameAnalysis.accuracy_key,
         )
         .outerjoin(GameAnalysis)
         .where(*conditions)
@@ -169,8 +172,9 @@ def list_games(
             to_item(
                 game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id),
                 read_counts(stored, key, current_key) if (version or 1) >= 2 else None,
+                read_accuracy(user_accuracy, opponent_accuracy, stored_accuracy_key, current_accuracy_key),
             )
-            for game, status, version, stored, key in rows
+            for game, status, version, stored, key, user_accuracy, opponent_accuracy, stored_accuracy_key in rows
         ],
         classes_index=classes_index or ClassesIndex(state="idle", pending_games=0),
     )
@@ -197,7 +201,7 @@ def get_game_detail(
     classes = ClassCounts(**review.counts.model_dump()) if review.counts else None  # a mesma conta da lista
     item = to_item(game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes)
     return GameDetail(
-        game=GameDetailItem(**item.model_dump(), accuracy=accuracy_of(game, analyzed) if status == "done" else None),
+        game=item.model_copy(update={"accuracy": accuracy_of(game, analyzed) if status == "done" else None}),
         engine=engine,
         thresholds=Thresholds(**THRESHOLDS),
         class_rules=ClassRulesOut(order=list(CLASS_ORDER), **vars(rules)),

@@ -17,8 +17,9 @@ Contrato entre front e back.
   documento. Só acrescenta duas rotas (`/api/engine/status` e `/api/engine/eval`), a tabela `position_evals` (migração `0006`) e variáveis do `.env`.
 - **Etapa 9** (classificação completa e revisão da partida): **implementado**. Está no fim do documento. Só acrescenta campos (`move_class`, `review`,
   `class_rules`, `accuracy`, `analysis_version`, `reanalysis`), a rota `POST /api/analysis/complete`, o parâmetro `mode` e a migração `0007`; nada existente muda.
-- **Etapa 10** (avaliação do motor na árvore de aberturas, contagem por classe na lista de partidas, progresso do repertório no ranking): **contrato aprovado, nada implementado** (fase 1b). Está no fim do documento.
+- **Etapa 10** (avaliação do motor na árvore de aberturas, contagem por classe na lista de partidas, progresso do repertório no ranking): **implementado e na `main`** (a recontagem de classes é a thread que a 10.1 reaproveita). Está no fim do documento.
   Só acrescenta campos (`eval`, `classes`, `classes_index`, `fen`, `repertoire`), a rota `GET /api/openings/position/evals`, a migração `0008` e cinco variáveis do `.env`; nada existente muda.
+- **Etapa 10.1** (precisão da partida na lista de partidas): **contrato revisado pelo Crivo; código na branch `feat/etapa-10-1`**. Está no fim do documento. Acrescenta o campo `accuracy` a cada item de `GET /api/games` e a migração `0009`; **muda o significado** de `classes_index.state`/`pending_games` (passam a contar também a precisão) e de `python -m app.reclassificar` (zera também `accuracy_key`). Nenhum campo, tipo ou rota existente muda de nome.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -3108,7 +3109,7 @@ O botão **"Reanalisar com a classificação completa"** do front chama `POST /a
 
 ## Precisão da partida
 
-Nota de 0 a 100 **por jogador** (`game.accuracy.user` e `game.accuracy.opponent`), informativa, **não** é classe. **Só vem em `GET /api/games/{id}`**: a lista não traz `accuracy` (calculá-la lê todos os lances de cada partida da página e deixava a lista até 2,8× mais lenta com `limit=100`).
+Nota de 0 a 100 **por jogador** (`game.accuracy.user` e `game.accuracy.opponent`), informativa, **não** é classe. Na etapa 9 só vinha em `GET /api/games/{id}`: calculá-la por consulta lê todos os lances de cada partida da página e deixava a lista até 2,8× mais lenta com `limit=100`. **Desde a etapa 10.1 a lista também traz `accuracy`**, mas lida de colunas guardadas em `game_analyses`, não calculada na consulta (fim do documento); o detalhe continua calculando na hora.
 
 ```
 precisão do lance = 103,1668 · exp(−0,04354 · perda) − 3,1669      limitada a [0, 100]
@@ -3119,7 +3120,7 @@ precisão do jogador = média simples dos lances dele, uma casa decimal
 - É a fórmula pública do Lichess ([lichess.org/page/accuracy](https://www.lichess.org/page/accuracy), 103,1668·e^(−0,04354·Δ) − 3,1669; o spec arredonda para 103,17, 0,0435 e 3,17; a diferença é de até 0,1 ponto). A média do Lichess para a partida é ponderada; esta versão é **simples** (spec).
 - Lance com perda 0 (inclui o melhor lance) vale 100; o jogador sem lances (partida de 1 lance, por exemplo) tem `null`.
 - Vale para **qualquer** análise `done` (versão 1 ou 2): só depende da perda. Partida não analisada: `accuracy: null`.
-- Calculada na consulta, em Python, sobre as linhas que a lista já lê para `errors` (sem coluna nova).
+- No **detalhe**, calculada na consulta, em Python, sobre os `moves` da partida (etapa 9: sem coluna nova). Na **lista**, guardada por partida em `game_analyses.accuracy_user`/`accuracy_opponent` (etapa 10.1, migração `0009`).
 
 ## Rotas: o que muda
 
@@ -3127,7 +3128,7 @@ Tudo **acrescenta**; nenhum campo existente muda de nome, tipo ou significado.
 
 ### `GET /api/games` e `GET /api/games/{id}`: o item `game`
 
-No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.9 }`; a lista não.
+No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.9 }`; a lista só passa a ter o campo na etapa 10.1 (fim do documento).
 
 ```json
 {
@@ -3142,7 +3143,7 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 |---|---|
 | `analysis_version` | `1` ou `2` (ver acima); `null` se a partida não está `done` |
 | `reanalysis` | `null`, `"queued"` ou `"analyzing"`: a partida **já `done`** está na fila de complemento (ou em um motor). Enquanto isso `analysis_status` continua `done` e os lances continuam com as avaliações atuais |
-| `accuracy` | **só no detalhe** (`GET /api/games/{id}`): `{ "user", "opponent" }` (cada um número ou `null`); `null` se a análise não é `done`. A lista (`GET /api/games`) **não tem** este campo |
+| `accuracy` | `{ "user", "opponent" }` (cada um número ou `null`); `null` se a análise não é `done`. No **detalhe** (`GET /api/games/{id}`) vem desde a etapa 9, calculado na hora. A **lista** (`GET /api/games`) não tinha este campo na etapa 9; ganhou na etapa 10.1 (valor guardado, o mesmo número) |
 
 `analysis_status` **só** vira `queued`/`analyzing` por análise nova, como hoje.
 
@@ -3214,7 +3215,7 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 | `only_move` | `second_margin ≥ class_rules.great_margin` (verdadeiro/falso); `null` quando não há `second_margin`. **Pode ser verdadeiro sem ser `great`** (recaptura, captura de dama ou torre) |
 
 Compatibilidade: `classification`, `errors`, `win_chance_*`, `best`, `eval_*` e `thresholds` são exatamente os de hoje. Partida não analisada: `review: { "available": false, "counts": null }`,
-`move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` (só no detalhe) e `analysis_version` nulos.
+`move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` (no detalhe e, desde a etapa 10.1, também na lista) e `analysis_version` nulos.
 
 ### `POST /api/analysis` (acréscimo)
 
@@ -3660,8 +3661,8 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 |---|---|---|---|
 | `classes` | objeto | **sim** | `null` se a partida não é `done`, se `analysis_version` é 1 (sem classes novas), ou **enquanto a contagem desta partida ainda não foi feita** (`classes_index.state: "running"`) |
 | `classes.user`, `classes.opponent` | objeto | não | **exatamente** as nove chaves de `class_rules.order`, inteiros ≥ 0; os mesmos números de `review.counts.user` e `review.counts.opponent` do **detalhe** da mesma partida |
-| `classes_index.state` | `idle` \| `running` \| `failed` | não | `running`: há partidas `done` na versão 2 cuja contagem está sendo (re)feita; consultar de novo em alguns segundos. `idle`: a thread terminou (ou nunca foi preciso); **nada mais vai mudar sem nova subida**, então o front não precisa repetir. `failed`: a thread parou por erro (ver o log; é retomada na próxima subida), como `index.state` da etapa 4 |
-| `classes_index.pending_games` | inteiro | não | quantas partidas `done` na versão 2 ainda esperam a contagem. **`0` sempre que `idle`**, sem consultar o banco. Em `running` e `failed` vem de **um `COUNT`** sobre `game_analyses` (`status = 'done'`, `analysis_version = 2`, `class_counts_key` nulo ou diferente da atual), sem ler `moves` nem PGN |
+| `classes_index.state` | `idle` \| `running` \| `failed` | não | `running`: há partidas `done` na versão 2 cuja contagem está sendo (re)feita **(desde a etapa 10.1, também partidas de qualquer versão sem precisão guardada: ver "Etapa 10.1")**; consultar de novo em alguns segundos. `idle`: a thread terminou (ou nunca foi preciso); **nada mais vai mudar sem nova subida**, então o front não precisa repetir. `failed`: a thread parou por erro (ver o log; é retomada na próxima subida), como `index.state` da etapa 4 |
+| `classes_index.pending_games` | inteiro | não | quantas partidas `done` na versão 2 ainda esperam a contagem **(desde a etapa 10.1, a união com as que esperam a precisão: ver "Etapa 10.1")**. **`0` sempre que `idle`**, sem consultar o banco. Em `running` e `failed` vem de **um `COUNT`** sobre `game_analyses` (`status = 'done'`, `analysis_version = 2`, `class_counts_key` nulo ou diferente da atual), sem ler `moves` nem PGN |
 
 **`idle` com partidas sem `classes` (decidido na correção do código):** uma partida cuja contagem **falhou** (erro registrado no log: PGN estragado, por exemplo) fica com `classes: null` e **não é tentada de novo até a próxima subida**; a lista continua dizendo `idle` e `pending_games: 0`. Isto é de propósito: depois que a thread termina, o `COUNT` só poderia achar essas falhas (quem grava uma análise grava a contagem na mesma transação), e custava ~1 ms por chamada, crescendo com o número de partidas, para dar ao front uma espera que nunca termina. O front trata `classes: null` em uma partida `done` versão 2 com `idle` como "sem contagem nova" e mostra os três contadores de erro de sempre.
 
@@ -3733,7 +3734,7 @@ Cada família ganha, **aditivo**:
 | `GET /api/games` ganha `classes` (por partida) e `classes_index`; `GET /api/games/{id}` ganha `classes` no `game` (sem `classes_index`) | ignoram; `errors` não muda |
 | `GET /api/openings/ranking` ganha `fen` e `repertoire` | ignoram |
 | `GET /api/repertoire` | **não muda**: `followed`/`deviated` continuam por posição (o contrato da etapa 4); o progresso por partida é o do ranking |
-| `python -m app.reclassificar` | passa a zerar `class_counts_key` (as classes da lista são recontadas na próxima subida); a saída do comando não muda |
+| `python -m app.reclassificar` | passa a zerar `class_counts_key` (as classes da lista são recontadas na próxima subida); a saída do comando não muda. Desde a etapa 10.1 zera também `accuracy_key` |
 | Migração `0008` | só `ADD COLUMN` em `game_analyses`; downgrade com `DROP COLUMN`; nenhuma linha reescrita; os gatilhos sobrevivem (teste, como na `0007`) |
 | `.env` | cinco variáveis opcionais (`OPENINGS_EVAL_*`); sem elas, os padrões acima |
 | Nenhuma rota, campo, tipo ou regra existente muda de nome ou significado | |
@@ -3792,7 +3793,7 @@ Sem tabela nova para a avaliação: ela reaproveita `position_evals` (etapa 8), 
 | Avaliação do motor na tabela "Lances jogados" (coluna reservada) e barra na árvore | **coberto** por `eval` e `/position/evals` |
 | Lista de partidas sem as nove classes | **coberto** por `classes` |
 | Ranking: progresso do repertório por família e FEN da linha principal | **coberto** por `repertoire` e `fen` |
-| `accuracy` na **lista** (hoje só no detalhe e "ainda não é exibida") | **fora desta etapa (decisão do dono)**: fica só no detalhe; se um dia entrar, a coluna e a chave mudam juntas |
+| `accuracy` na **lista** (até a etapa 10 só no detalhe e "ainda não é exibida") | **ficou fora da etapa 10 (decisão do dono)**; se um dia entrar, a coluna e a chave mudam juntas. **Entrou na etapa 10.1** (pedido do dono em 2026-12-12), com coluna e chave próprias |
 | Minutos **medidos** do "Plano de hoje" (hoje estimados no front: 1 min por puzzle a rever, 2 por novo, 5 por partida) | **adiado para a etapa 18 (decisão do dono)**: `puzzle_attempts` não guarda duração; exigiria coluna nova e o front mandar o tempo |
 | Linha do ranking é "a mais frequente do usuário", não a "linha ECO da teoria" | só informativo: o contrato diz isso desde a etapa 4 |
 | `/jogar` contra o bot (rotas `bot` propostas em `DESIGN-NOTAS.md`) | **etapa 12**, fora desta |
@@ -3809,7 +3810,7 @@ Nada mais do Bloco F depende do back-end: o resto (ícones, esqueletos, selos no
 | 2 | Profundidade 14 e MultiPV 3 | **Sim** para a posição; os filhos em 12 (ver M4 abaixo) |
 | 3 | Limiares `best_loss` 0,5 e `notable_loss` 2 | **Sim**, no `.env` |
 | 4 | Contagem por classe guardada (`0008`, `ADD COLUMN` puro, mesma função da revisão) | **Sim** |
-| 5 | `accuracy` na lista | **Não**: só no detalhe |
+| 5 | `accuracy` na lista | **Não** na etapa 10 (revista na etapa 10.1: passou a entrar) |
 | 6 | Minutos medidos no Plano de hoje | **Adiar** (etapa 18) |
 | 7 | Rota nova `/position/evals` | **Sim** |
 | 8 | Um worker interativo | **Manter 1**; medir com Stockfish real na fase de código |
@@ -3821,3 +3822,210 @@ Nada mais do Bloco F depende do back-end: o resto (ícones, esqueletos, selos no
 **Resolvidas no texto pelo Fornalha (confirmar na fase de código):** `reclassificar` zera `class_counts_key` e a recontagem acontece na próxima subida; uma convenção só de contagem de mate (a partir da posição depois do lance); o motor **não** é aquecido na subida (a 1ª chamada paga ~335 ms, documentado; aquecer exigiria mudar a decisão da etapa 8); `pending_games` vem de um `COUNT` (4ª consulta da lista, só em `running` e `failed`; `idle` diz `0` sem consultar).
 
 **Em aberto:** nenhuma decisão de escopo. Fica para medir na fase de código: o tempo da tabela com filhos a profundidade 12 e se um segundo worker interativo será necessário (decisão do dono, sem código).
+
+
+---
+
+# Etapa 10.1 — Precisão da partida na lista de partidas
+
+**Situação:** contrato revisado pelo Crivo (veredito: pode implementar com ajustes, já incorporados); código e testes na branch `feat/etapa-10-1`.
+
+## Ideia em uma frase
+
+Cada item de `GET /api/games` ganha `accuracy` (`{ "user", "opponent" }`), o **mesmo número** que o detalhe da partida já mostra; o valor é calculado uma vez, guardado em `game_analyses` e a lista só lê dois números, como a etapa 10 fez com as classes.
+
+## Decisões e por quê
+
+| # | Decisão | Por quê |
+|---|---|---|
+| 1 | Guardar `accuracy_user`, `accuracy_opponent` e `accuracy_key` em `game_analyses` (migração `0009`) | Calcular por consulta custou 2,8× na lista (etapa 9: "a lista não paga a conta"): a precisão lê todos os `moves` da partida. Guardar custa a leitura de duas colunas na linha que o `LEFT JOIN` já traz |
+| 2 | Chave **própria** (`accuracy_key`), separada de `class_counts_key` | A precisão vale para toda partida `done`, também a de versão 1; as classes só existem na versão 2. Uma chave só deixaria as partidas v1 "pendentes para sempre" (as classes delas são `NULL` de propósito). E mudar um `CLASS_*` do `.env` **não** deve recalcular a precisão: ela não depende desses cortes |
+| 3 | A partida de **versão 1 (`done`) também tem `accuracy`** na lista | O detalhe de hoje já devolve `accuracy` numérico para a versão 1: a precisão só precisa de `moves.win_chance_loss`, que a análise rápida grava (coluna `NOT NULL`). Dizer `null` na lista para a v1 quebraria "lista idêntica ao detalhe". O `null` por "sem dados" fica só para a partida cuja precisão **ainda não foi guardada** (caso 3 abaixo) |
+| 4 | **Reusar** a thread da recontagem de classes (mesma thread, mesmo lote de 25, mesmo `classes_index`) | Os dois trabalhos leem os `moves` da mesma partida; a precisão sai das mesmas linhas que a contagem já lê (ou, na v1, de uma leitura só dos `moves`, sem PGN). Um segundo mecanismo duplicaria thread, estado, parada e a lição do commit por lote. Detalhes em "Preenchimento das partidas já analisadas" |
+| 5 | Nenhum campo novo para o front saber que está pendente | `classes_index` já diz `running`/`idle` e `pending_games`; o front lê a precisão pendente do mesmo jeito que lê `classes: null` |
+| 6 | O **detalhe não muda**: continua calculando a precisão dos `moves` na hora, **sem nunca ler o valor guardado**. Como `accuracy` passa a ser campo de `GameItem`, o detalhe monta o item como a lista (sem o valor guardado) e acrescenta o valor calculado com `item.model_copy(update={"accuracy": accuracy_of(...)})`; o `GameDetailItem(**item.model_dump(), accuracy=...)` de hoje daria `TypeError` por argumento repetido | O detalhe já lê os `moves`; manter a conta ao vivo faz dele a referência do teste "lista = detalhe" e nunca mostra número velho |
+| 7 | `accuracy` **não** é filtro nem ordenação | Pedido do dono é só mostrar. Ver "Em aberto" |
+
+## `GET /api/games` (acréscimo: `accuracy`)
+
+Cada item de `games[]` ganha, **aditivo**:
+
+```json
+{
+  "total": 38, "limit": 20, "offset": 0,
+  "games": [
+    { "id": 481, "analysis_status": "done", "analysis_version": 2,
+      "errors": { "inaccuracies": 3, "mistakes": 1, "blunders": 2 },
+      "classes": { "user": { "...": "nove chaves" }, "opponent": { "...": "nove chaves" } },
+      "accuracy": { "user": 78.4, "opponent": 71.9 } },
+    { "id": 480, "analysis_status": "done", "analysis_version": 1,
+      "errors": { "inaccuracies": 2, "mistakes": 0, "blunders": 1 },
+      "classes": null,
+      "accuracy": { "user": 64.2, "opponent": 70.0 } },
+    { "id": 479, "analysis_status": "done", "analysis_version": 2,
+      "errors": { "inaccuracies": 0, "mistakes": 1, "blunders": 0 },
+      "classes": null,
+      "accuracy": null },
+    { "id": 478, "analysis_status": "pending", "analysis_version": null,
+      "errors": null, "classes": null, "accuracy": null }
+  ],
+  "classes_index": { "state": "running", "pending_games": 312 }
+}
+```
+
+(Os itens trazem também todos os outros campos de sempre; o exemplo mostra só os que importam aqui. 481: pronta; 480: análise rápida, tem precisão e não tem classes; 479: contagem ainda não chegou, só enquanto `classes_index` diz `running`; 478: não analisada.)
+
+| Campo | Tipo | Nulo? | Significado |
+|---|---|---|---|
+| `accuracy` | objeto | **sim** | `null` quando a partida não está `done` **ou** quando a precisão dela ainda não foi guardada (`classes_index.state: "running"`, ou `idle`/`failed` depois de uma falha registrada no log). **Segue o `analysis_status` da resposta (o que vem da fila), como `classes`:** partida `done` no banco mas `queued`/`analyzing` na fila (reanálise pedida) tem `analysis_status` `queued`/`analyzing` e `accuracy: null`, na lista **e** no detalhe |
+| `accuracy.user`, `accuracy.opponent` | número | **sim** | precisão do jogador, **0 a 100** (pontos percentuais, **não** 0 a 1), com **uma casa decimal**; `null` quando aquele jogador não fez nenhum lance (partida de um lance só: o jogador de pretas não fez lance, então é `user: null` se o usuário é de pretas e `opponent: null` se é de brancas) |
+
+- **Mesmo valor do detalhe, sempre.** `GET /api/games/{id}` devolve em `game.accuracy` exatamente o mesmo `{ user, opponent }` da lista para a mesma partida; a lista nunca mostra número que o detalhe não mostraria no mesmo instante, porque o valor guardado só vale se a chave bate com a fórmula de agora (senão o campo vem `null`).
+- **Fórmula e arredondamento (não mudam nesta etapa):** a de `accuracy` da etapa 9. Precisão de um lance: `103.1668 · e^(−0.04354 · perda) − 3.1669`, limitada a 0 a 100 e **arredondada a 2 casas**; precisão do jogador: **média simples** das precisões dos lances dele, **arredondada a 1 casa**. `perda` é `moves.win_chance_loss` (pontos de chance de vitória perdidos por quem jogou: ponto de vista de quem fez o lance, mate tratado pela conversão da etapa 2). O valor guardado é o já arredondado; a lista o devolve sem nova conta.
+- **Só lê números.** A lista lê `game_analyses.accuracy_user`, `accuracy_opponent` e `accuracy_key` na mesma linha em que já lê `class_counts`; não faz consulta nova e não lê PGN nem `moves` a mais. `accuracy_key` só serve para saber se o número ainda vale; não vai na resposta.
+- **O detalhe** (`GET /api/games/{id}`) continua com `game.accuracy`: o tipo `{ user, opponent }` ou `null` (partida não `done`) não muda. O que o detalhe herda do item da lista é o mesmo tipo; nada a mudar no front para ele.
+- **Ordem, filtros, paginação e `total`:** iguais aos de hoje. Parâmetro de query desconhecido continua ignorado: `?accuracy=...` ou `?order=accuracy` **não** filtram nem ordenam.
+
+### Quando `accuracy` é `null` (os três casos)
+
+| Caso | `analysis_status` | `accuracy` | Como o front distingue |
+|---|---|---|---|
+| 1. Partida **não analisada** ou **em reanálise** | `pending`, `queued`, `analyzing` ou `failed` (o `analysis_status` da fila, mesmo que o banco ainda diga `done`) | `null` | pelo `analysis_status`; fica `null` até a análise terminar |
+| 2. Análise **v1 (rápida)** | `done`, `analysis_version: 1` | **número** (decisão 3), não `null` | não há caso especial: a precisão da v1 existe; só `classes` é `null` por ser v1 |
+| 3. Precisão **ainda não guardada** | `done` (v1 ou v2) | `null` | `classes_index.state` é `running` (a thread vai preenchê-la) ou `failed` (a thread parou) com `pending_games > 0`: aviso que já existe |
+
+Com `classes_index.state: "idle"`, uma partida `done` com `accuracy: null` é uma partida cuja conta **falhou** e foi registrada no log (dado corrompido): vale a regra de `classes` da etapa 10, **o front não espera por ela** (mostra um traço) e a próxima subida do app tenta de novo. Não existe estado `idle` com trabalho a fazer. **`failed` também não manda repetir a consulta:** a thread parou e nada muda até a próxima subida; o front mostra o aviso que já existe e para. **Só `running` repete a consulta.**
+
+## Armazenamento (migração `0009`)
+
+| Tabela | Coluna | Tipo | Significado |
+|---|---|---|---|
+| `game_analyses` | `accuracy_user` | real de 8 bytes (`sa.Double`, como `moves.win_chance_loss`), nulo | precisão do usuário já arredondada (1 casa); `NULL` quando não foi calculada **ou** o usuário não fez lance |
+| `game_analyses` | `accuracy_opponent` | real de 8 bytes (`sa.Double`, como `moves.win_chance_loss`), nulo | idem, do adversário |
+| `game_analyses` | `accuracy_key` | texto (até 40), nulo | resumo da fórmula com que a precisão foi calculada; nulo ou diferente da chave atual = recalcular |
+
+- **Por que a chave e não só "número nulo":** `NULL` no número também é um resultado válido (um jogador sem lances). Só `accuracy_key` diz "calculada com a fórmula de agora". `accuracy_key` igual à atual com os dois números nulos é uma partida de zero lances: **não** é pendente.
+- **`accuracy_key`** = hash curto (SHA-1, 16 primeiros caracteres hexadecimais, o mesmo molde de `rules_key`) de: a versão do código da precisão (constante nova, começa em `1`), `ACCURACY_SCALE`, `ACCURACY_DECAY`, `ACCURACY_OFFSET`, as casas de arredondamento por lance (2) e por jogador (1). **Não** entram `ClassRules`, `THRESHOLDS` nem os `CLASS_*` do `.env`: a precisão não depende deles. A constante de versão sobe sempre que a conta mudar sem mudar essas constantes (por exemplo, trocar a média simples por outra).
+- `down_revision = "0008"`. **Só `ADD COLUMN`** (três, todas nulas, sem `DEFAULT`, sem `CHECK`); nunca `batch_alter_table` nem recriar `game_analyses` (recriar apaga os gatilhos: a lição da `0007`); nenhuma linha é escrita pela migração; `downgrade` com `DROP COLUMN` das três (se perde só o que se refaz). Os gatilhos sobrevivem ao `upgrade` e ao `downgrade` (teste abaixo). Nada em `moves`, `games` ou outras tabelas.
+- **Aviso de numeração:** a branch `optimizer` (parada, não mergeada) também vai precisar de números; **quem integrar depois renumera** (a ordem do merge decide), como já decidido na etapa 10.
+- Não há índice novo: a lista não filtra nem ordena por precisão.
+
+## Quem grava e quem invalida
+
+Uma **função só** monta as colunas de cada análise (a que hoje devolve `class_counts`/`class_counts_key` passa a devolver também as três da precisão); todos os caminhos de escrita chamam essa função, nenhum calcula a precisão por conta própria. Falha na conta nunca derruba a gravação da análise (o resultado é `NULL` nas colunas afetadas, com a falha no log, como nas classes).
+
+| Quem grava | `accuracy_user`, `accuracy_opponent`, `accuracy_key` |
+|---|---|
+| análise **completa** (v2) e análise **rápida** (v1) concluídas | os dois números e a chave atual, **na mesma transação** dos lances (a precisão também sai na v1) |
+| partida `failed` | **`NULL` explícito nas três** (como `class_counts`: `session.merge` mantém o valor antigo de coluna não informada, então "omitir" deixaria a precisão da análise anterior) |
+| reanálise (qualquer caminho de `_save`) | o mesmo que os dois primeiros ou `failed` acima: **nunca** fica o valor da análise anterior |
+| complemento (`POST /api/analysis/complete`, v1 → v2) | os `moves.win_chance_loss` **não mudam**, então a precisão não muda: a função regrava os mesmos números na mesma transação (idempotente) |
+| `python -m app.reclassificar` | **`NULL` em `accuracy_key`** das partidas dos lotes que reescreve, na mesma transação do lote, **junto** com `class_counts_key` (ele reescreve `win_chance_loss`, a única entrada da conta) |
+| a thread de recontagem | os números e a chave atual, **condicionada** a `status = 'done'`, a `analyzed_at` igual ao lido e a `accuracy_key` nula ou diferente da atual (nunca sobrescreve o que uma análise acabou de gravar). **Não** herda a condição `analysis_version >= 2` do `UPDATE` das classes: a precisão vale também na v1, e com essa condição toda v1 ficaria pendente em toda subida |
+
+**O que invalida a precisão guardada:**
+
+| Evento | Efeito |
+|---|---|
+| reanálise da partida | regravada na mesma transação (nunca fica a antiga) |
+| `python -m app.reclassificar` | `accuracy_key` vira `NULL`; a próxima subida recalcula (lista com `accuracy: null` e `running` até lá) |
+| mudança da fórmula (as três constantes, os arredondamentos ou a constante de versão do código da precisão) | a chave guardada deixa de bater: a lista mostra `null` e a thread recalcula na próxima subida do app, **sem reanalisar** |
+| mudança de `CLASS_*` ou de `THRESHOLDS` no `.env` | **não invalida** a precisão (invalida só as classes, como na etapa 10) |
+| mudança da conversão em chance de vitória (`win_chance`) | muda `moves.win_chance_loss`: exige `reclassificar` (que já invalida) |
+| complemento v1 → v2 | **não invalida** |
+
+## Preenchimento das partidas já analisadas (reuso da thread da etapa 10)
+
+**Decisão:** reusar a `ClassCountManager` (a thread da recontagem de classes), o mesmo laço por `game_id` crescente, o mesmo lote de **25 partidas por transação** e o mesmo `classes_index`. Justificativa: ler os `moves` de uma partida é a parte comum; uma segunda thread leria tudo de novo e duplicaria estado, parada e a atenção a `analyzed_at`. Não criamos campo nem rota nova.
+
+Como funciona:
+
+- **Pendente** é toda partida `done` em que: (a) é versão 2 **e** `class_counts_key` é nula ou diferente da atual (o critério de hoje), **ou** (b) qualquer versão **e** `accuracy_key` é nula ou diferente da atual (critério novo).
+- Para cada partida pendente a thread lê os `moves` **uma vez**. Se as classes estão pendentes, usa a mesma conta da revisão (PGN + `moves`) e tira a precisão das mesmas linhas; se só a precisão está pendente (o caso das 857 partidas do dono e de toda v1), **não lê o PGN**.
+- Cada parte tem a sua falha: o PGN estragado impede só as classes, a precisão da mesma partida é gravada mesmo assim (e o inverso). Cada parte tem o seu `UPDATE`, condicionado a `status = 'done'`, a `analyzed_at` igual ao lido e à chave da **sua** parte (o das classes também a `analysis_version >= 2`, o da precisão **não**); só grava as colunas que estavam pendentes.
+- O cursor por `game_id` não volta atrás: partida que falhou fica pendente até a próxima subida (regra de hoje).
+- **Primeira subida depois da `0009`:** nenhuma partida tem `accuracy_key`, então a thread recalcula a precisão das 857 do dono, sem tocar nas classes (as chaves de classe batem). Meta a medir na fase de código: **≤ 25 s** para as 857 em HDD (só leitura dos `moves` e um `fsync` por lote de 25; **estimativa, ainda não medida**; as classes sozinhas levaram 21,5 s com PGN).
+
+### `classes_index` (muda o significado, não o formato)
+
+```json
+"classes_index": { "state": "running", "pending_games": 312 }
+```
+
+| Campo | O que passa a valer |
+|---|---|
+| `state` | `running`: há partidas com **classes ou precisão** pendentes (a thread está trabalhando); `idle`: a thread terminou, nada mais muda sem nova subida; `failed`: a thread parou por erro (retomada na próxima subida; **o front não repete a consulta**). O front que já espera `classes` também espera `accuracy`: **o mesmo aviso**; o polling de alguns segundos vale só em `running`; nenhum campo novo |
+| `pending_games` | partidas `done` com classes **ou** precisão pendentes (a **união**, cada partida conta uma vez): `0` sempre que `idle`, sem consultar o banco; em `running`/`failed`, **um** `COUNT` sobre `game_analyses` (`status = 'done'` e a condição (a) **ou** (b) acima), sem ler `moves` nem PGN |
+
+Como o front sabe que a precisão está pendente: `accuracy: null` numa partida `done` **com** `classes_index.state: "running"` (ou `failed`). Com `running`: mostrar um espaço reservado (esqueleto) e consultar de novo em alguns segundos. Com `idle` ou `failed`: mostrar um traço (e, em `failed`, o aviso que já existe) e **não** repetir a consulta. O estado `running` na primeira subida após a `0009` vale também para quem só esperava classes: a lista traz as classes já guardadas (`classes` continua preenchido) enquanto `accuracy` chega por partida.
+
+## Custo da lista (meta e como medir)
+
+- **Consultas:** continuam **3** com `classes_index` `idle` (total, página, erros) e **4** em `running`/`failed` (o `COUNT` de `pending_games`). **Nenhuma consulta nova**, nenhuma leitura de PGN e nenhuma leitura de `moves` além da que `errors` já faz hoje. O que cresce é só: três colunas a mais na linha da página e um objeto `Accuracy` por item na resposta.
+- **Meta:** `GET /api/games?limit=100` com **mediana ≤ 1,5 ms a mais** (tempo de CPU da thread, por página de 100) que a base desta etapa (a `main` em `966b937`, que já traz a etapa 10), no mesmo banco sintético, com execuções alternadas, com `accuracy` como objeto `Accuracy` aninhado (o mesmo tipo do detalhe; **sem** `TypedDict` e **sem** `model_construct`). **Por que 1,5 e não 0,3:** o Crivo mediu, só no Pydantic, que o campo `None` já custa +0,30 a +0,38 ms e o `Accuracy` aninhado +0,86 a +0,96 ms; nenhuma forma cabe em 0,3. A meta anterior, de 1,0 ms, foi revista pelo Orkestrador depois da medição da fase de código: **medido +0,85 a +1,1 ms** de mediana por página de 100, com a máquina carregada. O total da lista segue **abaixo do limite absoluto de 5 ms** da etapa 10 (+2,3 ms da etapa 10 e +0,85 a +1,1 ms desta).
+- **Como medir (fase de código):** estender `backend/scripts/medir_lista_partidas.py` (banco sintético em `/tmp`, nunca `backend/data`; 200 partidas `done` v2 de ~80 lances; 3 chamadas de aquecimento descartadas e 30 medidas; mediana e p95 em ms de **tempo de CPU da thread**, `list_games` + `model_dump_json`, sem HTTP; ordem alternada base/ramo). Incluir partidas v1 na mistura. O **controle** refaz a precisão por consulta (`accuracy_of` sobre os `moves` das 100 partidas, o caminho que **não** usamos) e precisa dar **mais de 2×** a mediana guardada; senão o script não mede o que importa.
+- **Se a meta estourar:** relatar o número e a causa ao orquestrador antes de aceitar; não trocar a forma do campo por conta própria.
+
+## Compatibilidade
+
+| O que muda | O front antigo… |
+|---|---|
+| `GET /api/games` ganha `accuracy` em cada item | ignora o campo |
+| `GET /api/games/{id}`: `game.accuracy` | **não muda** (mesmo tipo, mesmo valor, ainda calculado dos `moves`) |
+| `classes_index.pending_games` e `state` passam a contar também a precisão | o front antigo só usa `classes_index` para esperar `classes`: espera um pouco mais na primeira subida depois da `0009` (alguns segundos) e para em `idle`, como antes |
+| `python -m app.reclassificar` | passa a zerar também `accuracy_key`; a saída do comando não muda |
+| Migração `0009` | só `ADD COLUMN` (três) em `game_analyses`; `downgrade` com `DROP COLUMN`; nenhuma linha reescrita; gatilhos sobrevivem (teste) |
+| `.env` | nada novo |
+| Ordem, filtros, paginação, `total`, `errors`, `classes`, erros HTTP | **iguais** (`accuracy` não é filtro nem ordenação) |
+| Nenhuma rota, campo, tipo ou regra existente muda de nome ou significado | |
+
+**Erros:** nenhum código novo; `409 user_not_configured` e `422 invalid_parameter` como em `GET /api/games`. **Privacidade:** a precisão é número agregado por partida: sem FEN, sem lance, nada novo em log (a falha de conta registra só o `id` da partida, como a das classes); nenhuma conexão nova; a precisão **não** entra no resumo das dicas nem no que vai ao LLM nesta etapa.
+
+## Testes (nomes e o que provam; para a fase de código)
+
+| Teste | O que prova |
+|---|---|
+| `test_precisao_da_lista_igual_a_do_detalhe_em_todas_as_partidas` | num banco de teste com partidas v1, v2, de um lance só, com mate, nas duas cores e de vários tamanhos: depois do preenchimento, **para cada** partida `done`, `list.accuracy == detail.game.accuracy` **com `==`** (sem tolerância). Mutação: truncar em vez de arredondar na gravação, ou arredondar a conta do lance a 1 casa, derruba |
+| `test_precisao_nula_nos_tres_casos` | caso 1: `pending`, `queued`, `analyzing` e `failed` dão `null`; caso 2: `done` v1 **preenchida** dá número igual ao do detalhe; caso 3: `done` com `accuracy_key` nula, ou diferente da atual, dá `null` e o detalhe da mesma partida traz número (por isso a lista só mostra com chave que bate) |
+| `test_partida_sem_lances_tem_precisao_com_dois_nulos_e_nao_fica_pendente` (T1) | partida `done` de zero lances: `accuracy = {user: null, opponent: null}` (o objeto, não `null`) com chave atual; partida de um lance, usuário de brancas: `{user: x, opponent: null}`; de pretas: `{user: null, opponent: x}`. Nenhuma entra em `pending_games` |
+| `test_detalhe_calcula_ao_vivo_e_ignora_o_valor_guardado` (T2) | grava um valor **errado** com a chave atual: a lista mostra o guardado (errado) e o detalhe mostra o calculado dos `moves`. Prova que o detalhe é a referência ao vivo (mutação: o detalhe ler o guardado derruba) |
+| `test_precisao_some_da_lista_e_do_detalhe_quando_a_fila_reanalisa_a_partida` (T3) | partida `done` no banco com precisão guardada e na fila (`queued`/`analyzing`): lista e detalhe dão `accuracy: null` e o mesmo `analysis_status` |
+| `test_chave_da_precisao_canario_da_conta` (T4) | valores de ouro gravados no teste: `game_accuracy` de perdas fixas (inclui 0, 100, fracionárias e lista vazia) e a `accuracy_key` de hoje. Se alguém mudar a conta (média, clamp, arredondamento) sem subir a constante de versão da chave, o teste falha e a mensagem manda subir a versão |
+| `test_failed_da_thread_nao_pede_nova_consulta` (T6) | com a thread em `failed`, `pending_games > 0` e `accuracy: null`; o contrato do front é "só `running` repete" (teste documental: a resposta traz `state: "failed"`, o único sinal que o front usa) |
+| `tests/test_classes_rotas.py` (linhas ~155 e ~164) | afirmam hoje `"accuracy" not in item` na lista; **mudam de propósito** para `accuracy` presente (objeto ou `null`) |
+| `test_os_24_gatilhos_sobrevivem_ao_upgrade_ao_downgrade_e_ao_upgrade_de_novo` | injeta os 24 gatilhos de revisão por tabela (8 tabelas × insert/update/delete) e a tabela de contadores num banco da `0008`; `upgrade head` → `downgrade` → `upgrade head` mantém os **mesmos 24** e os contadores intactos (DDL não dispara gatilho); um `UPDATE` depois ainda soma 1. Mutação: `batch_alter_table(recreate='always')` na migração derruba |
+| `test_banco_da_revisao_anterior_sobe_sem_perder_nada_com_as_colunas_nulas_e_desce` | banco da `0008` com dados: as três colunas nascem nulas, nenhuma linha muda, `alembic check` limpo, o downgrade as remove e o upgrade as devolve |
+| `test_a_migracao_so_acrescenta_colunas_e_aponta_para_a_anterior` | o arquivo da `0009` tem 3 `add_column`, 3 `drop_column`, nenhum `batch_alter_table`, `create_table` ou `CHECK`, e `down_revision = '0008'` |
+| `test_gravacao_unica_analise_v1_v2_complemento_e_failed` | a função que calcula a precisão (espiada) é chamada pelo complemento, pela análise v1 e pela v2 e **não** pelo `failed`; o `failed` deixa as colunas de classe e de precisão `NULL` |
+| `test_reanalise_rapida_e_completa_nao_deixam_precisao_antiga` | partida com precisão guardada: reanálise rápida (v1) vira o número novo e as classes ficam `NULL`; a completa (v2) regrava e lista = detalhe; `failed` deixa as **três** `NULL` e a lista dá `null`. Mutação: omitir as colunas no `failed` derruba |
+| `test_reclassificar_zera_a_chave_da_precisao_e_a_recontagem_a_refaz` | `reclassificar` com fórmula de perda diferente: `accuracy_key` vira `NULL`, a lista volta `accuracy: null`, a recontagem refaz e a igualdade com o detalhe volta. Mutação: `reclassificar` sem zerar derruba |
+| `test_chave_da_precisao_independe_dos_cortes_de_classe_e_muda_com_cada_fator_da_conta` | `CLASS_*` e `THRESHOLDS` mudam a chave das classes e **não** a da precisão; cada fator da conta sozinho (versão do código, as três constantes e os dois arredondamentos) muda `accuracy_key` |
+| `test_mudar_o_corte_de_classe_nao_invalida_a_precisao` | com outro `CLASS_EXCELLENT_LOSS` e a recontagem parada em `running`: `classes` é `null` e `accuracy` continua o número guardado |
+| `test_recontagem_preenche_a_precisao_das_partidas_antigas_sem_refazer_as_classes` | banco com partidas `done` (v1 e v2) sem `accuracy_key`: `idle` ao final, todas com a chave atual, igualdade com o detalhe; as classes **não** foram regravadas (mesmas chaves) |
+| `test_recontagem_e_retomavel_e_grava_um_lote_por_transacao` | parar a thread no meio (`stop`) e subir de novo: termina sem refazer o que já tem chave atual; com 60 partidas, 3 transações de escrita (25+25+10); partida que falha não para as outras e fica pendente até a próxima subida |
+| `test_pending_games_e_a_uniao_de_classes_e_precisao_e_nao_conta_v1_com_precisao_atual` (T5) | cinco grupos, com uma partida v1 de `accuracy_key` atual e classes nulas que **não** conta (mutação: tirar `analysis_version >= 2` do critério das classes derruba); quatro grupos (nada pendente, só classes, só precisão, as duas): `pending_games` conta cada partida uma vez; uma partida `failed`, sem chave nenhuma, também não conta (mutação: tirar `status = 'done'` de `pending_condition` derruba); `idle` diz `0` sem consultar o banco; `failed` e `running` usam um `COUNT` |
+| `test_mudar_a_versao_da_precisao_recalcula_as_partidas_com_a_chave_antiga` | subir `ACCURACY_CODE_VERSION` torna pendentes as partidas (v1 e v2) com a chave antiga: lista com `accuracy: null` e `running`; a recontagem grava a chave nova e a igualdade com o detalhe volta. Mutação: `accuracy_pending` olhar só a chave nula derruba |
+| `test_falha_de_uma_parte_nao_impede_a_outra` | PGN corrompido: `accuracy` gravada, `classes` ficam `null` e `idle` não espera; o inverso por injeção de falha na conta da precisão |
+| `test_recontagem_nao_sobrescreve_analise_nova_da_precisao` | com o relógio congelado, uma análise nova gravada durante a recontagem não é pisada (condição de `analyzed_at`) |
+| `test_a_precisao_vale_na_v1_e_nao_herda_a_condicao_da_versao_2` | `_count_one` grava a precisão de uma partida v1 e deixa as classes `NULL` |
+| `test_precisao_nao_poe_fen_nem_nomes_no_log` | `caplog` em `DEBUG` durante a recontagem sem FEN |
+| `test_lista_nao_faz_consulta_nova_nem_le_moves_ou_pgn_por_causa_da_precisao` | contador de consultas: 3 em `idle`, 4 em `running`; nenhuma lê `moves.*` além de `errors` nem a coluna `pgn` |
+| `test_precisao_nao_filtra_nem_ordena` | `?accuracy=80`, `?order=accuracy`, `?sort=accuracy` dão a mesma resposta (mesma ordem e `total`) de uma consulta sem eles |
+| `test_contrato_rotas` | `tests/test_contrato_rotas.py` continua verde (esta seção só cita `GET /api/games`, `GET /api/games/{id}` e `POST /api/analysis/complete`, que existem) |
+| `scripts/medir_lista_partidas.py` (medição, não teste) | a meta de custo acima (≤ +1,5 ms), com mediana, p95 e o controle > 2×, mais o tempo da primeira recontagem em cópia do banco real (só agregados), no relatório da fase 2 |
+
+## Em aberto / decisões que dependem do dono
+
+| # | Pergunta | Recomendação (não decidida) |
+|---|---|---|
+| 1 | A **partida de análise rápida (v1)** deve mostrar precisão na lista? Tecnicamente já mostra no detalhe. A conta é a mesma (só depende de `moves.win_chance_loss`, gravado nos dois modos). Não afirmamos que a v1 e a v2 da mesma partida deem exatamente a mesma precisão: no `full` há buscas extras no mesmo motor | **Mostrar** (idêntico ao detalhe, que já mostra). Se o dono preferir esconder na v1, é uma linha a mais na consulta e no teste do caso 2; precisa ser dito antes da fase de código |
+| 2 | **Ordenar ou filtrar** a lista por precisão (ex.: "minhas piores partidas") | Fora desta etapa. Se vier, é índice novo em `game_analyses` e um parâmetro novo, em outra etapa |
+| 3 | **Onde** o front mostra (coluna da lista, topo da revisão): decisão visual do dono; o back não depende dela. O topo da revisão já tem o dado (`game.accuracy` do detalhe) | O front decide com o dono |
+| 4 | Meta de custo da lista | **Resolvida:** +1,5 ms por página de 100 com `Accuracy` aninhado (medido: +0,85 a +1,1 ms com a máquina carregada; a de 0,3 ms não cabe em nenhuma forma do campo). Fica aqui só como registro |
+
+## Riscos que o contrato já aponta
+
+- **Pydantic por item:** 100 objetos `Accuracy` aninhados custam mais do que as três colunas lidas (o Crivo mediu +0,86 a +0,96 ms por página; campo `None` já custa +0,30 a +0,38). Por isso a meta é de +1,5 ms (medido: +0,85 a +1,1 ms). Não usar `TypedDict` nem `model_construct`.
+- **`GameItem` e `GameDetailItem`:** `GameDetailItem` herda `GameItem` e hoje acrescenta `accuracy`; ao mover o campo para `GameItem`, o detalhe precisa continuar enchendo com o valor calculado (e não o guardado) sem passar o campo duas vezes.
+- **Ordem da subida:** a thread só roda depois da migração; entre a `0009` e o fim da recontagem a lista responde com `accuracy: null` e `running`. É o mesmo comportamento das classes na `0008`.
+- **v1 mostrada na lista:** é decisão técnica (igualdade com o detalhe); o dono pode preferir esconder; ver a decisão em aberto 1.

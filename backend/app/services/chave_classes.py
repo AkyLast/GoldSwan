@@ -8,11 +8,19 @@ import hashlib
 import json
 from dataclasses import asdict
 
-from app.schemas import ClassCounts
-from app.services.classes import ClassRules
+from app.schemas import Accuracy, ClassCounts
+from app.services.classes import (
+    ACCURACY_DECAY,
+    ACCURACY_OFFSET,
+    ACCURACY_SCALE,
+    GAME_ACCURACY_DIGITS,
+    MOVE_ACCURACY_DIGITS,
+    ClassRules,
+)
 from app.services.classificador import THRESHOLDS
 
 CLASSES_CODE_VERSION = 1  # subir quando a lógica das classes (services/classes.py) mudar sem mudar as regras
+ACCURACY_CODE_VERSION = 1
 
 
 def rules_key(rules: ClassRules) -> str:
@@ -21,9 +29,27 @@ def rules_key(rules: ClassRules) -> str:
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
+def accuracy_key() -> str:
+    text = json.dumps([
+        ACCURACY_CODE_VERSION, ACCURACY_SCALE, ACCURACY_DECAY, ACCURACY_OFFSET,
+        MOVE_ACCURACY_DIGITS, GAME_ACCURACY_DIGITS,
+    ])
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+
 def no_counts() -> dict:
     """NULL EXPLÍCITO (análise rápida, `failed`): `session.merge` mantém a coluna que não é informada."""
     return {"class_counts": None, "class_counts_key": None}
+
+
+def no_accuracy() -> dict:
+    return {"accuracy_user": None, "accuracy_opponent": None, "accuracy_key": None}
+
+
+def read_accuracy(user: float | None, opponent: float | None, stored_key: str | None, current_key: str) -> Accuracy | None:
+    if stored_key != current_key:
+        return None
+    return Accuracy(user=user, opponent=opponent)
 
 
 def read_counts(stored: str | None, stored_key: str | None, current_key: str) -> ClassCounts | None:

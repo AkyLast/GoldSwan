@@ -5,8 +5,8 @@ Use depois de mudar a fórmula ou a regra de fase em services/classificador.py:
     uv run python -m app.reclassificar
 
 (Mudar só os limites em THRESHOLDS não precisa disso.)
-Rode com o app parado: as contagens de classes guardadas das partidas recalculadas são invalidadas
-(`class_counts_key` vira NULL) e a próxima subida do app as recontará em segundo plano.
+Rode com o app parado: as contagens de classes e a precisão guardadas das partidas recalculadas são invalidadas
+(`class_counts_key` e `accuracy_key` viram NULL) e a próxima subida do app as recontará em segundo plano.
 """
 
 import chess
@@ -42,12 +42,12 @@ def reclassify(session_factory: sessionmaker[Session]) -> int:
                 return total
             total += len(moves)
             last_id = moves[-1].id
-            # A perda mudou: a contagem de classes guardada para estas partidas já não vale (a lista volta a
-            # `classes: null` e a próxima subida do app recontará). Na MESMA transação do lote.
+            # A perda mudou: a contagem de classes e a precisão guardadas para estas partidas já não valem (a lista
+            # volta a `null` e a próxima subida do app recontará). Na MESMA transação do lote.
             session.execute(
                 update(GameAnalysis)
                 .where(GameAnalysis.game_id.in_({move.game_id for move in moves}))
-                .values(class_counts_key=None)
+                .values(class_counts_key=None, accuracy_key=None)
             )
 
 

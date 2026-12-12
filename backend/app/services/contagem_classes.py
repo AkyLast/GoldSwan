@@ -13,15 +13,16 @@ escreve se a partida continua como foi lida (`analyzed_at`, versão e chave), co
 
 import logging
 import threading
+from dataclasses import dataclass
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import ClassCounts, ClassesIndex
 from app.services.classes import ClassRules
-from app.services.chave_classes import no_counts, rules_key
-from app.services.consulta_partidas import build_moves, build_review
+from app.services.chave_classes import accuracy_key, no_accuracy, no_counts, rules_key
+from app.services.consulta_partidas import accuracy_of, build_moves, build_review
 
 logger = logging.getLogger(__name__)
 
@@ -35,23 +36,63 @@ def count_game(game: Game, rows: dict[int, Move], rules: ClassRules) -> ClassCou
     return ClassCounts(**review.counts.model_dump())
 
 
-def counts_columns(game: Game, rows: dict[int, Move], rules: ClassRules) -> dict:
-    """Valores das duas colunas para uma análise versão 2. Falha na conta nunca derruba a gravação da análise."""
-    try:
-        counts = count_game(game, rows, rules)
-    except Exception:
-        logger.exception("Não foi possível contar as classes da partida %s", game.id)
-        return no_counts()
+def class_values(game: Game, rows: dict[int, Move], rules: ClassRules) -> dict:
+    counts = count_game(game, rows, rules)
     return {"class_counts": counts.model_dump_json(), "class_counts_key": rules_key(rules)}
 
 
-def pending_condition(rules: ClassRules):
-    """Partidas analisadas na versão 2 cuja contagem falta ou foi feita com outras regras."""
-    return (
-        GameAnalysis.status == "done",
+def accuracy_values(game: Game, rows: dict[int, Move]) -> dict:
+    accuracy = accuracy_of(game, rows)
+    return {"accuracy_user": accuracy.user, "accuracy_opponent": accuracy.opponent, "accuracy_key": accuracy_key()}
+
+
+def counts_columns(game: Game, rows: dict[int, Move], rules: ClassRules) -> dict:
+    """Valores das duas colunas para uma análise versão 2. Falha na conta nunca derruba a gravação da análise."""
+    try:
+        return class_values(game, rows, rules)
+    except Exception:
+        logger.exception("Não foi possível contar as classes da partida %s", game.id)
+        return no_counts()
+
+
+def accuracy_columns(game: Game, rows: dict[int, Move]) -> dict:
+    try:
+        return accuracy_values(game, rows)
+    except Exception:
+        logger.exception("Não foi possível calcular a precisão da partida %s", game.id)
+        return no_accuracy()
+
+
+def analysis_columns(game: Game, rows: dict[int, Move], rules: ClassRules, analysis_version: int) -> dict:
+    classes = counts_columns(game, rows, rules) if analysis_version >= 2 else no_counts()
+    return {**classes, **accuracy_columns(game, rows)}
+
+
+def failed_columns() -> dict:
+    return {**no_counts(), **no_accuracy()}
+
+
+def classes_pending(rules: ClassRules):
+    return and_(
         GameAnalysis.analysis_version >= 2,
         or_(GameAnalysis.class_counts_key.is_(None), GameAnalysis.class_counts_key != rules_key(rules)),
     )
+
+
+def accuracy_pending():
+    return or_(GameAnalysis.accuracy_key.is_(None), GameAnalysis.accuracy_key != accuracy_key())
+
+
+def pending_condition(rules: ClassRules):
+    """Partidas analisadas cuja contagem de classes (só na versão 2) ou cuja precisão (qualquer versão) falta ou
+    foi feita com outras regras."""
+    return GameAnalysis.status == "done", or_(classes_pending(rules), accuracy_pending())
+
+
+@dataclass
+class Recount:
+    classes: dict | None
+    accuracy: dict | None
 
 
 class ClassCountManager:
@@ -118,79 +159,111 @@ class ClassCountManager:
 
     def _fill(self) -> int:
         done = last_id = 0
-        key = rules_key(self._rules)
         while not self._stop.is_set():
             with self._session_factory() as session:
                 batch = session.execute(
-                    select(GameAnalysis.game_id, GameAnalysis.analyzed_at)
+                    select(
+                        GameAnalysis.game_id, GameAnalysis.analyzed_at,
+                        classes_pending(self._rules).label("classes"), accuracy_pending().label("accuracy"),
+                    )
                     .where(GameAnalysis.game_id > last_id, *pending_condition(self._rules))
                     .order_by(GameAnalysis.game_id)
                     .limit(BATCH)
                 ).all()
             if not batch:
                 break
-            done += self._count_batch(batch, key)
+            done += self._count_batch(batch)
             last_id = batch[-1].game_id  # o cursor não volta a uma partida que falhou: ela fica pendente
         return done
 
-    def _count_batch(self, batch, key: str) -> int:
+    def _count_batch(self, batch) -> int:
         """Conta cada partida do lote (lendo) e grava o lote inteiro numa transação só."""
         counted = []
-        for game_id, seen_at in batch:
+        for game_id, seen_at, classes, accuracy in batch:
             if self._stop.is_set():
                 break
             try:
-                counts = self._count(game_id)
+                result = self._count(game_id, bool(classes), bool(accuracy))
             except Exception:  # uma partida ruim não para as outras
-                logger.exception("Não foi possível contar as classes da partida %s", game_id)
+                logger.exception("Não foi possível recontar a partida %s", game_id)
                 continue
-            if counts is not None:
-                counted.append((game_id, seen_at, counts))
+            if result is not None:
+                counted.append((game_id, seen_at, result))
         try:
             with self._session_factory.begin() as session:
-                return sum(self._write(session, game_id, seen_at, counts, key) for game_id, seen_at, counts in counted)
+                return sum(self._write(session, game_id, seen_at, result) for game_id, seen_at, result in counted)
         except Exception:  # o lote não coube (banco ocupado, por exemplo): uma a uma, para só perder a que falhar
             logger.exception("Não foi possível gravar o lote de contagens; gravando uma a uma")
         written = 0
-        for game_id, seen_at, counts in counted:
+        for game_id, seen_at, result in counted:
             try:
                 with self._session_factory.begin() as session:
-                    written += self._write(session, game_id, seen_at, counts, key)
+                    written += self._write(session, game_id, seen_at, result)
             except Exception:
-                logger.exception("Não foi possível gravar as classes da partida %s", game_id)
+                logger.exception("Não foi possível gravar a recontagem da partida %s", game_id)
         return written
 
-    def _count(self, game_id: int) -> ClassCounts | None:
+    def _count(self, game_id: int, classes: bool = True, accuracy: bool = True) -> Recount | None:
         """Lê a partida e conta, fora de qualquer transação de escrita (a conta é a parte lenta)."""
         with self._session_factory() as session:
             game = session.get(Game, game_id)
             if game is None:
                 return None
             rows = {row.ply: row for row in session.scalars(select(Move).where(Move.game_id == game_id))}
-            return count_game(game, rows, self._rules)
+        result = Recount(classes=None, accuracy=None)
+        if classes:
+            try:
+                result.classes = class_values(game, rows, self._rules)
+            except Exception:
+                logger.exception("Não foi possível contar as classes da partida %s", game_id)
+        if accuracy:
+            try:
+                result.accuracy = accuracy_values(game, rows)
+            except Exception:
+                logger.exception("Não foi possível calcular a precisão da partida %s", game_id)
+        return None if result.classes is None and result.accuracy is None else result
 
-    def _write(self, session: Session, game_id: int, seen_at, counts: ClassCounts, key: str) -> int:
+    def _write(self, session: Session, game_id: int, seen_at, result: Recount) -> int:
         """Grava só se a partida continua como foi lida e ainda não tem a chave atual (1 se gravou)."""
-        claimed = session.execute(
-            update(GameAnalysis)
-            .where(
-                GameAnalysis.game_id == game_id,
-                GameAnalysis.status == "done",
-                GameAnalysis.analysis_version >= 2,
-                GameAnalysis.analyzed_at == seen_at,
-                or_(GameAnalysis.class_counts_key.is_(None), GameAnalysis.class_counts_key != key),
-            )
-            .values(class_counts=counts.model_dump_json(), class_counts_key=key)
-        )
-        return claimed.rowcount
+        written = 0
+        if result.classes is not None:
+            written += session.execute(
+                update(GameAnalysis)
+                .where(
+                    GameAnalysis.game_id == game_id,
+                    GameAnalysis.status == "done",
+                    GameAnalysis.analysis_version >= 2,
+                    GameAnalysis.analyzed_at == seen_at,
+                    or_(
+                        GameAnalysis.class_counts_key.is_(None),
+                        GameAnalysis.class_counts_key != result.classes["class_counts_key"],
+                    ),
+                )
+                .values(**result.classes)
+            ).rowcount
+        if result.accuracy is not None:
+            written += session.execute(
+                update(GameAnalysis)
+                .where(
+                    GameAnalysis.game_id == game_id,
+                    GameAnalysis.status == "done",
+                    GameAnalysis.analyzed_at == seen_at,
+                    or_(
+                        GameAnalysis.accuracy_key.is_(None),
+                        GameAnalysis.accuracy_key != result.accuracy["accuracy_key"],
+                    ),
+                )
+                .values(**result.accuracy)
+            ).rowcount
+        return min(written, 1)
 
-    def _count_one(self, game_id: int, seen_at, key: str) -> int:
+    def _count_one(self, game_id: int, seen_at, classes: bool = True, accuracy: bool = True) -> int:
         """Uma partida, uma transação (o caminho de um lote que não coube; os testes usam direto)."""
-        counts = self._count(game_id)
-        if counts is None:
+        result = self._count(game_id, classes, accuracy)
+        if result is None:
             return 0
         with self._session_factory.begin() as session:
-            return self._write(session, game_id, seen_at, counts, key)
+            return self._write(session, game_id, seen_at, result)
 
     def _set_state(self, state: str) -> None:
         with self._lock:

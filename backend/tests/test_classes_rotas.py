@@ -147,13 +147,14 @@ def test_precisao_das_pretas_usa_os_lances_delas(tmp_path):
     assert accuracy["user"] == round((move_accuracy(0) + move_accuracy(12) + move_accuracy(25)) / 3, 1)
 
 
-def test_lista_traz_versao_e_reanalise_mas_nao_a_precisao(tmp_path):
+def test_lista_traz_versao_reanalise_e_a_precisao_guardada(tmp_path):
     app, game_id = seeded(tmp_path)
     with TestClient(app) as client:
+        app.state.class_count_manager.wait(30)
         item = client.get("/api/games").json()["games"][0]
     assert item["analysis_version"] == 2 and item["reanalysis"] is None
-    assert "accuracy" not in item
-    assert detail(app, game_id)["game"]["accuracy"] is not None
+    assert item["accuracy"] is not None
+    assert item["accuracy"] == detail(app, game_id)["game"]["accuracy"]
     assert set(item["errors"]) == {"inaccuracies", "mistakes", "blunders"}
 
 
@@ -161,7 +162,7 @@ def test_lista_de_partida_nao_analisada(tmp_path):
     app, _ = seeded(tmp_path, analysis=None, extras={})
     with TestClient(app) as client:
         item = client.get("/api/games").json()["games"][0]
-    assert item["analysis_version"] is None and "accuracy" not in item and item["errors"] is None
+    assert item["analysis_version"] is None and item["accuracy"] is None and item["errors"] is None
     assert detail(app, _)["game"]["accuracy"] is None
 
 

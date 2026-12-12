@@ -249,10 +249,7 @@ class GameItem(BaseModel):
     analysis_version: int | None = None
     reanalysis: Literal["queued", "analyzing"] | None = None
     classes: ClassCounts | None = None  # as nove classes dos dois lados (etapa 10); None: ainda sem contagem
-
-
-class GameDetailItem(GameItem):
-    accuracy: Accuracy | None = None  # só no detalhe: a lista não paga a conta
+    accuracy: Accuracy | None = None
 
 
 class ClassesIndex(BaseModel):
@@ -327,7 +324,7 @@ class Review(BaseModel):
 
 
 class GameDetail(BaseModel):
-    game: GameDetailItem
+    game: GameItem
     engine: EngineUsed | None
     thresholds: Thresholds
     class_rules: ClassRulesOut
