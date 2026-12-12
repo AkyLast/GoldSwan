@@ -87,6 +87,18 @@ def test_a_soma_dos_desvios_bate_com_a_rota_de_desvios_e_com_um_sql_independente
     assert deviated == independent
 
 
+def test_partida_com_indice_desatualizado_fica_fora_do_progresso_como_fica_fora_do_ranking(app, client):
+    seed_london_games(app)
+    stale = add_game(app, "1. d4 d5 2. Bf4 Nf6")  # segue Bf4, mas o índice dela é de uma versão antiga
+    with app.state.session_factory.begin() as session:
+        session.execute(text("UPDATE games SET index_version = index_version - 1 WHERE id = :id"), {"id": stale})
+    mark(client, ["d2d4", "d7d5"], "c1f4")
+    london = ranking(client)["London System"]
+    assert london["games"] == 5  # a desatualizada não entra em `games`
+    # sem o mesmo corte, `followed` contaria 3 e `followed + deviated + not_reached` passaria de `games`
+    assert london["repertoire"] == {"marked_positions": 1, "followed": 2, "deviated": 2, "not_reached": 1}
+
+
 def test_o_ranking_respeita_filtros_e_a_cor_da_marca(app, client):
     seed_london_games(app)
     add_game(app, "1. d4 d5 2. Nf3", color="black")  # a marca é das brancas: partida de pretas não conta
@@ -97,7 +109,7 @@ def test_o_ranking_respeita_filtros_e_a_cor_da_marca(app, client):
     assert still == {}  # nenhuma partida: nada a calcular, nada quebra
 
 
-def test_com_marcas_so_ha_uma_consulta_a_mais_e_sem_marcas_so_a_checagem(app, client):
+def test_o_progresso_custa_uma_consulta_sempre_e_duas_a_mais_quando_ha_marcas(app, client):
     from sqlalchemy import event
 
     seed_london_games(app)
@@ -113,8 +125,12 @@ def test_com_marcas_so_ha_uma_consulta_a_mais_e_sem_marcas_so_a_checagem(app, cl
             event.remove(engine, "before_cursor_execute", hook)
         return len(statements)
 
-    without = count_statements()
+    without = count_statements()  # sem marcas: só a checagem "há marcas nesta cor?"
     mark(client, ["d2d4", "d7d5"], "c1f4")
     with_marks = count_statements()
     assert with_marks - without == 2  # por partida e as posições marcadas distintas, de uma vez para todas as famílias
-    assert without <= with_marks
+    from unittest import mock
+
+    with mock.patch("app.api.openings.family_progress", return_value=None) as skipped:  # o ranking sem o progresso
+        baseline = count_statements()
+    assert skipped.called and without - baseline == 1 and with_marks - baseline == 3
