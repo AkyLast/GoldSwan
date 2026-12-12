@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import type { Color } from '../api/types'
@@ -15,6 +15,7 @@ export interface SquareHighlight {
 }
 
 export const PIECE_MOVE_MS = 250
+export const PIECE_SETTLE_MS = 100
 
 export interface BoardBadge {
   square: string
@@ -227,6 +228,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
   const arrowText = allArrows
     .map((item) => ` ${item.spoken ?? ARROW_TEXT[item.role]}: de ${item.from} para ${item.to}.`)
     .join('')
+  const position = useMemo(() => describePosition(fen), [fen])
   if (selected) squareStyles[selected] = { ...squareStyles[selected], ...SELECTED }
   for (const { to } of targets) squareStyles[to] = { ...squareStyles[to], ...TARGET }
 
@@ -236,7 +238,8 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
       tabIndex={onMove ? -1 : undefined}
       className="board"
       role={onMove ? 'group' : 'img'}
-      aria-label={`${label}.${arrowText} ${describePosition(fen)}`}
+      aria-label={`${label}.${arrowText} ${position}`}
+      style={{ ['--piece-move' as string]: `${PIECE_MOVE_MS}ms` }}
     >
       {/* Só leitura: inert, porque a biblioteca cria elementos focáveis para arrastar peças. */}
       <div ref={surface} inert={!onMove || pending !== null}>
@@ -254,7 +257,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             showNotation: !compact,
             allowDrawingArrows: false,
             showAnimations: !reducedMotion,
-            animationDurationInMs: PIECE_MOVE_MS,
+            animationDurationInMs: PIECE_MOVE_MS + PIECE_SETTLE_MS,
             darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
             lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
             darkSquareNotationStyle: { color: 'var(--color-text)' },
@@ -273,15 +276,10 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
       </div>
       {badge && (
         <span
-          key={fen}
-          className={badge.arriving && !reducedMotion ? 'board-badge board-badge-arriving' : 'board-badge'}
+          className={badge.arriving ? 'board-badge board-badge-arriving' : 'board-badge'}
           aria-hidden="true"
           data-square={badge.square}
-          style={{
-            left: `${squarePosition(badge.square, orientation).left + 12.5}%`,
-            top: `${squarePosition(badge.square, orientation).top}%`,
-            animationDelay: badge.arriving && !reducedMotion ? `${PIECE_MOVE_MS}ms` : undefined,
-          }}
+          style={{ left: `${squarePosition(badge.square, orientation).left + 12.5}%`, top: `${squarePosition(badge.square, orientation).top}%` }}
         >
           <ClassificationMark classification={badge.classification} />
         </span>

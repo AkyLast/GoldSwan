@@ -84,7 +84,10 @@ describe('Revisão: um lance por vez, sempre a posição depois do lance', () =>
   it('a peça anima em 250 ms a cada passo, e não anima com movimento reduzido', async () => {
     await open(1)
     fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
-    expect(boardOptions()).toMatchObject({ showAnimations: true, animationDurationInMs: 250 })
+    expect(boardOptions()).toMatchObject({ showAnimations: true, animationDurationInMs: 350 })
+    expect(document.querySelector<HTMLElement>('.board')!.style.getPropertyValue('--piece-move')).toBe('250ms')
+    const css = readFileSync(`${process.cwd()}/src/styles/games.css`, 'utf8')
+    expect(css).toMatch(/\.board \[data-piece\]\[style\*='transition'\]\s*\{\s*transition-duration:\s*var\(--piece-move\) !important/)
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} }))
     fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
     expect(boardOptions().showAnimations).toBe(false)
@@ -138,32 +141,36 @@ describe('Revisão: um lance por vez, sempre a posição depois do lance', () =>
 
 describe('Revisão: o selo da classe só aparece quando a peça chega', () => {
   const badge = () => document.querySelector<HTMLElement>('.board-badge')!
+  const hidingRule = () => {
+    const css = readFileSync(`${process.cwd()}/src/styles/games.css`, 'utf8')
+    const rule = css.match(/(\.board:has\([^\n]*\.board-badge-arriving)\s*\{\s*visibility:\s*hidden;\s*\}/)
+    expect(rule).not.toBeNull()
+    return rule![1]
+  }
+  const movePiece = () => {
+    const piece = document.createElement('div')
+    piece.dataset.piece = 'wN'
+    piece.style.transition = 'transform 350ms'
+    badge().closest('.board')!.appendChild(piece)
+    return piece
+  }
 
-  it('depois do lance espera os 250 ms da animação, e recomeça a cada passo', async () => {
+  it('depois do lance fica escondido enquanto há peça se movendo e aparece quando ela assenta', async () => {
     await open(3)
     expect(badge()).toHaveClass('board-badge-arriving')
-    expect(badge().style.animationDelay).toBe('250ms')
-    const first = badge()
-    fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
-    expect(badge()).not.toBe(first)
-    expect(badge().style.animationDelay).toBe('250ms')
-    const css = readFileSync(`${process.cwd()}/src/styles/games.css`, 'utf8')
-    expect(css).toMatch(/\.board-badge-arriving\s*\{[^}]*animation:\s*badge-arrive 1ms linear both/)
-    expect(css).toMatch(/@keyframes badge-arrive\s*\{\s*from\s*\{\s*visibility:\s*hidden/)
+    expect(badge().matches(hidingRule())).toBe(false)
+    const piece = movePiece()
+    expect(badge().matches(hidingRule())).toBe(true)
+    piece.removeAttribute('style')
+    expect(badge().matches(hidingRule())).toBe(false)
   })
 
-  it('na vista de antes do lance o selo aparece na hora', async () => {
+  it('na vista de antes do lance o selo não espera a peça', async () => {
     await open(3)
     fireEvent.click(screen.getByRole('button', { name: 'Ver o melhor lance' }))
     expect(badge()).not.toHaveClass('board-badge-arriving')
-    expect(badge().style.animationDelay).toBe('')
-  })
-
-  it('com movimento reduzido o selo é imediato', async () => {
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} }))
-    await open(3)
-    expect(badge()).not.toHaveClass('board-badge-arriving')
-    expect(badge().style.animationDelay).toBe('')
+    movePiece()
+    expect(badge().matches(hidingRule())).toBe(false)
   })
 })
 

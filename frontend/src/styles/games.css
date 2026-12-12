@@ -561,20 +561,12 @@ a.button-secondary:hover {
   pointer-events: none;
 }
 
-.board-badge-arriving {
-  animation: badge-arrive 1ms linear both;
+.board [data-piece][style*='transition'] {
+  transition-duration: var(--piece-move) !important;
 }
 
-@keyframes badge-arrive {
-  from {
-    visibility: hidden;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .board-badge-arriving {
-    animation: none;
-  }
+.board:has([data-piece][style*='transition']) .board-badge-arriving {
+  visibility: hidden;
 }
 
 .board-badge .mark-seal {
