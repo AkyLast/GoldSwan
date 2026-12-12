@@ -209,15 +209,16 @@ mensagem dizendo qual variável corrigir.
 
 ### CPU e memória (Docker)
 
-Cada "worker" é um processo do Stockfish usando uma thread e cerca de 64 MB. O `docker-compose.yml` não limita a
+Cada "worker" é um processo do Stockfish usando uma thread; ele ocupa a memória de hash mais cerca de 140 MB (na análise, ~200 MB por processo). O `docker-compose.yml` não limita a
 CPU: a análise vai usar os núcleos que você der ao Docker (no Docker Desktop, em Settings → Resources). Se o computador
 ficar lento durante a análise, baixe `ANALYSIS_WORKERS` para 1 ou 2; se tiver muitos núcleos livres, suba até o
-número deles. A `api` não precisa de mais que algumas centenas de MB de memória.
+número deles. Com tudo rodando ao mesmo tempo, a `api` chega a cerca de 1,1 a 1,2 GB de memória.
 
-Há três consumidores do Stockfish: a **análise** (`ANALYSIS_WORKERS`, 2 processos), a **geração de puzzles** (1) e o
-**motor interativo** (`ENGINE_INTERACTIVE_WORKERS`, 1), que só roda quando você pede uma avaliação na tela. No pior caso
-são 4 processos ocupados (os 4 núcleos de um computador comum) e `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_WORKERS ×
-ENGINE_INTERACTIVE_HASH_MB` MB de memória de hash (320 MB no padrão). Para o interativo não esperar nem disputar CPU, os
+Há quatro consumidores do Stockfish: a **análise** (`ANALYSIS_WORKERS`, 2 processos), a **geração de puzzles** (1), o
+**motor interativo** (`ENGINE_INTERACTIVE_WORKERS`, 1), que só roda quando você pede uma avaliação na tela, e a
+**análise profunda** (1), só quando você clica no botão. No pior caso são 5 processos (mais que os 4 núcleos de um
+computador comum) e `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_WORKERS × ENGINE_INTERACTIVE_HASH_MB +
+ENGINE_DEEP_HASH_MB` MB de memória de hash (448 MB no padrão), mais os ~140 MB de cada processo. Para o interativo não esperar nem disputar CPU, os
 motores da análise e dos puzzles rodam com prioridade menor (`ENGINE_BATCH_NICE`, `nice 10`); isso funciona também no
 Docker, sem mudar o `docker-compose.yml`. Medido aqui (4 núcleos, análise e puzzles rodando, profundidade 14): uma avaliação leva cerca de 0,8 s na mediana e menos de 2,2 s em 95% das vezes (0,2 a 0,3 s com o computador parado); repetida, vem do cache em centésimos de segundo.
 Se ainda assim ficar lento, baixe `ANALYSIS_WORKERS`.
