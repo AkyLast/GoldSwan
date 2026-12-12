@@ -136,6 +136,9 @@ class GameAnalysis(Base):
     # Quem grava a análise grava SEMPRE as duas (NULL explícito em v1 e `failed`).
     class_counts: Mapped[str | None] = mapped_column(Text)
     class_counts_key: Mapped[str | None] = mapped_column(String(40))
+    accuracy_user: Mapped[float | None]
+    accuracy_opponent: Mapped[float | None]
+    accuracy_key: Mapped[str | None] = mapped_column(String(40))
 
 
 class Move(Base):
