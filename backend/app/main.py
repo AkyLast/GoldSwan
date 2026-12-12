@@ -10,7 +10,7 @@ from datetime import datetime
 from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
-from app.api import analysis, games, health, openings, puzzles, repertoire, stats, sync, tips, training
+from app.api import analysis, analysis_deep, games, health, openings, puzzles, repertoire, stats, sync, tips, training
 from app.api import engine as engine_api  # `engine` aqui dentro já é o do banco
 from app.api.errors import register_error_handlers
 from app.clock import utcnow
@@ -18,7 +18,8 @@ from app.config import Settings, load_settings
 from app.db.database import create_db_engine
 from app.db.migrate import upgrade_to_head
 from app.logging_setup import configure_logging
-from app.security import RequestGuard
+from app.security import BodyLimit, RequestGuard
+from app.services.analise_profunda import DeepAnalysisService
 from app.services.avaliacoes import EvalCache
 from app.services.chesscom import ChessComClient
 from app.services.contagem_classes import ClassCountManager
@@ -31,7 +32,7 @@ from app.services.motor_interativo import EngineService
 from app.services.preenchimento import IndexManager
 from app.services.puzzles import PuzzleParams
 from app.services.sincronizacao import SyncManager
-from app.services.stockfish import ChessEngine, LineEngine, SearchEngine, StockfishEngine
+from app.services.stockfish import ChessEngine, DeepEngine, LineEngine, SearchEngine, StockfishEngine
 
 
 def create_app(
@@ -42,6 +43,7 @@ def create_app(
     puzzle_engine_factory: Callable[[], LineEngine] | None = None,
     llm_client_factory: Callable[[LLMConfig], LLMClient] = make_client,
     interactive_engine_factory: Callable[[], SearchEngine] | None = None,
+    deep_engine_factory: Callable[[], DeepEngine] | None = None,
 ) -> FastAPI:
     """Os parâmetros existem para os testes trocarem configuração, rede, relógio e motor."""
     configure_logging()
@@ -63,6 +65,12 @@ def create_app(
             threads=settings.engine_interactive_threads, hash_mb=settings.engine_interactive_hash_mb,
         )
 
+    def open_deep_stockfish() -> StockfishEngine:
+        return StockfishEngine(
+            settings.stockfish_path, settings.analysis_depth, threads=settings.engine_deep_threads,
+            hash_mb=settings.engine_deep_hash_mb, nice=settings.engine_deep_nice,
+        )
+
     puzzle_params = PuzzleParams(
         settings.puzzle_min_class, settings.puzzle_max_per_game, settings.puzzle_margin,
         settings.puzzle_depth, settings.puzzle_verify_depth,
@@ -82,13 +90,23 @@ def create_app(
     )
     class_count_manager = ClassCountManager(session_factory, settings.class_rules)
     index_manager = IndexManager(session_factory)
+    eval_cache = EvalCache(session_factory, settings.engine_cache_max_rows, clock)
     engine_service = EngineService(
         interactive_engine_factory or open_interactive_stockfish,
-        EvalCache(session_factory, settings.engine_cache_max_rows, clock),
+        eval_cache,
         workers=settings.engine_interactive_workers,
         queue_limit=settings.engine_interactive_queue,
         time_limit=settings.engine_interactive_time_limit,
         utc_clock=clock,
+    )
+    deep_service = DeepAnalysisService(
+        deep_engine_factory or open_deep_stockfish,
+        eval_cache,
+        engine_service.version,
+        depth=settings.engine_deep_depth,
+        multipv=settings.engine_deep_multipv,
+        time_limit=settings.engine_deep_time_limit,
+        queue_limit=settings.engine_deep_queue,
     )
     llm_config = resolve_config(settings)
     tips_manager = TipsManager(session_factory, llm_config, llm_client_factory, settings.tips_max, clock)
@@ -102,6 +120,7 @@ def create_app(
             yield
         finally:  # vale também se o desligamento for forçado (Ctrl+C duas vezes)
             engine_service.shutdown()  # o interativo é independente dos outros: para primeiro
+            deep_service.shutdown()
             index_manager.stop()
             class_count_manager.stop()
             analysis_manager.shutdown()  # primeiro a análise: é ela quem liga a geração
@@ -114,6 +133,7 @@ def create_app(
     app.state.index_manager = index_manager
     app.state.class_count_manager = class_count_manager
     app.state.engine_service = engine_service
+    app.state.deep_service = deep_service
     app.state.puzzle_manager = puzzle_manager
     app.state.tips_manager = tips_manager
     app.state.summary_cache = SummaryCache()
@@ -123,8 +143,9 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.sync_manager = SyncManager(session_factory, client_factory, clock)
 
+    app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, extra_hosts=settings.api_allowed_hosts)  # CSRF e DNS rebinding (app/security.py)
     register_error_handlers(app)
-    for module in (health, sync, analysis, engine_api, stats, games, openings, repertoire, puzzles, training, tips):
+    for module in (health, sync, analysis, analysis_deep, engine_api, stats, games, openings, repertoire, puzzles, training, tips):
         app.include_router(module.router, prefix="/api")
     return app

@@ -195,6 +195,13 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `ENGINE_INTERACTIVE_TIME_LIMIT` | `30` | Segundos por busca (1 a 300). Estourou: vale o que já foi calculado, na profundidade alcançada. |
 | `ENGINE_BATCH_NICE` | `10` | Prioridade de CPU (`nice`, 0 a 19) dos motores da análise e dos puzzles: quanto maior, mais cedem CPU ao motor interativo. 0 desliga. |
 | `ENGINE_CACHE_MAX_ROWS` | `200000` | Teto do cache de avaliações (1000 a 5000000; cerca de 330 bytes por linha, ~66 MB no padrão). Passou disso, apaga as mais antigas. |
+| `ENGINE_DEEP_DEPTH` | `20` | Profundidade padrão da análise profunda (20 a 24). |
+| `ENGINE_DEEP_MULTIPV` | `3` | Variantes padrão da análise profunda (3 a 5). |
+| `ENGINE_DEEP_TIME_LIMIT` | `120` | Segundos por análise profunda (10 a 600). Estourou: vale a última profundidade completa. |
+| `ENGINE_DEEP_HASH_MB` | `128` | Memória (Hash) do Stockfish da análise profunda, em MB (16 a 1024). |
+| `ENGINE_DEEP_THREADS` | `1` | Threads desse Stockfish (1 a 4). |
+| `ENGINE_DEEP_NICE` | `5` | Prioridade de CPU dele (`nice`, 0 a 19): cede ao interativo e vence a fila de análise. |
+| `ENGINE_DEEP_QUEUE` | `2` | Análises profundas esperando a vez (1 a 8). |
 | `OPENINGS_EVAL_DEPTH` | `14` | Profundidade da avaliação da posição na árvore de aberturas (8 a 22). Quem abre a posição espera cerca de 1 a 2 s no padrão. |
 | `OPENINGS_EVAL_MULTIPV` | `3` | Quantas linhas do motor a posição traz (`best_moves`, 1 a 5). |
 | `OPENINGS_EVAL_CHILD_DEPTH` | `12` | Profundidade da busca de cada lance filho que não está nessas linhas (8 a 22). Menor = mais rápido e menos preciso. |

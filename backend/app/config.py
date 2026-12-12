@@ -55,6 +55,13 @@ class Settings:
     engine_interactive_time_limit: int = 30  # segundos por busca
     engine_batch_nice: int = 10  # `nice` dos motores da fila de análise e dos puzzles (0: não mexe)
     engine_cache_max_rows: int = 200000  # teto de position_evals
+    engine_deep_depth: int = 20
+    engine_deep_multipv: int = 3
+    engine_deep_time_limit: int = 120
+    engine_deep_hash_mb: int = 128
+    engine_deep_threads: int = 1
+    engine_deep_nice: int = 5
+    engine_deep_queue: int = 2
     # Nomes de host extras aceitos pela API (app.security): para abrir o app na rede local. Já valem localhost, 127.0.0.1 e [::1].
     api_allowed_hosts: tuple[str, ...] = ()
 
@@ -104,6 +111,13 @@ def _load_settings(env_file: Path) -> Settings:
         engine_cache_max_rows=read_int(
             values, "ENGINE_CACHE_MAX_ROWS", default=200000, maximum=5000000, minimum=1000
         ),
+        engine_deep_depth=read_int(values, "ENGINE_DEEP_DEPTH", default=20, maximum=24, minimum=20),
+        engine_deep_multipv=read_int(values, "ENGINE_DEEP_MULTIPV", default=3, maximum=5, minimum=3),
+        engine_deep_time_limit=read_int(values, "ENGINE_DEEP_TIME_LIMIT", default=120, maximum=600, minimum=10),
+        engine_deep_hash_mb=read_int(values, "ENGINE_DEEP_HASH_MB", default=128, maximum=1024, minimum=16),
+        engine_deep_threads=read_int(values, "ENGINE_DEEP_THREADS", default=1, maximum=4),
+        engine_deep_nice=read_int(values, "ENGINE_DEEP_NICE", default=5, maximum=19, minimum=0),
+        engine_deep_queue=read_int(values, "ENGINE_DEEP_QUEUE", default=2, maximum=8),
         api_allowed_hosts=parse_allowed_hosts(values.get("API_ALLOWED_HOSTS") or ""),
     )
 

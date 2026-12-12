@@ -1040,3 +1040,46 @@ class EngineStatusResponse(BaseModel):
     cache: EngineCacheStatus
     batch: EngineBatchStatus
     cpu_count: int
+
+
+class DeepRequest(BaseModel):
+    fen: str = Field(max_length=100)
+    depth: Annotated[int, Field(strict=True, ge=20, le=24)] | None = None
+    multipv: Annotated[int, Field(strict=True, ge=3, le=5)] | None = None
+
+
+class DeepLine(EngineLine):
+    loss: float
+
+
+class DeepError(BaseModel):
+    code: str
+    message: str
+
+
+class DeepAnalysis(BaseModel):
+    id: str
+    partial: bool
+    fen: str
+    epd: str
+    turn: Color
+    requested_depth: int
+    requested_multipv: int
+    depth: int
+    source: Literal["cache", "engine", "rules"]
+    engine: str | None
+    terminal: Literal["checkmate", "stalemate"] | None
+    queue_position: int | None
+    elapsed_ms: int
+    time_limit_ms: int
+    lines: list[DeepLine]
+    error: DeepError | None
+
+
+class DeepAnalysisActive(DeepAnalysis):
+    status: Literal["queued", "running"]
+    retry_after_ms: int
+
+
+class DeepAnalysisFinished(DeepAnalysis):
+    status: Literal["done", "cancelled", "failed"]

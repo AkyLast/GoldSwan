@@ -428,6 +428,7 @@ Variáveis: `ENGINE_INTERACTIVE_WORKERS`, `_THREADS`, `_HASH_MB`, `_QUEUE`, `_TI
 falso só precisa de `name`, `search(board, depth, multipv, time_limit, stop, root_moves=None)` (devolve `list[SearchLine]` ou `None`
 se `stop` chegou) e `close()`; `kill()` é opcional. `FakeEngines` também trava a busca (`block()`/`release()`), simula queda
 (`crash_first`), motor ausente (`missing`) e motor mudo (`deaf`). O serviço aceita um relógio falso (`clock=`) para expirar trabalhos.
+A análise profunda (etapa 11) tem fábrica própria: `create_app(..., deep_engine_factory=FakeDeepEngines())` (`tests/profunda_support.py`).
 Com Stockfish de verdade: `tests/test_motor_stockfish_real.py` (pulado se não houver) e `scripts/medir_motor_interativo.py`, que mede
 o aceite com a fila de análise rodando (banco sintético em `/tmp`).
 

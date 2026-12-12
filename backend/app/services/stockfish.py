@@ -9,6 +9,7 @@ import os
 import shutil
 import signal
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -111,6 +112,17 @@ class SearchEngine(Protocol):
     def close(self) -> None: ...
 
 
+class DeepEngine(Protocol):
+    name: str
+
+    def deep_search(
+        self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
+        publish: Callable[[list[SearchLine]], None],
+    ) -> None: ...
+    def kill(self) -> None: ...
+    def close(self) -> None: ...
+
+
 class ChessEngine(Protocol):
     """O que a análise das partidas pede ao motor (`evaluate_moves` e `evaluate_lines` só no modo completo)."""
 
@@ -139,6 +151,31 @@ def to_evaluation(score: chess.engine.PovScore) -> Evaluation:
     if white.is_mate():
         return Evaluation(mate=white.mate())
     return Evaluation(cp=white.score())
+
+
+class IterationBuilder:
+    def __init__(self, count: int):
+        self._count = count
+        self._lines: dict[int, SearchLine] = {}
+        self._published = 0
+
+    def add(self, info: chess.engine.InfoDict) -> list[SearchLine] | None:
+        if not info.get("pv") or "score" not in info or "depth" not in info:
+            return None
+        rank, depth = info.get("multipv", 1), info["depth"]
+        if info.get("lowerbound") or info.get("upperbound"):
+            self._lines.pop(rank, None)
+            return None
+        self._lines[rank] = SearchLine(to_evaluation(info["score"]), list(info["pv"]), depth)
+        if rank != self._count or depth <= self._published:
+            return None
+        lines = [self._lines.get(number) for number in range(1, self._count + 1)]
+        if any(line is None or line.depth != depth for line in lines):
+            return None
+        if len({line.pv[0] for line in lines}) != self._count:
+            return None
+        self._published = depth
+        return lines
 
 
 class StockfishEngine:
@@ -263,6 +300,26 @@ class StockfishEngine:
             for info in infos
             if info.get("pv") and "score" in info
         ]
+
+    def deep_search(
+        self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
+        publish: Callable[[list[SearchLine]], None],
+    ) -> None:
+        builder = IterationBuilder(min(multipv, board.legal_moves.count()))
+        limit = chess.engine.Limit(depth=depth, time=time_limit)
+        started = time.monotonic()
+        try:
+            with self._engine.analysis(board, limit, multipv=multipv, game=object()) as analysis:
+                stop.on_set(analysis.stop)
+                for info in analysis:
+                    if stop.is_set() or time.monotonic() - started >= time_limit:
+                        continue
+                    lines = builder.add(info)
+                    if lines:
+                        publish(lines)
+                analysis.wait()
+        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+            raise EngineCrashed(str(error) or type(error).__name__) from error
 
     def kill(self) -> None:
         """Mata o processo (motor travado). A busca em andamento falha com EngineCrashed."""

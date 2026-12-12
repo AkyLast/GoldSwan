@@ -6,9 +6,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 
+PAYLOAD_TOO_LARGE = ("payload_too_large", "O corpo da requisição é grande demais.")
+
+
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, extra: dict | None = None):
+    def __init__(
+        self, status: int, code: str, message: str, extra: dict | None = None, headers: dict | None = None
+    ):
         super().__init__(message)
+        self.headers = headers
         self.status = status
         self.code = code
         self.message = message
@@ -35,7 +41,7 @@ def validation_message(errors: list[dict]) -> str:
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     def handle_api_error(_request: Request, error: ApiError):
-        return error_response(error.status, error.code, error.message, extra=error.extra)
+        return error_response(error.status, error.code, error.message, error.headers, extra=error.extra)
 
     @app.exception_handler(RequestValidationError)
     def handle_validation(_request: Request, error: RequestValidationError):
@@ -46,6 +52,7 @@ def register_error_handlers(app: FastAPI) -> None:
         known = {
             404: ("not_found", "Endereço não encontrado."),
             405: ("method_not_allowed", "Método não permitido."),
+            413: PAYLOAD_TOO_LARGE,
         }
         code, message = known.get(error.status_code, ("internal_error", str(error.detail)))
         return error_response(error.status_code, code, message, error.headers)

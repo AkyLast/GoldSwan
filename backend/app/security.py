@@ -20,7 +20,9 @@ import logging
 import re
 from urllib.parse import urlsplit
 
-from app.api.errors import error_response
+from starlette.exceptions import HTTPException
+
+from app.api.errors import PAYLOAD_TOO_LARGE, error_response
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ logger = logging.getLogger(__name__)
 LOCAL_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
 ALLOWED_FETCH_SITES = frozenset({"same-origin", "none"})
 FORBIDDEN_ORIGIN = ("forbidden_origin", "Requisição de outro site recusada: só o próprio app pode chamar esta API.")
+MAX_BODY_BYTES = 1024 * 1024
 
 HOST_HEADER = re.compile(r"^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9._-]*[a-z0-9])?\.?)(:\d{1,5})?$")
 HOST_NAME = re.compile(r"^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9._-]*[a-z0-9])?)$")
@@ -100,3 +103,30 @@ class RequestGuard:
             return False
         name = host_without_port(parts.netloc)
         return name is not None and (name in LOCAL_HOSTS or name in self.extra_hosts)
+
+
+class BodyLimit:
+    def __init__(self, app, max_bytes: int = MAX_BODY_BYTES):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        declared = next((value for name, value in scope["headers"] if name == b"content-length"), b"")
+        if declared.isdigit() and int(declared) > self.max_bytes:
+            await error_response(413, *PAYLOAD_TOO_LARGE)(scope, receive, send)
+            return
+        received = 0
+
+        async def limited():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise HTTPException(413)
+            return message
+
+        await self.app(scope, limited, send)
