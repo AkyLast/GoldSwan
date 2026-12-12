@@ -204,8 +204,7 @@ class ClassCountManager:
         return written
 
     def _count(self, game_id: int, classes: bool = True, accuracy: bool = True) -> Recount | None:
-        """Lê a partida e conta, fora de qualquer transação de escrita (a conta é a parte lenta). Cada parte falha
-        sozinha: sem classes a precisão ainda é gravada, e o PGN só é lido quando as classes estão pendentes."""
+        """Lê a partida e conta, fora de qualquer transação de escrita (a conta é a parte lenta)."""
         with self._session_factory() as session:
             game = session.get(Game, game_id)
             if game is None:
@@ -225,7 +224,7 @@ class ClassCountManager:
         return None if result.classes is None and result.accuracy is None else result
 
     def _write(self, session: Session, game_id: int, seen_at, result: Recount) -> int:
-        """Grava cada parte só se a partida continua como foi lida e a parte ainda não tem a chave atual (1 se gravou)."""
+        """Grava só se a partida continua como foi lida e ainda não tem a chave atual (1 se gravou)."""
         written = 0
         if result.classes is not None:
             written += session.execute(
@@ -259,7 +258,7 @@ class ClassCountManager:
         return min(written, 1)
 
     def _count_one(self, game_id: int, seen_at, classes: bool = True, accuracy: bool = True) -> int:
-        """Uma partida, uma transação (os testes usam direto)."""
+        """Uma partida, uma transação (o caminho de um lote que não coube; os testes usam direto)."""
         result = self._count(game_id, classes, accuracy)
         if result is None:
             return 0

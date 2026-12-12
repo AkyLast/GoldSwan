@@ -407,7 +407,10 @@ def test_lista_nao_faz_consulta_nova_nem_le_moves_ou_pgn_por_causa_da_precisao(t
     seed_all(app)
     statements = []
     engine = app.state.session_factory.kw["bind"]
-    hook = lambda conn, cursor, statement, *rest: statements.append(statement)  # noqa: E731
+
+    def hook(conn, cursor, statement, *rest):
+        statements.append(statement)
+
     with TestClient(app) as client:
         for name in ("index_manager", "puzzle_manager", "class_count_manager"):
             getattr(app.state, name).wait(30)
