@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fireEvent, screen, within } from '@testing-library/react'
 import { Chess } from 'chess.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -132,6 +133,37 @@ describe('Revisão: um lance por vez, sempre a posição depois do lance', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
     expect(within(card).getByText('2... Nc6')).toBeInTheDocument()
     expect(currentChip()).toHaveTextContent('Nc6')
+  })
+})
+
+describe('Revisão: o selo da classe só aparece quando a peça chega', () => {
+  const badge = () => document.querySelector<HTMLElement>('.board-badge')!
+
+  it('depois do lance espera os 250 ms da animação, e recomeça a cada passo', async () => {
+    await open(3)
+    expect(badge()).toHaveClass('board-badge-arriving')
+    expect(badge().style.animationDelay).toBe('250ms')
+    const first = badge()
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
+    expect(badge()).not.toBe(first)
+    expect(badge().style.animationDelay).toBe('250ms')
+    const css = readFileSync(`${process.cwd()}/src/styles/games.css`, 'utf8')
+    expect(css).toMatch(/\.board-badge-arriving\s*\{[^}]*animation:\s*badge-arrive 1ms linear both/)
+    expect(css).toMatch(/@keyframes badge-arrive\s*\{\s*from\s*\{\s*visibility:\s*hidden/)
+  })
+
+  it('na vista de antes do lance o selo aparece na hora', async () => {
+    await open(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Ver o melhor lance' }))
+    expect(badge()).not.toHaveClass('board-badge-arriving')
+    expect(badge().style.animationDelay).toBe('')
+  })
+
+  it('com movimento reduzido o selo é imediato', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} }))
+    await open(3)
+    expect(badge()).not.toHaveClass('board-badge-arriving')
+    expect(badge().style.animationDelay).toBe('')
   })
 })
 

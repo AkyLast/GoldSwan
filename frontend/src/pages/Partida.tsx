@@ -286,7 +286,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const arrowLegend = arrowLegendText(arrowsShown)
   const badge =
     move && classified && markClassOf(move)
-      ? { square: uciSquares(move.uci).to, classification: markClassOf(move)! }
+      ? { square: uciSquares(move.uci).to, classification: markClassOf(move)!, arriving: !showBefore }
       : undefined
   const boardLabel = !move
     ? 'Posição inicial'

@@ -561,6 +561,22 @@ a.button-secondary:hover {
   pointer-events: none;
 }
 
+.board-badge-arriving {
+  animation: badge-arrive 1ms linear both;
+}
+
+@keyframes badge-arrive {
+  from {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-badge-arriving {
+    animation: none;
+  }
+}
+
 .board-badge .mark-seal {
   width: 22px;
   height: 22px;

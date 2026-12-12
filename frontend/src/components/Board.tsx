@@ -14,9 +14,12 @@ export interface SquareHighlight {
   classification?: string
 }
 
+export const PIECE_MOVE_MS = 250
+
 export interface BoardBadge {
   square: string
   classification: string
+  arriving?: boolean
 }
 
 const ARROW_TEXT: Record<BoardArrow['role'], string> = {
@@ -251,7 +254,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             showNotation: !compact,
             allowDrawingArrows: false,
             showAnimations: !reducedMotion,
-            animationDurationInMs: 250,
+            animationDurationInMs: PIECE_MOVE_MS,
             darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
             lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
             darkSquareNotationStyle: { color: 'var(--color-text)' },
@@ -270,10 +273,15 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
       </div>
       {badge && (
         <span
-          className="board-badge"
+          key={fen}
+          className={badge.arriving && !reducedMotion ? 'board-badge board-badge-arriving' : 'board-badge'}
           aria-hidden="true"
           data-square={badge.square}
-          style={{ left: `${squarePosition(badge.square, orientation).left + 12.5}%`, top: `${squarePosition(badge.square, orientation).top}%` }}
+          style={{
+            left: `${squarePosition(badge.square, orientation).left + 12.5}%`,
+            top: `${squarePosition(badge.square, orientation).top}%`,
+            animationDelay: badge.arriving && !reducedMotion ? `${PIECE_MOVE_MS}ms` : undefined,
+          }}
         >
           <ClassificationMark classification={badge.classification} />
         </span>
