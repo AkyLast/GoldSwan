@@ -415,9 +415,17 @@ def test_cache_e_o_mesmo_do_motor_interativo(tmp_path):
 
 def test_queda_refaz_uma_vez_e_duas_falham(deep):
     service, engines, cache = deep()
-    engines.crashes, engines.crash_after = 1, 19
-    once = finish(service, service.request(E4_FEN).id)
+    engines.crashes, engines.crash_after, engines.retry_first_depth = 1, 19, 1
+    engines.block()
+    job_id = service.request(E4_FEN).id
+    seen = []
+    engines.after_publish = lambda published: seen.append((published, service.get(job_id).depth))
+    engines.release()
+    once = finish(service, job_id)
     assert (once.status, once.depth, len(engines.calls), engines.engines[0].closed) == ("done", 20, 2, True)
+    assert [published for published, _ in seen] == [18, 19, *range(1, 21)]
+    assert [shown for _, shown in seen] == [18, *[19] * 20, 20]
+    engines.after_publish = None
     engines.calls.clear()
     engines.crashes, engines.crash_after = 2, 21
     twice = finish(service, service.request(MIDDLE_FEN, 24).id)

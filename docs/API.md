@@ -4249,7 +4249,7 @@ duas instâncias passariam do teto) e a versão do motor.
 | `DELETE`/`GET` de id desconhecido | `404 analysis_not_found` |
 | Ninguém consulta por 15 s (aba fechada, navegou) | como um `DELETE`. O front **deve** mandar o `DELETE` ao sair da posição; o prazo é a rede de segurança |
 | Motor mudo (5 s além do tempo máximo, ou 5 s sem obedecer ao `stop`) | é morto |
-| Motor cai | processo novo e a busca recomeça **uma vez** (as linhas já publicadas ficam até a nova busca passar delas). Cair de novo: `failed` com `engine_failed`. Busca cancelada não recomeça |
+| Motor cai | processo novo e a busca recomeça **uma vez** (as linhas já publicadas ficam até a nova busca passar delas). Cair de novo: `failed` com `engine_failed`. Busca cancelada não recomeça. A segunda tentativa ganha o tempo máximo inteiro (pior caso ~2 × (`ENGINE_DEEP_TIME_LIMIT` + 5 s)); se parar por tempo abaixo da primeira, a resposta mantém as linhas mais fundas e o cache grava as da segunda (se ≥ 20) |
 | Desligar o app | cancela a fila, `stop` na busca e fecha o processo; nenhum Stockfish sobra |
 | Reiniciar o servidor | os ids somem (`404`); o que foi gravado no cache volta na hora num novo `POST` |
 | Análise terminada | guardada 10 min (até 32); depois `404`, e um novo `POST` lê o cache |
@@ -4398,7 +4398,7 @@ profundidades `d` e `d-1`, com `lowerbound`/`upperbound` só na linha em busca).
 | `test_limite_de_buscas_por_minuto` | `deep_rate_limited` e `Retry-After`; cache e repetido não contam |
 | `test_analise_profunda_presa_nao_trava_a_barra` | com o motor profundo trancado, `/api/engine/eval` responde `ready` |
 | `test_cache_e_o_mesmo_do_motor_interativo` | uma instância só; o teto vale com os dois gravando |
-| `test_queda_refaz_uma_vez_e_duas_falham` | queda do motor, sem gravar, e novo `POST` depois de `failed` |
+| `test_queda_refaz_uma_vez_e_duas_falham` | queda do motor: a profundidade publicada não diminui com a busca nova recomeçando em d1; sem gravar; novo `POST` depois de `failed` |
 | `test_motor_ausente_503_e_o_resto_funciona` | sem Stockfish |
 | `test_id_desconhecido_ou_expirado_404` | reinício, expiração e teto de 32 |
 | `test_desligar_fecha_o_processo` | nenhum processo sobra |

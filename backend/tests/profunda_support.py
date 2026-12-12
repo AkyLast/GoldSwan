@@ -68,7 +68,8 @@ class FakeDeepEngine:
             count = min(multipv, board.legal_moves.count())
             builder = IterationBuilder(count)
             last = depth if owner.stop_at is None else owner.stop_at
-            for level in range(owner.first_depth, last + 1):
+            first = owner.first_depth if number == 1 or owner.retry_first_depth is None else owner.retry_first_depth
+            for level in range(first, last + 1):
                 self._wait_at(level, stop)
                 if owner.deaf:
                     self._stay_mute()
@@ -80,6 +81,8 @@ class FakeDeepEngine:
                     lines = builder.add(info)
                     if lines:
                         publish(lines)
+                        if owner.after_publish:
+                            owner.after_publish(lines[0].depth)
         finally:
             with owner.lock:
                 owner.running -= 1
@@ -113,6 +116,8 @@ class FakeDeepEngines:
         self.hold = threading.Event()
         self.hold_after = 0
         self.first_depth = 18
+        self.retry_first_depth: int | None = None
+        self.after_publish = None
         self.stop_at: int | None = None
         self.crashes = 0
         self.crash_after = 0
