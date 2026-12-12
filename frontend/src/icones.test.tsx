@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { API_CLASS_ORDER, CLASS_INFO, NEUTRAL, classInfo } from './classes'
 import { ClassGlyph } from './components/ClassGlyph'
 import { ClassificationMark } from './components/ClassificationMark'
+import { TheoryBadge } from './components/openings/shared'
 import { MENU_ICONS } from './menuIcons'
 import { SEALS } from './sealImages'
 
@@ -49,6 +50,19 @@ describe('Ícones das classes e do menu', () => {
     rerender(<ClassGlyph classification="great" />)
     expect(container.querySelector('img')).toBeNull()
     expect(container.querySelector('.mark-great')).toHaveTextContent('!')
+  })
+
+  it('"Na base" leva o selo de livro, decorativo; "Fora da base" não leva selo', () => {
+    const { container, rerender } = render(<TheoryBadge inTheory />)
+    expect(screen.getByText('Na base')).toBeInTheDocument()
+    const seal = container.querySelector('img.badge-seal')
+    expect(seal).toHaveAttribute('src', SEALS.book.small)
+    expect(seal).toHaveAttribute('srcset', `${SEALS.book.small} 1x, ${SEALS.book.large} 2x`)
+    expect(seal).toHaveAttribute('aria-hidden', 'true')
+    expect(seal).toHaveAttribute('alt', '')
+    rerender(<TheoryBadge inTheory={false} />)
+    expect(screen.getByText('Fora da base')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
   })
 
   it('todos os arquivos usados existem na pasta de ícones e não há endereço externo nos módulos', () => {

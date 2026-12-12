@@ -22,6 +22,7 @@ afterEach(() => {
 
 const shownPosition = () => ((Chessboard as any).calls as any[]).at(-1).position as string
 const shownArrows = () => ((Chessboard as any).calls as any[]).at(-1).arrows as unknown[]
+const boardOptions = () => ((Chessboard as any).calls as any[]).at(-1)
 const bar = () => screen.getByRole('meter', { name: /Avaliação da posição/ })
 
 const SAN_LINE = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4', 'cxd4', 'Bb4+']
@@ -77,6 +78,15 @@ describe('Revisão: um lance por vez, sempre a posição depois do lance', () =>
       expect(screen.getAllByText(new RegExp(`Posição depois de ${moves[ply - 1].move_number}`))[0]).toBeInTheDocument()
       expect(bar()).toHaveAttribute('aria-valuenow', String(moves[ply - 1].by_user ? 41 + ply : 100 - (41 + ply)))
     }
+  })
+
+  it('a peça anima em 250 ms a cada passo, e não anima com movimento reduzido', async () => {
+    await open(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
+    expect(boardOptions()).toMatchObject({ showAnimations: true, animationDurationInMs: 250 })
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} }))
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo lance' }))
+    expect(boardOptions().showAnimations).toBe(false)
   })
 
   it('"Lance anterior" volta um lance por vez até a posição inicial', async () => {
