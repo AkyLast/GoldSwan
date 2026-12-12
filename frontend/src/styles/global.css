@@ -259,66 +259,6 @@ a:hover {
   box-shadow: 0 3px 0 var(--color-nav-edge);
 }
 
-.user-menu {
-  position: relative;
-  min-width: 0;
-  margin-top: auto;
-}
-
-.user-button {
-  width: 100%;
-  min-height: var(--size-target);
-  color: var(--color-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.user-button:hover {
-  background: var(--color-bg);
-}
-
-.user-menu-icon {
-  flex: none;
-  margin-left: auto;
-  transform: rotate(-90deg);
-}
-
-.user-button[aria-expanded='true'] .user-menu-icon {
-  transform: rotate(90deg);
-}
-
-.user-menu-list {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 8px);
-  left: 0;
-  z-index: 30;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-panel);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
-}
-
-.user-menu-list .nav-link {
-  min-height: var(--size-target);
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.user-menu-list .nav-link .nav-icon {
-  width: 28px;
-  height: 28px;
-}
-
-.user-menu-list .nav-link.active .nav-arrow {
-  display: none;
-}
-
 .user-avatar {
   width: 36px;
   height: 36px;
@@ -830,7 +770,6 @@ a:hover {
   }
 
   .sidebar-collapsed .nav-link.active .nav-arrow,
-  .sidebar-collapsed .user-menu-icon,
   .sidebar-collapsed .menu-week {
     display: none;
   }
@@ -844,10 +783,6 @@ a:hover {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     padding: 8px 0;
-  }
-
-  .sidebar-collapsed .user-menu-list {
-    min-width: 0;
   }
 }
 
@@ -880,14 +815,6 @@ a:hover {
   .nav-expand,
   .nav-sub {
     display: none;
-  }
-
-  .user-menu-icon {
-    transform: rotate(90deg);
-  }
-
-  .user-button[aria-expanded='true'] .user-menu-icon {
-    transform: rotate(-90deg);
   }
 
   .nav-icon {
@@ -930,10 +857,6 @@ a:hover {
 
   .nav-item-row .nav-link {
     padding-right: 10px;
-  }
-
-  .user-menu {
-    margin: 0;
   }
 
   .user {
@@ -1147,8 +1070,6 @@ a:hover {
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    bottom: auto;
-    left: auto;
     z-index: 30;
     min-width: 180px;
     margin: 0;

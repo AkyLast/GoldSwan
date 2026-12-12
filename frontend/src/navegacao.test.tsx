@@ -36,16 +36,18 @@ describe('menu lateral: região e alvo', () => {
 })
 
 describe('navegação no computador', () => {
-  it('seis itens no menu e o usuário no rodapé como botão que abre o menu do usuário', () => {
+  it('seis itens no menu e o usuário no rodapé como cartão estático, sem botão nem seta', () => {
     setPhone(false)
     renderSidebar()
     expect(within(nav()).getAllByRole('link').map((a) => a.textContent)).toEqual([
       'Painel', 'Partidas', 'Aberturas', 'Treino', 'Dicas', 'Jogar',
     ])
-    const chip = screen.getByRole('button', { name: 'alice, Chess.com, mais telas e conta' })
-    expect(chip).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(chip)
-    expect(within(screen.getByRole('list', { name: 'Mais telas' })).getByRole('link', { name: 'Dicas' })).toHaveAttribute('href', '/dicas')
+    expect(screen.queryByRole('button', { name: /alice/ })).toBeNull()
+    const chip = document.querySelector('.sidebar .user')!
+    expect(chip).toHaveTextContent('alice')
+    expect(chip).toHaveTextContent('Chess.com')
+    expect(chip.tagName).toBe('DIV')
+    expect(chip.querySelector('svg, button, a')).toBeNull()
   })
 })
 
@@ -415,9 +417,12 @@ describe('menu lateral: cartões, ícones e grupos', () => {
     renderSidebar('/partidas')
     const toggle = screen.getByRole('button', { name: 'Mostrar as visões do treino' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).not.toHaveAttribute('aria-controls')
     expect(document.getElementById('nav-training-views')).toBeNull()
     fireEvent.click(toggle)
     expect(screen.getByRole('button', { name: 'Esconder as visões do treino' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Esconder as visões do treino' })).toHaveAttribute('aria-controls', 'nav-training-views')
+    expect(within(nav()).getByRole('link', { name: 'Treino' })).not.toHaveAttribute('aria-describedby')
     expect(within(document.getElementById('nav-training-views')!).getAllByRole('link')).toHaveLength(3)
     fireEvent.click(screen.getByRole('button', { name: 'Esconder as visões do treino' }))
     expect(document.getElementById('nav-training-views')).toBeNull()

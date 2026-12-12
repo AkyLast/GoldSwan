@@ -107,7 +107,7 @@ export function Sidebar({ user, streakEnabled = false }: { user: SidebarUser; st
       </nav>
 
       {!phone && <MenuStreak enabled={streakEnabled} />}
-      <UserMenu user={user} items={overflow} />
+      {phone ? <UserMenu user={user} items={overflow} /> : <UserPill user={user} />}
     </aside>
   )
 }
@@ -121,7 +121,7 @@ function TrainingItem({ item }: { item: NavItem }) {
   return (
     <div className={onTraining ? 'nav-item nav-item-active' : 'nav-item'}>
       <div className="nav-item-row">
-        <NavLink to={item.to} className="nav-link" aria-describedby={undefined}>
+        <NavLink to={item.to} className="nav-link">
           <MenuIcon name={item.icon} />
           <span className="nav-label">{item.label}</span>
         </NavLink>
@@ -129,7 +129,7 @@ function TrainingItem({ item }: { item: NavItem }) {
           type="button"
           className="nav-expand"
           aria-expanded={open}
-          aria-controls="nav-training-views"
+          aria-controls={open ? 'nav-training-views' : undefined}
           aria-label={open ? 'Esconder as visões do treino' : 'Mostrar as visões do treino'}
           title={open ? 'Esconder as visões do treino' : 'Mostrar as visões do treino'}
           onClick={() => setChoice({ pathname, open: !open })}
@@ -196,6 +196,14 @@ function UserContent({ user }: { user: SidebarUser }) {
         {user.detail && <div className="support">{user.detail}</div>}
       </div>
     </>
+  )
+}
+
+function UserPill({ user }: { user: SidebarUser }) {
+  return (
+    <div className="user">
+      <UserContent user={user} />
+    </div>
   )
 }
 
