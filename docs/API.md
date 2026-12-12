@@ -4037,7 +4037,7 @@ Como o front sabe que a precisão está pendente: `accuracy: null` numa partida 
 
 # Etapa 11 — Análise profunda sob demanda
 
-**Status: contrato aprovado com ajustes (revisão do Crivo), em implementação.** Acrescenta três rotas (`POST`, `GET` e `DELETE` em `/api/analysis/deep`), sete
+**Status: implementado no back (contrato aprovado com ajustes pelo Crivo); código em revisão, front por fazer.** Acrescenta três rotas (`POST`, `GET` e `DELETE` em `/api/analysis/deep`), sete
 variáveis do `.env` (`ENGINE_DEEP_*`), um segundo serviço de motor e um teto de 1 MB para o corpo das requisições. **Não há migração**: o cache
 `position_evals` da etapa 8 já guarda o que é preciso. As únicas mudanças no que já existe são o teto do corpo e a exceção de gravação de busca truncada
 descrita em "Cache".
@@ -4420,7 +4420,7 @@ profundidades `d` e `d-1`, com `lowerbound`/`upperbound` só na linha em busca).
 | `test_real_cancelada_grava_e_nao_encolhe` (real) | gravação da cancelada e a regra "nunca encolhe" |
 | `test_real_desligar_nao_deixa_processo` (real) | `stop` e desligamento com o Stockfish instalado |
 
-`tests/test_contrato_rotas.py` lista as três rotas em `NAO_IMPLEMENTADAS` até o código chegar; a fase de código as tira de lá.
+`tests/test_contrato_rotas.py` confere as três rotas contra o app (nenhuma fica em `NAO_IMPLEMENTADAS`).
 
 ## Em aberto / decisões
 
