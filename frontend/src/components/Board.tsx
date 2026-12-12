@@ -47,6 +47,7 @@ const ARROW_COLOR: Record<BoardArrow['role'], string> = {
 
 export const ARROW_OPACITY = 0.9
 export const DIMMED_ARROW_SHARE = 30
+export const PLAYED_ARROW_SHARE = 84
 
 const ARROW_OPTIONS = {
   colors: { default: '#ffaa00', shift: '#4caf50', ctrl: '#f44336', alt: '#9c27b0', meta: '#fbbf24' },
@@ -62,8 +63,10 @@ const ARROW_OPTIONS = {
   arrowStartOffset: 0,
 }
 
-const arrowColor = (item: BoardArrow) =>
-  item.dimmed ? `color-mix(in srgb, ${ARROW_COLOR[item.role]} ${DIMMED_ARROW_SHARE}%, transparent)` : ARROW_COLOR[item.role]
+function arrowColor({ role, dimmed }: BoardArrow): string {
+  const share = dimmed ? DIMMED_ARROW_SHARE : role === 'played' ? PLAYED_ARROW_SHARE : 100
+  return share === 100 ? ARROW_COLOR[role] : `color-mix(in srgb, ${ARROW_COLOR[role]} ${share}%, transparent)`
+}
 
 /** Posição da casa em porcentagem do tabuleiro (canto superior esquerdo), nas duas orientações. */
 export function squarePosition(square: string, orientation: Color): { left: number; top: number } {

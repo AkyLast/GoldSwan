@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Chessboard } from 'react-chessboard'
 import { best, evals, ready, renderTree, stubTreeApi, treeMove, treePosition, unavailable } from './test/arvoreMotor'
+import { PLAYED_ARROW_SHARE } from './components/Board'
 import { engineMoveList, mostPlayed, treeArrowLegend, treeArrows } from './treeArrows'
 
 vi.mock('react-chessboard', () => {
@@ -21,6 +22,8 @@ afterEach(() => {
 })
 
 const lastArrows = () => (((Chessboard as any).calls as any[]).at(-1).arrows as { startSquare: string; endSquare: string; color: string }[])
+const BLUE = `color-mix(in srgb, var(--color-arrow-played) ${PLAYED_ARROW_SHARE}%, transparent)`
+const isDimmed = (arrow: { color: string }) => arrow.color.includes(' 30%')
 const squares = () => lastArrows().map((arrow) => `${arrow.startSquare}${arrow.endSquare}`)
 
 const MOVES = [
@@ -48,9 +51,9 @@ describe('Árvore: setas dos lances da posição', () => {
       'var(--color-arrow-best)',
       'var(--color-arrow-best)',
       'var(--color-arrow-best)',
-      'var(--color-arrow-played)',
-      'var(--color-arrow-played)',
-      'var(--color-arrow-played)',
+      BLUE,
+      BLUE,
+      BLUE,
     ])
   })
 
@@ -129,7 +132,7 @@ describe('Árvore: setas dos lances da posição', () => {
     await screen.findByRole('list', { name: 'Melhores lances do motor' })
     expect(squares()).toEqual(['e2e4', 'd2d4', 'g1f3'])
     expect(lastArrows()[0].color).toBe('var(--color-arrow-best)')
-    expect(lastArrows()[1].color).toBe('var(--color-arrow-played)')
+    expect(lastArrows()[1].color).toBe(BLUE)
   })
 
   it('focar ou passar o mouse num lance da tabela destaca a seta dele e esmaece as outras', async () => {
@@ -138,12 +141,12 @@ describe('Árvore: setas dos lances da posição', () => {
     await screen.findByRole('list', { name: 'Melhores lances do motor' })
     const row = within(screen.getByRole('table', { name: 'Lances jogados' })).getByRole('row', { name: /1\. d4/ })
     fireEvent.focus(within(row).getByRole('button', { name: '1. d4' }))
-    const dimmed = lastArrows().filter((arrow) => arrow.color.startsWith('color-mix'))
+    const dimmed = lastArrows().filter(isDimmed)
     expect(lastArrows()).toHaveLength(6)
     expect(dimmed).toHaveLength(5)
-    expect(lastArrows().find((arrow) => !arrow.color.startsWith('color-mix'))).toMatchObject({ startSquare: 'd2', endSquare: 'd4' })
+    expect(lastArrows().find((arrow) => !isDimmed(arrow))).toMatchObject({ startSquare: 'd2', endSquare: 'd4' })
     fireEvent.blur(within(row).getByRole('button', { name: '1. d4' }))
-    expect(lastArrows().some((arrow) => arrow.color.startsWith('color-mix'))).toBe(false)
+    expect(lastArrows().some(isDimmed)).toBe(false)
   })
 
   it('focar um lance do cartão do motor destaca a seta dele', async () => {
@@ -151,9 +154,9 @@ describe('Árvore: setas dos lances da posição', () => {
     renderTree()
     const list = await screen.findByRole('list', { name: 'Melhores lances do motor' })
     fireEvent.mouseEnter(within(list).getAllByRole('listitem')[1])
-    expect(lastArrows().find((arrow) => !arrow.color.startsWith('color-mix'))).toMatchObject({ startSquare: 'g2', endSquare: 'g3' })
+    expect(lastArrows().find((arrow) => !isDimmed(arrow))).toMatchObject({ startSquare: 'g2', endSquare: 'g3' })
     fireEvent.mouseLeave(within(list).getAllByRole('listitem')[1])
-    expect(lastArrows().some((arrow) => arrow.color.startsWith('color-mix'))).toBe(false)
+    expect(lastArrows().some(isDimmed)).toBe(false)
   })
 })
 
