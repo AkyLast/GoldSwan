@@ -2918,6 +2918,7 @@ chat (14), preempção de uma busca longa por outra mais urgente (ver abaixo), u
 
 **Conhecido e deixado para a etapa 11:** com 1 processo e sem preempção, uma análise profunda de 20 s atrasa a barra por até esse tempo. Duas saídas: `ENGINE_INTERACTIVE_WORKERS=2`
 (o segundo processo só existe enquanto é usado) ou interromper a busca de prioridade menor (`cancel` e refazer). A base já oferece `priority`, `cancel` e `submit` para qualquer uma.
+Decidido na etapa 11: processo próprio para a análise profunda (ver "Etapa 11").
 
 
 ---
@@ -4029,3 +4030,357 @@ Como o front sabe que a precisão está pendente: `accuracy: null` numa partida 
 - **`GameItem` e `GameDetailItem`:** `GameDetailItem` herda `GameItem` e hoje acrescenta `accuracy`; ao mover o campo para `GameItem`, o detalhe precisa continuar enchendo com o valor calculado (e não o guardado) sem passar o campo duas vezes.
 - **Ordem da subida:** a thread só roda depois da migração; entre a `0009` e o fim da recontagem a lista responde com `accuracy: null` e `running`. É o mesmo comportamento das classes na `0008`.
 - **v1 mostrada na lista:** é decisão técnica (igualdade com o detalhe); o dono pode preferir esconder; ver a decisão em aberto 1.
+
+---
+
+# Etapa 11 — Análise profunda sob demanda
+
+**Status: contrato (fase 1), sem código.** Acrescenta três rotas (`POST`, `GET` e `DELETE` em `/api/analysis/deep`), sete variáveis do `.env`
+(`ENGINE_DEEP_*`) e um segundo serviço de motor. **Não há migração**: o cache `position_evals` da etapa 8 já guarda o que é preciso.
+Nenhuma rota, campo ou regra das etapas 1 a 10.1 muda.
+
+## Ideia em uma frase
+
+O botão "Análise profunda" (revisão, árvore e puzzle já resolvido) manda a posição, recebe um id e acompanha, por polling, de 3 a 5 variantes
+com avaliação, chance de vitória e perda, que vão ficando mais fundas; um Stockfish **só para isso** faz a busca, sem tocar na barra nem na fila.
+
+## Decisões e por quê
+
+| Decisão | Por quê |
+|---|---|
+| Processo Stockfish **próprio** da análise profunda, **um só**, com fila própria de 2 | Há 1 motor interativo e a barra e a tabela da árvore dependem dele. Uma busca de dezenas de segundos nele as travaria. Fatiar ou interromper a busca (preempção) perderia o trabalho feito (`ucinewgame` e tabela de transposição) e complicaria o serviço da etapa 8. Um processo à parte não toca em nada do que existe. |
+| `nice` próprio, `ENGINE_DEEP_NICE` = 5 | Ordem de CPU quando há disputa: interativo (0) > profunda (5) > fila e puzzles (10). |
+| A posição entra como **`fen` no corpo** do `POST`, e só assim | As três telas já têm a FEN da posição mostrada (inclusive ao percorrer uma variante, que não é lance de partida nenhuma). `line` e (partida, lance) seriam três validações e três jogos de teste para o mesmo resultado, e não protegeriam mais o puzzle: a mesma posição sai por qualquer uma das três, então a proteção é **pela posição**. No corpo, a FEN não vai a URL nem a log de acesso. Como na etapa 8, **sem histórico**: repetição e regra dos 50 lances não entram (é a chave do cache). |
+| Resposta por **polling** com id | Mesmo jeito das etapas 8 e 10; sem WebSocket. O id só existe na memória do servidor. |
+| Só se publica **iteração completa** (todas as variantes na mesma profundidade) | A perda compara duas avaliações, e a regra da etapa 10 vale aqui: os dois termos saem da mesma busca e da mesma profundidade. |
+| Avaliação **das brancas**, como `moves` e `/api/engine/eval` (ADR-003) | O front reaproveita o tipo de linha (`EngineLine`) e a barra que já usa. Na árvore, que mostra o ponto de vista do usuário, o front inverte quando `color` é `black` (`cp`, `mate`: sinal trocado; chance: `100 - valor`). |
+| Sem FEN por passo da variante | O front já tem `chess.js`: aplica a `pv` em UCI a partir de `fen`. Mandar até 60 FENs por resposta, a cada segundo, não compensa. |
+
+## Parâmetros e limites (item 2.2)
+
+| Parâmetro | Onde | Faixa | Padrão |
+|---|---|---|---|
+| `depth` | corpo do `POST` (opcional) | 20 a 24 | `ENGINE_DEEP_DEPTH` |
+| `multipv` | corpo do `POST` (opcional) | 3 a 5 | `ENGINE_DEEP_MULTIPV` |
+| tempo máximo por consulta | só no `.env` | 10 a 600 s | `ENGINE_DEEP_TIME_LIMIT` |
+| variantes por linha | fixo | até **12** meios-lances | — |
+| buscas simultâneas | fixo | **1** | — |
+| esperando na fila | `.env` | 0 a 8 | 2 |
+| buscas novas aceitas | fixo | **30 por minuto** | — |
+| abandono (ninguém consulta) | fixo | **15 s** | — |
+| resultado terminado guardado | fixo | 10 min, até 32 | — |
+| processo parado | fixo | fecha após 60 s sem trabalho | — |
+
+| Variável (`.env`) | Padrão | Faixa |
+|---|---|---|
+| `ENGINE_DEEP_DEPTH` | 20 | 20 a 24 |
+| `ENGINE_DEEP_MULTIPV` | 3 | 3 a 5 |
+| `ENGINE_DEEP_TIME_LIMIT` | 120 | 10 a 600 |
+| `ENGINE_DEEP_HASH_MB` | 128 | 16 a 1024 |
+| `ENGINE_DEEP_THREADS` | 1 | 1 a 4 |
+| `ENGINE_DEEP_NICE` | 5 | 0 a 19 |
+| `ENGINE_DEEP_QUEUE` | 2 | 0 a 8 |
+
+Valor inválido derruba a subida com mensagem clara, como as demais (`read_int`). Entram em `.env.example`, `README.md` e `config.py`.
+Memória de hash total passa a `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_WORKERS × ENGINE_INTERACTIVE_HASH_MB + ENGINE_DEEP_HASH_MB` (padrão 448 MB).
+
+**Tempo estourado:** a busca recebe `stop` e o trabalho termina `done` com `partial: true`, com as variantes da última iteração completa (`depth` menor que
+`requested_depth`). Não é erro. Se nenhuma iteração se completou (motor muito lento), termina `failed` com `engine_failed`.
+
+## Rotas (item 2.1)
+
+Nenhuma exige `CHESSCOM_USERNAME`. Todas respondem com `Cache-Control: no-store` e passam pela proteção de "Segurança da API".
+
+| Rota | Para quê | Sucesso |
+|---|---|---|
+| `POST /api/analysis/deep` | pede a análise (ou reencontra a mesma) | `200` com o objeto da análise |
+| `GET /api/analysis/deep/{id}` | estado e resultado parcial (renova o prazo de abandono) | `200` com o objeto |
+| `DELETE /api/analysis/deep/{id}` | cancela | `204`, sem corpo |
+
+Corpo do `POST` (`application/json`):
+
+| Campo | Tipo | Obrigatório | Significado |
+|---|---|---|---|
+| `fen` | texto, até 100 caracteres | sim | a posição (FEN completa ou as 4 primeiras partes) |
+| `depth` | inteiro 20 a 24 | não | profundidade |
+| `multipv` | inteiro 3 a 5 | não | número de variantes |
+| `today` | `AAAA-MM-DD` | não | o "hoje" local, só para a regra do puzzle vencido (mesma validação das outras rotas) |
+
+`GET` aceita `?today=` com a mesma regra. `{id}` é um texto aleatório de até 32 caracteres, sem relação com a posição.
+
+```json
+{ "fen": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3", "depth": 22, "multipv": 3 }
+```
+
+## O objeto da análise (item 2.3)
+
+`POST` e `GET` devolvem **o mesmo formato**. Recém-pedida, na fila:
+
+```json
+{
+  "id": "q3JvK8mTn0aWc2Rf",
+  "status": "queued",
+  "partial": false,
+  "fen": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1",
+  "epd": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -",
+  "turn": "black",
+  "requested_depth": 22,
+  "requested_multipv": 3,
+  "depth": 0,
+  "source": "engine",
+  "engine": "Stockfish 16",
+  "terminal": null,
+  "queue_position": 1,
+  "elapsed_ms": 0,
+  "time_limit_ms": 120000,
+  "lines": [],
+  "error": null,
+  "retry_after_ms": 1000
+}
+```
+
+Rodando, já com um resultado parcial (as linhas têm o formato final; aqui os valores são ilustrativos):
+
+```json
+{
+  "id": "q3JvK8mTn0aWc2Rf",
+  "status": "running",
+  "partial": true,
+  "fen": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 1",
+  "epd": "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -",
+  "turn": "black",
+  "requested_depth": 22,
+  "requested_multipv": 3,
+  "depth": 18,
+  "source": "engine",
+  "engine": "Stockfish 16",
+  "terminal": null,
+  "queue_position": null,
+  "elapsed_ms": 4200,
+  "time_limit_ms": 120000,
+  "lines": [
+    { "rank": 1, "eval": { "cp": 25, "mate": null }, "white_win_chance": 52.3, "loss": 0.0,
+      "move": { "uci": "a7a6", "san": "a6" },
+      "pv": [ { "uci": "a7a6", "san": "a6" }, { "uci": "b5a4", "san": "Ba4" }, { "uci": "g8f6", "san": "Nf6" }, { "uci": "e1g1", "san": "O-O" },
+              { "uci": "f8e7", "san": "Be7" }, { "uci": "f1e1", "san": "Re1" }, { "uci": "b7b5", "san": "b5" }, { "uci": "a4b3", "san": "Bb3" },
+              { "uci": "d7d6", "san": "d6" }, { "uci": "c2c3", "san": "c3" } ] },
+    { "rank": 2, "eval": { "cp": 28, "mate": null }, "white_win_chance": 52.6, "loss": 0.3,
+      "move": { "uci": "g8f6", "san": "Nf6" },
+      "pv": [ { "uci": "g8f6", "san": "Nf6" }, { "uci": "e1g1", "san": "O-O" }, { "uci": "f6e4", "san": "Nxe4" }, { "uci": "d2d4", "san": "d4" },
+              { "uci": "e4d6", "san": "Nd6" }, { "uci": "b5c6", "san": "Bxc6" }, { "uci": "d7c6", "san": "dxc6" }, { "uci": "d4e5", "san": "dxe5" },
+              { "uci": "d6f5", "san": "Nf5" }, { "uci": "d1d8", "san": "Qxd8+" } ] },
+    { "rank": 3, "eval": { "cp": 45, "mate": null }, "white_win_chance": 54.1, "loss": 1.8,
+      "move": { "uci": "f8c5", "san": "Bc5" },
+      "pv": [ { "uci": "f8c5", "san": "Bc5" }, { "uci": "c2c3", "san": "c3" }, { "uci": "g8f6", "san": "Nf6" }, { "uci": "e1g1", "san": "O-O" },
+              { "uci": "e8g8", "san": "O-O" }, { "uci": "d2d4", "san": "d4" }, { "uci": "c5b6", "san": "Bb6" }, { "uci": "f1e1", "san": "Re1" },
+              { "uci": "d7d6", "san": "d6" }, { "uci": "h2h3", "san": "h3" } ] }
+  ],
+  "error": null,
+  "retry_after_ms": 1000
+}
+```
+
+Terminada: o mesmo objeto com `"status": "done"`, `"partial": false`, `depth` ≥ `requested_depth` e **sem** `retry_after_ms`.
+
+| Campo | Significado |
+|---|---|
+| `status` | `queued`, `running`, `done`, `cancelled` ou `failed`. Só `queued` e `running` pedem nova consulta |
+| `partial` | `true` quando há linhas e `depth < requested_depth` (rodando, parada pelo tempo ou cancelada) |
+| `fen`, `epd`, `turn` | a posição canônica (relógios zerados; en passant só se legal) e quem joga nela |
+| `depth` | profundidade das `lines`; `0` enquanto não há nenhuma (e em posição terminal). É o **progresso**: `depth` de `requested_depth` |
+| `source` | `cache` (nada rodou), `engine` ou `rules` (posição terminal) |
+| `engine` | versão do motor; `null` se `rules` |
+| `terminal` | `null`, `checkmate` ou `stalemate` |
+| `queue_position` | 1 = a próxima; `null` fora de `queued` |
+| `elapsed_ms`, `time_limit_ms` | tempo de motor gasto e o teto (`elapsed_ms` é `0` em `cache` e `rules`) |
+| `lines` | até `requested_multipv` variantes, da melhor para a pior, primeiros lances distintos. **`rank` é o número da lista e da seta** |
+| `lines[].eval` | `{ cp, mate }` das **brancas**, exatamente um nulo. `mate` positivo: as brancas dão mate em N lances, **contados a partir da posição analisada**; negativo: as pretas |
+| `lines[].white_win_chance` | 0 a 100, uma casa, `100 / (1 + exp(−0,00368208 · cp))`; mate: 100 ou 0 |
+| `lines[].loss` | pontos de chance de vitória que **quem joga na posição** perde com esta linha em vez da 1ª: `max(0, chance_da_1ª − chance_desta)`, com as chances sem arredondar e uma casa no fim. A 1ª tem `0.0` |
+| `lines[].move`, `lines[].pv` | o primeiro lance (igual a `pv[0]`) e a variante, em UCI e SAN, **até 12 meios-lances**. Normalmente de 8 a 12; pode vir **mais curta** (mate, empate, motor ou cache com linha curta, ou a regra do puzzle) |
+| `error` | `null`, ou `{ "code", "message" }` quando `failed` |
+
+**Casos de borda:**
+
+- **Menos lances legais que `multipv`:** `lines` tem um item por lance legal; `partial` continua falando só de profundidade.
+- **Posição terminal:** o `POST` já responde `done`, sem motor, sem fila e sem contar na taxa:
+  ```json
+  { "id": "Wm1c0pQe7ZtB4yHd", "status": "done", "partial": false, "fen": "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "epd": "7k/5Q2/6K1/8/8/8/8/8 b - -",
+    "turn": "black", "requested_depth": 22, "requested_multipv": 3, "depth": 0, "source": "rules", "engine": null, "terminal": "stalemate",
+    "queue_position": null, "elapsed_ms": 0, "time_limit_ms": 120000, "lines": [], "error": null }
+  ```
+- **Mate:** em `6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1` a 1ª linha é `{ "rank": 1, "eval": { "cp": null, "mate": 1 }, "white_win_chance": 100.0, "loss": 0.0, "move": { "uci": "d1d8", "san": "Rd8#" }, "pv": [ { "uci": "d1d8", "san": "Rd8#" } ] }` e uma 2ª linha com `cp` 610 tem `white_win_chance: 90.4` e `loss: 9.6`.
+
+## Concorrência, fila e memória (item 2.4)
+
+`DeepAnalysisService`, separado do `EngineService`: uma thread dona de **um** processo (`ENGINE_DEEP_THREADS`, `ENGINE_DEEP_HASH_MB`, `ENGINE_DEEP_NICE`, nascido com
+`nice -n`, como os motores de fundo). Divide com o resto só a CPU e o cache.
+
+| Consumidor | Processos | `nice` | Quando |
+|---|---|---|---|
+| Interativo (barra, árvore) | 1 | 0 | enquanto alguém espera |
+| **Análise profunda** | **1** | **5** | enquanto há pedido |
+| Fila de análise e puzzles | 2 + 1 | 10 | enquanto há partidas |
+
+- **Pior caso:** 5 processos em 4 núcleos; o `nice` decide quem cede. Só **um núcleo** vai para a análise profunda (com `Threads` 1).
+- **Memória:** o processo só existe enquanto é usado e nos 60 s seguintes. Pico medido: ~260 MB residentes com `Hash` 128 (ver "Custos medidos").
+- **Fila:** 1 rodando e até `ENGINE_DEEP_QUEUE` (2) esperando, **em ordem de chegada**, sem expulsar ninguém.
+- **Segundo pedido diferente:** entra na fila (`queued`, `queue_position: 1`). Fila cheia: `429 deep_queue_full`, nada é enfileirado.
+- **Pedido igual** (mesma posição, `depth` e `multipv`) a um que está `queued`, `running` ou `done`: devolve **o mesmo id**, sem nova busca.
+  `cancelled` e `failed` não são reaproveitados. Consequência: duas abas na mesma posição dividem o id, e o cancelamento de uma vale para a outra
+  (que vê `cancelled` e pode pedir de novo).
+- **Taxa:** no máximo 30 **buscas novas** por minuto (acerto de cache, pedido repetido e posição terminal não contam): `429 deep_rate_limited`, com `Retry-After`.
+
+## Cancelamento, abandono e reinício (item 2.5)
+
+| Situação | O que acontece |
+|---|---|
+| `DELETE` de um pedido na fila | sai da fila; nenhum motor abre por ele |
+| `DELETE` de um pedido rodando | o motor recebe `stop` (UCI) na hora; o `GET` seguinte mostra `cancelled` com a última iteração completa |
+| `DELETE` de um já terminado | nada muda; `204` |
+| `DELETE`/`GET` de id desconhecido | `404 analysis_not_found` |
+| Ninguém consulta por 15 s (aba fechada, navegou) | como um `DELETE`. O front **deve** mandar o `DELETE` ao sair da posição; o prazo é a rede de segurança |
+| Motor trava (mudo 5 s além do limite) | é morto e conta como queda |
+| Motor cai | processo novo e a busca recomeça **uma vez** (as linhas já publicadas ficam até a nova busca passar delas). Cair de novo: `failed` com `engine_failed` |
+| Desligar o app | cancela a fila, `stop` na busca e fecha o processo; nenhum Stockfish sobra |
+| Reiniciar o servidor | os ids somem (`404`); o front faz o `POST` de novo, e o que foi gravado no cache volta na hora |
+| Resultado terminado | guardado 10 min (até 32); depois `404`, e um novo `POST` lê o cache |
+
+## Cache (item 2.6)
+
+Reaproveita `position_evals` **sem migração**: o esquema da `0006` é `(epd, depth, rank, engine_version)` com `pv_uci` de até 16 meios-lances, sem limite de
+`rank` nem de `depth`, então `MultiPV` 5 e profundidade 24 cabem como estão. A `0010` **não** é usada.
+
+- **Acerto:** a regra da etapa 8 (`depth` guardado ≥ o pedido, com todas as `rank` de 1 até `min(multipv, lances legais)`; vale o maior). O `POST` já responde `done`,
+  `source: "cache"`, sem fila nem motor.
+- **Gravação:** ao fim da busca (completa, parada pelo tempo, cancelada ou abandonada), grava **a última iteração completa** se ela tem `depth` ≥ 20.
+  Busca que caiu não grava. Diferente da etapa 8 (lá a cancelada não grava): aqui cada iteração completa é um resultado inteiro. A regra "um conjunto vem de uma busca só e nunca encolhe" não muda.
+- **Parada pelo tempo não serve um pedido mais fundo do que o alcançado:** por isso o resultado parcial fica guardado na memória (10 min) e o mesmo pedido o
+  reencontra em vez de rodar outra vez para parar no mesmo lugar.
+- **Efeito nas outras telas:** a barra e a árvore passam a achar no cache essas avaliações mais fundas (elas já aceitam profundidade maior). Os filhos da árvore
+  usam profundidade exata e não mudam.
+- Erro do banco não derruba a análise (como na etapa 8).
+
+## Puzzle não resolvido (item 2.7)
+
+A análise profunda **não** pode entregar a solução de um puzzle pendente. A regra é **pela posição**, então vale venha a FEN de que tela vier.
+
+- **Posição protegida:** a de um puzzle `ready` do usuário configurado (os mesmos que a API de puzzles mostra) que ainda **não foi liberado**. Compara-se só a
+  **disposição das peças e a vez** (os dois primeiros campos da FEN): mudar roque, en passant ou contadores não contorna.
+- **Liberado:** a tentativa **mais recente** do puzzle é acerto ou "ver solução" **e** ele não está vencido (`due_on > today`). Assim, errar não libera (a tela
+  deixa tentar de novo), e um puzzle que venceu para revisão volta a ficar protegido até ser respondido.
+- **No `POST` e em cada `GET`** (o puzzle pode nascer ou vencer depois do pedido): `409 puzzle_unsolved`, sem linhas, nada enfileirado. O `DELETE` não devolve corpo.
+- **Variantes que passam por uma posição protegida** (ex.: a análise do lance anterior ao puzzle) são **cortadas antes do lance feito a partir dela**: a solução
+  nunca aparece no meio de uma linha. A avaliação continua.
+- Sem `CHESSCOM_USERNAME` não há puzzles e nada é bloqueado. Puzzle que a geração ainda não criou não está protegido.
+- **Limite honesto:** isto evita o spoiler **desta** rota. A revisão da partida (`best`), a árvore e `/api/engine/eval` já mostram o melhor lance de qualquer
+  posição; fechar essas não é desta etapa.
+
+## Erros desta etapa
+
+| HTTP | `code` | Quando | `message` |
+|---|---|---|---|
+| 404 | `analysis_not_found` | id desconhecido ou expirado | "Análise não encontrada. Peça de novo." |
+| 409 | `puzzle_unsolved` | posição de puzzle pendente | "Resolva o puzzle desta posição antes de pedir a análise profunda." |
+| 422 | `invalid_parameter` | corpo ausente ou que não é JSON; `fen` ausente ou com mais de 100 caracteres; `depth`, `multipv` ou `today` fora da faixa | a padrão, só com o nome do campo |
+| 422 | `invalid_fen` | a FEN não se lê ou a posição é ilegal | como na etapa 8 |
+| 429 | `deep_queue_full` | fila cheia | "Já há análises profundas na fila. Cancele uma ou espere terminar." |
+| 429 | `deep_rate_limited` | mais de 30 buscas novas em 1 min | "Muitos pedidos de análise. Espere um pouco." |
+| 503 | `engine_not_found` | o Stockfish não abre (no `POST`) | a da etapa 2 |
+
+Motor que cai **durante** a busca não é erro HTTP: é `status: "failed"` com `error.code: "engine_failed"` (ou `engine_not_found`).
+
+## Privacidade e segurança (item 2.8)
+
+- A FEN vai **no corpo** e volta no corpo: nunca em URL, log de acesso ou mensagem de erro (FEN lida com `parse_position`, mensagens fixas; nunca `parse_uci`
+  nem exceção de biblioteca na resposta). Log do app: só `depth`, `multipv`, resultado e duração.
+- Os filtros `HideFen` e `hide_parameters` da etapa 8 já cobrem o motor novo. O nginx não muda (a URL não leva posição).
+- Sem login: a CPU é limitada por construção (1 processo, 1 núcleo, tempo máximo, fila de 2, 30 buscas novas por minuto) e outros sites levam `403`
+  (mesma proteção de origem e `Host`).
+- Nada daqui abre conexão de rede nem vai ao LLM.
+
+## O que o front precisa (item 2.9)
+
+1. **Botão** "Análise profunda" na revisão da partida, na árvore e no puzzle **depois** de acerto ou "ver solução". `POST` com o `fen` da posição mostrada, sem
+   `depth` nem `multipv` na primeira vez (os padrões voltam em `requested_*`, para iniciar os controles: profundidade 20 a 24, variantes 3 a 5).
+2. **Polling:** enquanto `status` for `queued` ou `running`, `GET` depois de `retry_after_ms`. Não há prazo do lado do front: o servidor termina pelo tempo máximo.
+3. **Sair:** ao mudar de posição, fechar o painel ou desmontar a tela, `DELETE` (em `pagehide`, `fetch` com `keepalive`).
+4. **Lista:** `rank`, chip da avaliação (`eval`), `white_win_chance`, `loss` e a `pv` em SAN. **Setas:** `lines[i].move` (casas tiradas do UCI), com o número `rank`.
+5. **Percorrer a linha:** partir de `fen` e aplicar `pv[0..n].uci` no `chess.js`; avançar e voltar só mexem nesse índice, **sem** novo pedido ao motor.
+   A barra mostra o `eval` da **variante escolhida** (o mesmo em todos os passos); ao sair da variante, volta à barra da posição.
+6. **Rótulos:** "Profunda · profundidade N" (`depth`) para este painel e "Rápida" para o que já existe (avaliação da partida, profundidade 12; barra, 14).
+   Com `partial`, mostrar "resultado parcial" junto da profundidade.
+7. A ordem das linhas **pode mudar** entre uma resposta e outra (a 2ª vira a 1ª quando a busca aprofunda): se o usuário está percorrendo uma linha,
+   fixe-a pelo `move.uci`, não pelo `rank`, ou pare de atualizar a lista enquanto ele percorre.
+
+## Custos medidos (item 2.10)
+
+Stockfish 16 instalado, **1 processo**, `Threads` 1, `Hash` 128, `nice` 5, 4 núcleos, limite de 300 s; posições de teste fixas; **uma rodada por linha**.
+A máquina não estava parada: havia um QA de navegador e outros programas (carga de 1 minuto entre 3,1 e 4,1). Cada tempo é o instante, dentro de uma
+busca até a profundidade 24, em que todas as variantes completaram 20, 22 e 24 (com `Threads` 1 o aprofundamento é o mesmo de uma busca que para ali).
+
+| Posição | MultiPV | d20 | d22 | d24 |
+|---|---|---|---|---|
+| abertura (Ruy Lopez, lance 3) | 3 | 14,1 s | 29,8 s | 45,7 s |
+| meio-jogo tático ("Kiwipete") | 3 | 16,8 s | 32,9 s | 52,2 s |
+| final de torres | 3 | 5,6 s | 6,6 s | 8,7 s |
+| abertura | 5 | 23,0 s | 36,8 s | **72,6 s** |
+| meio-jogo tático | 5 | 15,7 s | 33,6 s | 59,8 s |
+| final de torres | 5 | 4,9 s | 6,3 s | 11,6 s |
+
+- **Memória:** pico de 261 MB residentes por processo com `Hash` 128 (bem mais que os ~50 MB além do hash estimados na etapa 8).
+- **Comprimento das variantes:** das 72 linhas observadas nos marcos, 71 tinham 14 meios-lances ou mais e 1 tinha só 2.
+- **Ruído:** uma primeira tentativa, descartada por erro do script de medição e rodada com carga perto de 7, deu 20,1 / 38,7 / 49,9 s na abertura com MultiPV 3.
+  Trate os números como ordem de grandeza.
+- **Não medido:** a latência da barra com a análise profunda rodando (pedia 2 processos), `Threads` maior que 1 e o Docker.
+
+**Padrões propostos:** profundidade **20** (5 a 23 s), MultiPV **3**, tempo máximo **120 s** (cobre o pior caso medido, 73 s, com folga para a máquina ocupada).
+
+**Regra para o código, achada ao medir:** montar a iteração completa a partir das linhas que o motor manda, uma a uma, e não do `analysis.multipv` agregado
+do python-chess, que pode já ter avançado quando é lido (a primeira versão do script perdeu um marco assim).
+
+## Testes do contrato (item 2.11; nomes e o que provam)
+
+Motor falso, sem rede, salvo os marcados "real".
+
+| Teste | Prova |
+|---|---|
+| `test_post_devolve_id_e_termina_com_tres_variantes` | o caminho feliz e o formato do objeto |
+| `test_parametros_fora_da_faixa_dao_422_sem_fen_na_mensagem` | limites de `depth`, `multipv`, `today`, `fen` longa ou ilegal |
+| `test_pedido_repetido_nao_roda_o_motor` | mesmo id na fila, rodando e terminado |
+| `test_dez_pedidos_iguais_ao_mesmo_tempo_viram_uma_busca` | corrida na criação do id |
+| `test_cache_mais_fundo_responde_sem_motor` | `depth` maior e `multipv` 5 guardado servem um pedido de 3; menor não serve |
+| `test_so_publica_iteracao_completa` | profundidades misturadas e `lowerbound`/`upperbound` não entram |
+| `test_perda_usa_as_linhas_da_mesma_busca_e_quem_joga` | conta com as pretas na vez, sem arredondar antes |
+| `test_mate_terminal_e_menos_lances_que_multipv` | casos de borda |
+| `test_variante_cortada_em_12_e_em_san` | formato da `pv` |
+| `test_tempo_estourado_marca_partial_e_grava_o_que_completou` | limite de tempo e gravação no cache |
+| `test_cancelar_rodando_manda_stop` | o motor é interrompido de verdade |
+| `test_cancelar_na_fila_nao_abre_motor` | cancelamento antes de rodar |
+| `test_abandono_sem_consulta_para_o_motor` | aba fechada (relógio falso) |
+| `test_segundo_pedido_espera_e_o_quarto_leva_429` | fila, ordem de chegada e `deep_queue_full` |
+| `test_limite_de_buscas_por_minuto` | `deep_rate_limited`; cache e repetido não contam |
+| `test_analise_profunda_presa_nao_trava_a_barra` | com o motor profundo trancado, `/api/engine/eval` responde `ready` |
+| `test_analise_profunda_nao_usa_a_fila_de_analise` | convivência com a fila de partidas |
+| `test_queda_refaz_uma_vez_e_duas_falham` | queda do motor e novo `POST` depois de `failed` |
+| `test_motor_ausente_503_e_o_resto_funciona` | sem Stockfish |
+| `test_id_desconhecido_ou_expirado_404` | reinício e expiração |
+| `test_desligar_fecha_o_processo` | nenhum processo sobra |
+| `test_puzzle_pendente_409_por_qualquer_fen_da_posicao` | roque, en passant e contadores trocados não contornam |
+| `test_puzzle_liberado_por_acerto_ou_desistencia_e_nao_por_erro` | a regra de liberação, inclusive vencido |
+| `test_variante_que_passa_por_puzzle_pendente_e_cortada` | vazamento pelo lance anterior |
+| `test_puzzle_criado_depois_do_post_bloqueia_o_get` | a regra é refeita em cada consulta |
+| `test_log_e_erros_sem_fen` | privacidade (inclui o log de acesso de um uvicorn de verdade) |
+| `test_outro_site_leva_403_nas_tres_rotas` | proteção de origem |
+| `test_real_cancelar_solta_o_motor_e_nao_sobra_processo` (real) | `stop` e desligamento com o Stockfish instalado |
+
+`tests/test_contrato_rotas.py` lista as três rotas em `NAO_IMPLEMENTADAS` até o código chegar; a fase de código as tira de lá.
+
+## Em aberto / decisões do dono (item 2.12)
+
+1. **Profundidade padrão: 20 ou 22?** Recomendo **20**: responde em 5 a 23 s nesta máquina e as variantes já aparecem antes; quem quiser mais escolhe 22 ou 24
+   no controle. Com 22, até ~37 s.
+2. **Puzzle já resolvido que venceu para revisão volta a ficar protegido?** Recomendo **sim** (como está escrito): senão dá para olhar a resposta antes da
+   primeira tentativa do dia, que é a que conta. O custo é a revisão daquela partida não ter análise profunda nesse lance até o puzzle ser respondido.
+3. **O botão também no "Jogar livre"?** Recomendo **não nesta etapa** (o pedido cita revisão, árvore e puzzle resolvido). O servidor não precisa mudar
+   para isso depois.

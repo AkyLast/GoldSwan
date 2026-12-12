@@ -32,7 +32,12 @@ def _norm(caminho: str) -> str:
 
 
 # Documentadas mas ainda nao implementadas (etapas futuras / fora do escopo atual).
-NAO_IMPLEMENTADAS = {("GET", "/api/analysis/deep")}
+NAO_IMPLEMENTADAS = {
+    ("GET", "/api/analysis/deep"),
+    ("POST", "/api/analysis/deep"),
+    ("GET", "/api/analysis/deep/{param}"),
+    ("DELETE", "/api/analysis/deep/{param}"),
+}
 
 
 def rotas_documentadas() -> set[tuple[str, str]]:
