@@ -4,6 +4,7 @@ import { createRef } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { GameMove } from './api/types'
+import { ARROW_OPACITY } from './components/Board'
 import { ChartLegend, WinChart } from './components/WinChart'
 import { ClassificationMark } from './components/ClassificationMark'
 import { Clock } from './components/Clock'
@@ -423,6 +424,15 @@ describe('Selo de classe no tabuleiro', () => {
     expect(tokens).toMatch(/--color-class-blunder:\s*var\(--color-danger\)/)
     expect(tokens).toMatch(/--color-arrow-best:\s*var\(--color-primary-strong\)/)
     expect(tokens).toMatch(/--color-arrow-bad:\s*var\(--color-danger\)/)
+  })
+
+  it('a seta dos lances mais jogados passa de 3:1 sobre casa clara e escura com a opacidade das setas', () => {
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    const over = (arrow: string, square: string) =>
+      '#' + channels(arrow).map((value, i) => Math.round(ARROW_OPACITY * value + (1 - ARROW_OPACITY) * channels(square)[i]).toString(16).padStart(2, '0')).join('')
+    for (const square of ['color-board-light', 'color-board-dark']) {
+      expect(contrast(over(token('color-arrow-played'), token(square)), token(square)), square).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('toda classe tem variável de cor própria', () => {

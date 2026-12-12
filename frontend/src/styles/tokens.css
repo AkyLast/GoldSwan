@@ -31,6 +31,7 @@
   --color-class-blunder: var(--color-danger);
   --color-arrow-best: var(--color-primary-strong);
   --color-arrow-bad: var(--color-danger);
+  --color-arrow-played: #0c1f8f;
   /* Barra de avaliação: a cor de cada lado é a da peça (texto >= 4,5:1 nos dois). */
   --color-result-win: var(--color-primary);
   --color-result-draw: var(--color-disabled);

@@ -194,3 +194,18 @@ describe('Revisão: "ver antes do lance" só por pedido e só para aquele lance'
     expect(bar()).toHaveAttribute('aria-valuenow', String(100 - 44))
   })
 })
+
+describe('Revisão: interruptor "Mostrar setas"', () => {
+  it('desligado, a vista "antes" não desenha setas nem legenda, e a escolha fica salva', async () => {
+    await open(4)
+    fireEvent.click(screen.getByRole('button', { name: 'Ver o melhor lance' }))
+    expect(shownArrows()).toHaveLength(2)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar setas' }))
+    expect(shownArrows()).toEqual([])
+    expect(document.querySelector('.board-legend')).toBeNull()
+    expect(window.localStorage.getItem('treinador.setas')).toBe('off')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mostrar setas' }))
+    expect(shownArrows()).toHaveLength(2)
+    expect(window.localStorage.getItem('treinador.setas')).toBe('on')
+  })
+})

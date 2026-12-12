@@ -29,6 +29,7 @@ import { ChartLegend, ChartList, WinChart } from '../components/WinChart'
 import { formatDateTime } from '../format'
 import { useGame } from '../hooks/useGame'
 import { arrowLegendText } from '../moveText'
+import { useShowArrows } from '../hooks/useShowArrows'
 import { useShowClasses } from '../hooks/useShowClasses'
 import { ERROR_CLASSES, isClassId, markClassOf, MARKED_CLASSES } from '../classes'
 
@@ -265,6 +266,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const barCp = shownEval && game.color === 'black' && shownEval.cp !== null ? -shownEval.cp : shownEval?.cp
   const barMate = shownEval && game.color === 'black' && shownEval.mate !== null ? -shownEval.mate : shownEval?.mate
   const [showClasses, setShowClasses] = useShowClasses()
+  const [showArrows, setShowArrows] = useShowArrows()
   const classified = Boolean(move && markClassOf(move)) && showClasses
   const tone: SquareHighlight['tone'] = classified ? 'class' : move?.classification ? 'error' : 'move'
   const highlights: SquareHighlight[] = move
@@ -275,9 +277,9 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
       }))
     : []
   const bestArrow =
-    move?.best && showBefore && move.best.uci !== move.uci ? uciSquares(move.best.uci) : undefined
+    showArrows && move?.best && showBefore && move.best.uci !== move.uci ? uciSquares(move.best.uci) : undefined
   const badArrows: BoardArrow[] =
-    move && showBefore && isClassId(move.classification) && ERROR_CLASSES.includes(move.classification)
+    showArrows && move && showBefore && isClassId(move.classification) && ERROR_CLASSES.includes(move.classification)
       ? [{ ...uciSquares(move.uci), role: 'bad' }]
       : []
   const arrowsShown = { best: Boolean(bestArrow), bad: badArrows.length > 0 }
@@ -379,6 +381,12 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                   onChange={(event) => setShowClasses(event.target.checked)}
                 />
                 <span>Mostrar classes no tabuleiro</span>
+              </label>
+            )}
+            {analyzed && (
+              <label className="choice">
+                <input type="checkbox" checked={showArrows} onChange={(event) => setShowArrows(event.target.checked)} />
+                <span>Mostrar setas</span>
               </label>
             )}
 

@@ -22,18 +22,43 @@ export interface BoardBadge {
 const ARROW_TEXT: Record<BoardArrow['role'], string> = {
   best: 'Seta do melhor lance',
   bad: 'Seta vermelha do lance jogado',
+  engine: 'Seta verde de melhor lance do motor',
+  played: 'Seta azul de lance que você mais jogou',
 }
 
 export interface BoardArrow {
   from: string
   to: string
-  role: 'best' | 'bad'
+  role: 'best' | 'bad' | 'engine' | 'played'
+  dimmed?: boolean
 }
 
 const ARROW_COLOR: Record<BoardArrow['role'], string> = {
   best: 'var(--color-arrow-best)',
   bad: 'var(--color-arrow-bad)',
+  engine: 'var(--color-arrow-best)',
+  played: 'var(--color-arrow-played)',
 }
+
+export const ARROW_OPACITY = 0.9
+export const DIMMED_ARROW_SHARE = 30
+
+const ARROW_OPTIONS = {
+  colors: { default: '#ffaa00', shift: '#4caf50', ctrl: '#f44336', alt: '#9c27b0', meta: '#fbbf24' },
+  color: '#ffaa00',
+  secondaryColor: '#4caf50',
+  tertiaryColor: '#f44336',
+  arrowLengthReducerDenominator: 8,
+  sameTargetArrowLengthReducerDenominator: 4,
+  arrowWidthDenominator: 5,
+  activeArrowWidthMultiplier: 0.9,
+  opacity: ARROW_OPACITY,
+  activeOpacity: 0.5,
+  arrowStartOffset: 0,
+}
+
+const arrowColor = (item: BoardArrow) =>
+  item.dimmed ? `color-mix(in srgb, ${ARROW_COLOR[item.role]} ${DIMMED_ARROW_SHARE}%, transparent)` : ARROW_COLOR[item.role]
 
 /** Posição da casa em porcentagem do tabuleiro (canto superior esquerdo), nas duas orientações. */
 export function squarePosition(square: string, orientation: Color): { left: number; top: number } {
@@ -233,10 +258,11 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             alphaNotationStyle: { ...NOTATION, bottom: 1, right: 2 },
             numericNotationStyle: { ...NOTATION, top: 2, left: 2 },
             squareStyles,
+            arrowOptions: ARROW_OPTIONS,
             arrows: allArrows.map((item) => ({
               startSquare: item.from,
               endSquare: item.to,
-              color: ARROW_COLOR[item.role],
+              color: arrowColor(item),
             })),
           }}
         />

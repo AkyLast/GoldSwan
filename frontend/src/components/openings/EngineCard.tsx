@@ -13,10 +13,11 @@ interface EngineCardProps {
   userToMove: boolean
   onRetry: () => void
   onPlay?: (uci: string) => void
+  onFocusMove?: (uci: string | null) => void
 }
 
 /** "O que o motor acha": a mensagem do back sem motor, os melhores lances ou o estado de espera. */
-export function EngineCard({ position, phase, ply, userToMove, onRetry, onPlay }: EngineCardProps) {
+export function EngineCard({ position, phase, ply, userToMove, onRetry, onPlay, onFocusMove }: EngineCardProps) {
   const gaveUp = phase === 'gave-up' || phase === 'error'
   const heading = useRef<HTMLHeadingElement>(null)
   // O botão some ao ser usado: o foco segue para o título do cartão, onde a resposta vai aparecer.
@@ -37,7 +38,7 @@ export function EngineCard({ position, phase, ply, userToMove, onRetry, onPlay }
         <p role="status">{position.message}</p>
       ) : position?.status === 'ready' ? (
         <>
-          <Ready position={position} ply={ply} userToMove={userToMove} onPlay={onPlay} />
+          <Ready position={position} ply={ply} userToMove={userToMove} onPlay={onPlay} onFocusMove={onFocusMove} />
           {gaveUp && (
             <>
               <p role="status">
@@ -81,11 +82,13 @@ function Ready({
   ply,
   userToMove,
   onPlay,
+  onFocusMove,
 }: {
   position: Extract<PositionEval, { status: 'ready' }>
   ply: number
   userToMove: boolean
   onPlay?: (uci: string) => void
+  onFocusMove?: (uci: string | null) => void
 }) {
   const { terminal, best_moves: moves } = position
   if (terminal) {
@@ -108,6 +111,7 @@ function Ready({
             userToMove={userToMove}
             rules={position.rules}
             onPlay={onPlay}
+            onFocusMove={onFocusMove}
           />
         ))}
       </ol>
@@ -121,18 +125,24 @@ function BestMoveRow({
   userToMove,
   rules,
   onPlay,
+  onFocusMove,
 }: {
   move: BestMove
   ply: number
   userToMove: boolean
   rules: EvalRules
   onPlay?: (uci: string) => void
+  onFocusMove?: (uci: string | null) => void
 }) {
   const text = plyNotation(ply, move.san)
   const result = evalText({ cp: move.cp, mate: move.mate, win_pct: move.win_pct, terminal: null })
   const seal = lossSeal(move.loss, move.best, userToMove, rules)
   return (
-    <li className="engine-row" title={`Perda em relação ao melhor lance: ${formatPoints(move.loss)}`}>
+    <li
+      className="engine-row"
+      title={`Perda em relação ao melhor lance: ${formatPoints(move.loss)}`}
+      {...focusHandlers(move.uci, onFocusMove)}
+    >
       <button
         type="button"
         className="button button-secondary engine-move"
@@ -150,6 +160,15 @@ function BestMoveRow({
       {seal && <SealBadge seal={seal} />}
     </li>
   )
+}
+
+export function focusHandlers(uci: string, onFocusMove?: (uci: string | null) => void) {
+  return {
+    onMouseEnter: () => onFocusMove?.(uci),
+    onMouseLeave: () => onFocusMove?.(null),
+    onFocus: () => onFocusMove?.(uci),
+    onBlur: () => onFocusMove?.(null),
+  }
 }
 
 const SEAL_GLYPH = { best: '★ ', loss: '▼ ', 'opponent-loss': '▲ ' } as const
