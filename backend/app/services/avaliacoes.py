@@ -4,7 +4,8 @@ Regras (docs/API.md, "Etapa 8", seção "O cache `position_evals`"):
 
 - chave: `(epd, depth, rank, engine_version)`; avaliação sempre das brancas;
 - **acerto**: existe um `depth` >= pedido com TODAS as ranks de 1 até `min(multipv, lances legais)`;
-  entre os que servem vale o maior;
+  entre os que servem vale o maior. Com `exact=True` (etapa 10, filhos da árvore) só vale o `depth` IGUAL ao
+  pedido: dois termos de um mesmo `loss` precisam da mesma profundidade;
 - o conjunto de linhas de um `(epd, depth)` vem sempre de UMA busca: ao gravar, as linhas antigas
   daquele `(epd, depth)` são trocadas, e uma busca com MENOS linhas nunca substitui uma com mais
   (misturar o rank 1 de uma busca com o rank 2 de outra poderia repetir o mesmo lance);
@@ -103,8 +104,11 @@ class EvalCache:
 
     # --- leitura ---
 
-    def lookup(self, epd: str, engine_version: str, depth: int, multipv: int, legal_moves: int) -> CachedEval | None:
-        """Aplica a regra de acerto. `legal_moves`: lances legais da posição (limita as ranks exigidas)."""
+    def lookup(
+        self, epd: str, engine_version: str, depth: int, multipv: int, legal_moves: int, exact: bool = False
+    ) -> CachedEval | None:
+        """Aplica a regra de acerto. `legal_moves`: lances legais da posição (limita as ranks exigidas).
+        `exact`: só o conjunto gravado exatamente em `depth` (em vez de `depth` ou mais)."""
         needed = min(multipv, legal_moves)
         if needed < 1:
             return None
@@ -113,7 +117,7 @@ class EvalCache:
             .where(
                 PositionEval.epd == epd,
                 PositionEval.engine_version == engine_version,
-                PositionEval.depth >= depth,
+                PositionEval.depth == depth if exact else PositionEval.depth >= depth,
                 PositionEval.rank <= needed,
             )
             .order_by(PositionEval.depth.desc(), PositionEval.rank)

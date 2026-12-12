@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Response
 
 from app.api.analysis import engine_not_found_error, queue_stopping_error
-from app.api.deps import AnalysisManagerDep, ClassRulesDep, PeriodDep, SessionDep, UsernameDep
+from app.api.deps import AnalysisManagerDep, ClassCountManagerDep, ClassRulesDep, PeriodDep, SessionDep, UsernameDep
 from app.api.errors import ApiError
 from app.db.models import Game
 from app.schemas import (
@@ -40,6 +40,8 @@ def games(
     username: UsernameDep,
     session: SessionDep,
     manager: AnalysisManagerDep,
+    class_counts: ClassCountManagerDep,
+    rules: ClassRulesDep,
     dates: PeriodDep,
     color: Color | None = None,
     result: Result | None = None,
@@ -60,7 +62,8 @@ def games(
         opponent=opponent,
     )
     queue, completion = manager.queue_states(), manager.completion_states()  # antes de ler o banco
-    return list_games(session, filters, queue, limit, offset, completion)
+    classes_index = class_counts.status(session, username)  # o estado da recontagem, antes da página
+    return list_games(session, filters, queue, limit, offset, completion, rules, classes_index)
 
 
 @router.get("/{game_id}")

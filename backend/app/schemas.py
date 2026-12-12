@@ -1,7 +1,7 @@
 """Formatos de resposta da API. Espelham docs/API.md."""
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictBool
 
@@ -222,6 +222,13 @@ class Accuracy(BaseModel):
     opponent: float | None
 
 
+class ClassCounts(BaseModel):
+    """As nove classes por lado, as mesmas chaves e números de `review.counts` do detalhe."""
+
+    user: dict[MoveClass, int]
+    opponent: dict[MoveClass, int]
+
+
 class GameItem(BaseModel):
     id: int
     url: str
@@ -241,10 +248,16 @@ class GameItem(BaseModel):
     errors: UserErrors | None
     analysis_version: int | None = None
     reanalysis: Literal["queued", "analyzing"] | None = None
+    classes: ClassCounts | None = None  # as nove classes dos dois lados (etapa 10); None: ainda sem contagem
 
 
 class GameDetailItem(GameItem):
     accuracy: Accuracy | None = None  # só no detalhe: a lista não paga a conta
+
+
+class ClassesIndex(BaseModel):
+    state: Literal["running", "idle", "failed"]
+    pending_games: int
 
 
 class GameList(BaseModel):
@@ -252,6 +265,7 @@ class GameList(BaseModel):
     limit: int
     offset: int
     games: list[GameItem]
+    classes_index: ClassesIndex
 
 
 class EngineUsed(BaseModel):
@@ -346,6 +360,15 @@ class OpeningInfo(BaseModel):
     family: str
 
 
+class FamilyRepertoire(BaseModel):
+    """Progresso do repertório numa família, por PARTIDA (etapa 10): seguidas + desviadas + não alcançadas = games."""
+
+    marked_positions: int
+    followed: int
+    deviated: int
+    not_reached: int
+
+
 class RankedOpening(BaseModel):
     family: str
     eco: str | None
@@ -355,6 +378,8 @@ class RankedOpening(BaseModel):
     losses: int
     score: float
     line: list[MoveRef]
+    fen: str  # a posição depois de `line`, para a miniatura
+    repertoire: FamilyRepertoire | None  # None: nenhuma marca nesta cor
 
 
 class Ranking(IndexResponse):
@@ -413,6 +438,100 @@ class TheoryExits(BaseModel):
     top: list[TheoryExitRow]
 
 
+# --- Etapa 10: avaliação do motor na árvore (tudo do ponto de vista do usuário) ---
+
+
+class EvalRules(BaseModel):
+    best_loss: float
+    notable_loss: float
+
+
+class EvalJob(BaseModel):
+    state: Literal["queued", "running"]
+    queue_position: int | None
+
+
+class EvalBestMove(BaseModel):
+    rank: int
+    uci: str
+    san: str
+    cp: int | None
+    mate: int | None  # contado a partir da posição DEPOIS do lance
+    win_pct: float
+    loss: float
+    best: bool
+
+
+class EvalReady(BaseModel):
+    status: Literal["ready"] = "ready"
+    pov: Color
+    cp: int | None
+    mate: int | None
+    win_pct: float
+    depth: int
+    truncated: bool
+    source: Literal["cache", "engine", "rules"]
+    terminal: Literal["checkmate", "stalemate"] | None
+    best_moves: list[EvalBestMove]
+    rules: EvalRules
+
+
+class EvalPending(BaseModel):
+    status: Literal["pending"] = "pending"
+    pov: Color
+    job: EvalJob
+    retry_after_ms: int
+    rules: EvalRules
+
+
+class EvalUnavailable(BaseModel):
+    status: Literal["unavailable"] = "unavailable"
+    pov: Color
+    reason: Literal["engine_not_found", "engine_failed"]
+    message: str
+
+
+class ChildEvalReady(BaseModel):
+    status: Literal["ready"] = "ready"
+    pov: Color
+    cp: int | None
+    mate: int | None
+    win_pct: float
+    depth: int
+    truncated: bool
+    source: Literal["cache", "engine", "rules", "parent_lines"]
+    terminal: Literal["checkmate", "stalemate"] | None
+    loss: float | None
+    best: bool | None
+
+
+class ChildEvalPending(BaseModel):
+    status: Literal["pending"] = "pending"
+    pov: Color
+    job: EvalJob | None  # None: o filho ainda não foi enfileirado (a posição não está pronta)
+    retry_after_ms: int
+
+
+PositionEval = Annotated[EvalReady | EvalPending | EvalUnavailable, Field(discriminator="status")]
+ChildEval = Annotated[ChildEvalReady | ChildEvalPending | EvalUnavailable, Field(discriminator="status")]
+
+
+class EvalMove(BaseModel):
+    uci: str
+    san: str
+    by_user: bool
+    eval: ChildEval
+
+
+class PositionEvals(BaseModel):
+    color: Color
+    line: list[MoveRef]
+    position: PositionEval
+    moves: list[EvalMove]
+    complete: bool
+    retry_after_ms: int | None = None  # ausente quando `complete`
+
+
 class PositionDetail(IndexResponse):
     color: Color
     line: list[MoveRef]
@@ -424,6 +543,7 @@ class PositionDetail(IndexResponse):
     repertoire_move: MoveRef | None
     moves: list[TreeMove]
     theory_exits: TheoryExits
+    eval: PositionEval | None = None  # ausente com ?eval=off (a rota tira o campo)
 
 
 class PositionGame(BaseModel):

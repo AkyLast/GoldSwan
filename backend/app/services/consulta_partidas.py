@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session, defer
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import (
     Accuracy,
+    ClassCounts,
+    ClassesIndex,
     ClassRulesOut,
     EngineUsed,
     EvaluationOut,
@@ -41,6 +43,7 @@ from app.services.classes import (
     second_margin,
 )
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
+from app.services.chave_classes import read_counts, rules_key
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
 
@@ -103,6 +106,7 @@ def to_item(
     errors: dict[int, UserErrors],
     version: int | None = None,
     reanalysis: str | None = None,
+    classes: ClassCounts | None = None,
 ) -> GameItem:
     counts = None
     if status == "done":  # partida analisada sem lances do usuário: tudo zero
@@ -126,21 +130,28 @@ def to_item(
         errors=counts,
         analysis_version=version if status == "done" else None,
         reanalysis=reanalysis,
+        classes=classes if status == "done" else None,
     )
 
 
 def list_games(
     session: Session, filters: GameFilters, queue: dict[int, str], limit: int, offset: int,
-    completion: dict[int, str] | None = None,
+    completion: dict[int, str] | None = None, rules: ClassRules = ClassRules(),
+    classes_index: ClassesIndex | None = None,
 ) -> GameList:
-    """Sempre três consultas (total, página, erros), qualquer que seja o tamanho da página."""
+    """Sempre as mesmas consultas (total, página, erros; e a do `classes_index`, feita por quem chama),
+    qualquer que seja o tamanho da página: as classes vêm guardadas em `game_analyses`, junto com a página."""
+    current_key = rules_key(rules)
     completion = completion or {}
     conditions = filters.conditions()
     total = session.scalar(
         select(func.count()).select_from(Game).outerjoin(GameAnalysis).where(*conditions)
     )
     rows = session.execute(
-        select(Game, GameAnalysis.status, GameAnalysis.analysis_version)
+        select(
+            Game, GameAnalysis.status, GameAnalysis.analysis_version,
+            GameAnalysis.class_counts, GameAnalysis.class_counts_key,
+        )
         .outerjoin(GameAnalysis)
         .where(*conditions)
         .order_by(Game.end_time.desc(), Game.id.desc())
@@ -148,16 +159,20 @@ def list_games(
         .offset(offset)
         .options(defer(Game.pgn), defer(Game.raw_json))  # colunas grandes que a lista não usa
     ).all()
-    ids = [game.id for game, _, _ in rows]
+    ids = [game.id for game, *_rest in rows]
     errors = user_errors(session, ids)
     return GameList(
         total=total,
         limit=limit,
         offset=offset,
         games=[
-            to_item(game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id))
-            for game, status, version in rows
+            to_item(
+                game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id),
+                read_counts(stored, key, current_key) if (version or 1) >= 2 else None,
+            )
+            for game, status, version, stored, key in rows
         ],
+        classes_index=classes_index or ClassesIndex(state="idle", pending_games=0),
     )
 
 
@@ -179,7 +194,8 @@ def get_game_detail(
 
     moves = build_moves(game, analyzed, version or 1, rules)
     review = build_review(moves, available=version is not None and version >= 2)
-    item = to_item(game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id))
+    classes = ClassCounts(**review.counts.model_dump()) if review.counts else None  # a mesma conta da lista
+    item = to_item(game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes)
     return GameDetail(
         game=GameDetailItem(**item.model_dump(), accuracy=accuracy_of(game, analyzed) if status == "done" else None),
         engine=engine,

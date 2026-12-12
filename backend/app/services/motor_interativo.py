@@ -217,8 +217,13 @@ class EngineService:
         priority: Priority = Priority.NORMAL,
         time_limit: float | None = None,
         ttl: float | None = DEFAULT_TTL,
+        exact_depth: bool = False,
     ) -> "EvalResult | Pending":
-        """Avaliação da posição: do cache, ou de uma busca (espera até `wait` s; senão `Pending`)."""
+        """Avaliação da posição: do cache, ou de uma busca (espera até `wait` s; senão `Pending`).
+
+        `exact_depth`: o cache só serve com a profundidade IGUAL à pedida (e não "ou mais"). Para quem compara
+        duas avaliações (o `loss` dos filhos da árvore): as duas precisam ter a mesma profundidade.
+        """
         _check_limits(depth, multipv)
         board = parse_position(position)
         epd = board.epd()
@@ -228,15 +233,15 @@ class EngineService:
             return EvalResult(epd, 0, depth, multipv, [], "rules", False, None, terminal)
 
         limit = time_limit or self._time_limit
-        key = ("eval", epd, depth, multipv, limit)
+        key = ("eval", epd, depth, multipv, limit, "exact") if exact_depth else ("eval", epd, depth, multipv, limit)
         job = self._join(key, priority)
         if job is None:
             version = self._engine_version()
-            cached = self._lookup(epd, version, depth, multipv, legal)
+            cached = self._lookup(epd, version, depth, multipv, legal, exact_depth)
             if cached is not None:
                 self._cache.counters.hit()
                 return EvalResult(epd, cached.depth, depth, multipv, cached.lines, "cache", False, version)
-            task = self._eval_task(epd, depth, multipv, legal, limit)
+            task = self._eval_task(epd, depth, multipv, legal, limit, exact_depth)
             job, _created = self._create(key, task, priority, ttl, limit)
         return self._wait(job, wait)
 
@@ -311,6 +316,20 @@ class EngineService:
 
         job, _created = self._create(("task", key), guarded, priority, ttl, limit)
         return self._wait(job, wait)
+
+    @contextmanager
+    def batch(self):
+        """Vários pedidos entram na fila antes de qualquer worker pegar um: a ordem de serviço vale.
+
+        Sem isto, com o motor ocioso, o primeiro pedido começa na hora e a "ordem" (o mais recente primeiro)
+        só vale para os outros. Só com `wait=0`: dentro do bloco o cadeado está preso e esperar travaria tudo.
+
+        A versão do motor é resolvida ANTES de prender o cadeado: a sondagem segura `_probe_lock` e depois pede
+        `_cond`; entrar com `_cond` e pedir `_probe_lock` inverteria a ordem e as duas threads ficariam presas.
+        """
+        self._engine_version()
+        with self._cond:
+            yield
 
     def cancel(self, key: Hashable) -> bool:
         """Tira da fila, ou manda `stop` na busca em andamento (o resultado é descartado e nada vai ao
@@ -665,10 +684,10 @@ class EngineService:
         with self._cond:
             self._searches_run += 1
 
-    def _lookup(self, epd: str, version: str, depth: int, multipv: int, legal: int):
+    def _lookup(self, epd: str, version: str, depth: int, multipv: int, legal: int, exact: bool = False):
         """Consulta o cache; erro do banco vale como "não achei" (a avaliação segue pelo motor)."""
         try:
-            return self._cache.lookup(epd, version, depth, multipv, legal)
+            return self._cache.lookup(epd, version, depth, multipv, legal, exact)
         except SQLAlchemyError as error:
             logger.warning("Cache de avaliações indisponível na leitura (%s)", type(error).__name__)  # sem FEN nem SQL
             return None
@@ -680,9 +699,9 @@ class EngineService:
             logger.warning("Cache de avaliações indisponível na contagem (%s)", type(error).__name__)
             return 0
 
-    def _eval_task(self, epd: str, depth: int, multipv: int, legal: int, limit: float):
+    def _eval_task(self, epd: str, depth: int, multipv: int, legal: int, limit: float, exact: bool = False):
         def task(engine: SearchEngine, stop: StopFlag) -> EvalResult | None:
-            cached = self._lookup(epd, engine.name, depth, multipv, legal)
+            cached = self._lookup(epd, engine.name, depth, multipv, legal, exact)
             if cached is not None:  # outro trabalho acabou de calcular: não roda de novo
                 self._cache.counters.hit()
                 return EvalResult(epd, cached.depth, depth, multipv, cached.lines, "cache", False, engine.name)

@@ -1,4 +1,4 @@
-# API — Etapas 1 a 9
+# API — Etapas 1 a 10
 
 Contrato entre front e back.
 
@@ -17,6 +17,8 @@ Contrato entre front e back.
   documento. Só acrescenta duas rotas (`/api/engine/status` e `/api/engine/eval`), a tabela `position_evals` (migração `0006`) e variáveis do `.env`.
 - **Etapa 9** (classificação completa e revisão da partida): **implementado**. Está no fim do documento. Só acrescenta campos (`move_class`, `review`,
   `class_rules`, `accuracy`, `analysis_version`, `reanalysis`), a rota `POST /api/analysis/complete`, o parâmetro `mode` e a migração `0007`; nada existente muda.
+- **Etapa 10** (avaliação do motor na árvore de aberturas, contagem por classe na lista de partidas, progresso do repertório no ranking): **contrato aprovado, nada implementado** (fase 1b). Está no fim do documento.
+  Só acrescenta campos (`eval`, `classes`, `classes_index`, `fen`, `repertoire`), a rota `GET /api/openings/position/evals`, a migração `0008` e cinco variáveis do `.env`; nada existente muda.
 
 ## Como o front chega no back (desenvolvimento)
 
@@ -2876,8 +2878,9 @@ A memória de hash total é `(ANALYSIS_WORKERS + 1) × 64 + ENGINE_INTERACTIVE_W
 - A FEN **não** é registrada em log (nem em nível INFO ou acima); o log de uma consulta traz só profundidade, MultiPV, origem (`cache`/`engine`) e duração (`avaliação: depth= multipv= resultado= duração=`). Quatro caminhos por onde ela poderia vazar, e como cada um é fechado:
   1. **Log de acesso do uvicorn** (`GET /api/engine/eval?fen=... HTTP/1.1`): o filtro `logging_setup.MaskAccessQuery` tira a query de **toda** linha de acesso (vira `?<omitido>`), não só da rota do motor. Decisão: comparar o caminho com a rota exata falharia com `%65`, barra final, maiúsculas ou `//`, e nenhuma query desta API é necessária para diagnosticar; tirar de todas é mais simples e não tem como ser contornado. Testado com um uvicorn de verdade e com essas variações.
   2. **Log do python-chess** (`Exception parsing pv from info ..., position at root: <FEN>`, nível ERROR quando o motor manda uma linha ilegível): o filtro `HideFen` no logger `chess.engine` troca qualquer FEN por `<posição omitida>` (o erro continua registrado).
-  3. **Erros do SQLAlchemy** (`[parameters: ...]` com o EPD): `create_engine(..., hide_parameters=True)`; o serviço também só registra o **tipo** do erro de banco.
-  4. **nginx (Docker):** o `access_log` usa o formato `goldfish` (`$request_method $uri`, sem query) e o `location /api/engine/` tem `error_log ... crit` (os erros de upstream do nginx trazem `request: "GET /api/engine/eval?fen=..."`; os outros `/api/` seguem com log de erro normal). Roteiro do Docker, passo 15: `D logs web | grep -c rnbqkbnr` deve dar `0`. **Não consegui rodar o nginx** nesta máquina (sem imagem local, sem rede): a sintaxe só foi conferida por teste estático; o passo do roteiro é a prova.
+  3. **Log do python-chess ao ler um PGN corrompido** (etapa 10; `illegal san ... in <FEN> while parsing <Game at 0x... ('Branco' vs. 'Preto', ...)>`, nível ERROR; a recontagem das classes lê todos os PGNs na subida): o mesmo `HideFen` está também no logger `chess.pgn` e troca a FEN por `<posição omitida>` e os cabeçalhos do `<Game ...>` (nomes dos jogadores) por `(cabeçalhos omitidos)`. O lance ilegal continua no log.
+  4. **Erros do SQLAlchemy** (`[parameters: ...]` com o EPD): `create_engine(..., hide_parameters=True)`; o serviço também só registra o **tipo** do erro de banco.
+  5. **nginx (Docker):** o `access_log` usa o formato `goldfish` (`$request_method $uri`, sem query) e o `location /api/engine/` tem `error_log ... crit` (os erros de upstream do nginx trazem `request: "GET /api/engine/eval?fen=..."`; os outros `/api/` seguem com log de erro normal). Roteiro do Docker, passo 15: `D logs web | grep -c rnbqkbnr` deve dar `0`. **Não consegui rodar o nginx** nesta máquina (sem imagem local, sem rede): a sintaxe só foi conferida por teste estático; o passo do roteiro é a prova.
 - `last_error.message` do `status` é um **texto fixo** por código (`engine_not_found`: "O Stockfish não foi encontrado ou não iniciou."; `engine_failed`: "O motor caiu durante uma busca."); nunca o caminho do Stockfish nem o texto de uma biblioteca.
 - `position_evals` **nunca** entra no resumo das dicas nem no que vai ao LLM (etapa 6, `ADR-015`). O chat (etapa 14) só o fará pelo mesmo caminho de "O que será enviado".
 - No Docker a `api` continua sem porta publicada; o nginx só repassa `/api/`. A espera máxima de uma chamada (5 s) cabe no tempo do proxy.
@@ -3351,3 +3354,470 @@ Notas de implementação:
 - `complete_game` grava numa transação só (`analysis_version = 2` condicionado a `analyzed_at` igual ao lido e a versão 1, depois as colunas novas por `(game_id, ply)`); `eval_*`, `best_*`, `win_chance_loss`, `analyzed_at` e `puzzle_version` nunca são tocados e a geração de puzzles não é avisada.
 - A regra de sacrifício separa a decisão pelos saldos (`recovered_from_trace`, sobre uma lista de inteiros) do rastreio da linha (`material_trace`).
 - `scripts/medir_classificacao.py --db <cópia> --games N` refaz a medição de custo (usa `PYTHONPATH=.`).
+
+
+---
+
+# Etapa 10 — Avaliação na árvore de aberturas, contagem por classe na lista e progresso do repertório
+
+**Status: contrato aprovado pelo dono (decisões em "Decisões", no fim) e corrigido depois da revisão do Crivo (fase 1b). Nada foi implementado.** Só acrescenta: campos novos em três rotas existentes (mais `classes` no detalhe), **uma** rota nova
+(`GET /api/openings/position/evals`), cinco variáveis do `.env` (`OPENINGS_EVAL_*`) e a migração `0008`. Nenhum campo, rota ou regra das etapas 1 a 9 muda.
+
+## Ideia em uma frase
+
+A árvore passa a mostrar o que o **motor** acha de cada posição e de cada lance (barra de avaliação, melhores lances, selo "melhor do motor" / "perde X pontos"),
+sempre do ponto de vista de quem você joga; e a lista de partidas e o ranking de aberturas deixam de contradizer a revisão (nove classes por partida; repertório por partida e miniatura da linha).
+
+## Decisões e por quê
+
+| Decisão | Por quê |
+|---|---|
+| A posição mostrada leva `eval` **dentro** de `GET /api/openings/position`; o **polling** e a avaliação dos lances filhos vão numa rota nova e leve, `GET /api/openings/position/evals` | Repetir `/position` a cada 500 ms refaria a agregação da árvore (índice de posições inteiro) só para perguntar "o motor já acabou?". A rota nova só relê a `line` e o cache. |
+| A nova rota recebe `line` (UCI) e `moves` (UCI dos filhos): **nunca uma FEN** | A FEN é derivada no servidor. Assim nada novo carrega FEN em URL, log ou corpo de pedido (regra da etapa 8, ADR-017), e o `MaskAccessQuery` continua cobrindo tudo. Não precisa de `POST`. |
+| Os lances filhos são **preguiçosos**: só avalia os que o front lista em `moves` (no máximo **12** por chamada) | A árvore pode ter dezenas de filhos (teoria nunca jogada incluída); avaliar todos estouraria a fila de 32 e o motor único. |
+| Tudo reaproveita o `EngineService.evaluate` e o cache `position_evals` da etapa 8 (mesma chave `epd`, mesma `engine_version`) | Transposição e voltar à mesma posição são grátis. Nada de motor novo, tabela nova ou rota de motor nova. |
+| A posição usa `OPENINGS_EVAL_DEPTH` (14) e os filhos `OPENINGS_EVAL_CHILD_DEPTH` (**12**) | Medido pelo Crivo com 1 worker: com os filhos em 14, a tabela inteira leva 6 s (mediana) a 10 s com a fila de análise ocupada. A barra (a posição) continua em 14. |
+| Ponto de vista **sempre da cor do usuário naquela árvore** (`color`) | O `EvalBar` do front já recebe `pov`; com `pov = color` a barra, o número e a chance não precisam de conversão nem de adivinhação. |
+| `loss` é a perda **de quem faz o lance** em relação ao melhor lance do motor, e **os dois termos vêm sempre do mesmo método de medição** (ver "Selo por lance") | Medido: o valor da linha do pai e a busca própria do filho diferem em mediana 0,55 ponto (p90 1,93; máx 4,41). Misturar os métodos num mesmo `loss` trocaria "melhor do motor" por "perde X" sem o lance ter mudado. |
+| Contagem por classe na lista **guardada por partida** (migração `0008`), calculada pelo **mesmo código** da revisão | Calcular na consulta custa o que a precisão custou (2,8×): as classes dependem de recaptura (PGN) e do lance anterior. Guardar o resultado e a chave das regras mantém "mudar um corte vale sem reanalisar" (ADR-004): corte novo = chave diferente = recontagem em segundo plano. |
+| Progresso do repertório por família contado por **partida** | `followed`/`deviated` de `/api/repertoire` são por posição: marcas encadeadas contam a mesma partida várias vezes. |
+
+## Convenção de ponto de vista (item 3)
+
+**Regra única desta etapa: tudo que a árvore devolve de avaliação é do ponto de vista da cor do usuário nesta árvore (`color`, o parâmetro obrigatório).** É diferente de `moves` e de
+`/api/engine/eval`, que são das brancas (ADR-003); a conversão é feita **no servidor**, uma vez, e cada objeto de avaliação traz `"pov": "<color>"` para ninguém precisar adivinhar.
+
+| Campo | Significado (sempre para o usuário) |
+|---|---|
+| `cp` | centipeões; **positivo = bom para o usuário**, negativo = bom para o adversário. `null` em mate |
+| `mate` | **positivo = o usuário dá mate em N lances**; **negativo = o usuário leva mate em N lances**; `0` só em xeque-mate no tabuleiro (`terminal: "checkmate"`). Exatamente um entre `cp` e `mate` é nulo (em xeque-mate: `cp` nulo e `mate` 0). **De onde se conta N: ver "Contagem do mate"** |
+| `win_pct` | chance de vitória do **usuário**, 0 a 100, uma casa, mesma fórmula da etapa 2 (`100 / (1 + exp(−0,00368208 · cp))`); mate vale 100 ou 0, nunca "99,9" |
+| `loss` | pontos perdidos **por quem fez aquele lance** (o usuário se `by_user`, o adversário caso contrário), sempre ≥ 0; ver "Selo por lance". Num lance do adversário, `loss` alto é **bom para você** |
+| `best_moves[].win_pct` | a chance **do usuário** se aquele lance for jogado (não a de quem joga) |
+
+**Receita da conversão (para quem for implementar).** Nunca chame `win_chance` com `mate = 0`: `win_chance(Evaluation(mate=0), cor)` devolve **sempre 100** (classificador.py), qualquer que seja a cor, então daria 100 ao usuário mateado.
+
+1. **Posição terminal** (a posição avaliada, ou a de depois do lance, não tem lance legal): sem motor, `source: "rules"`.
+   - xeque-mate: `mate = 0`, `cp = null`, **`win_pct = 0` se `board.turn == color`** (quem está na vez foi mateado, e é o usuário) **e `100` caso contrário**;
+   - afogamento: `cp = 0`, `mate = null`, `win_pct = 50.0`.
+2. **Demais posições:** o motor e o cache guardam das brancas. `cp_usuario = cp_brancas` se o usuário joga de brancas, `−cp_brancas` se de pretas; `mate` idem; `win_pct = win_chance(Evaluation(cp_brancas, mate_brancas), color)` (só com `mate ≠ 0`): `win_chance` **espera os valores das brancas** e faz a troca de cor sozinha, então **não** passe o `cp` já convertido para o usuário (a conversão seria feita duas vezes).
+   Quem joga **na posição** não muda o sinal: ele depende só de `color`.
+
+**Contagem do mate (uma convenção só).** O Stockfish conta o mate **a partir da posição que ele avaliou**, e uma linha do MultiPV da posição mostrada é uma avaliação **dela**, não do filho. Para o front não ver o mesmo lance com dois números:
+
+| Onde | A partir de | Observação |
+|---|---|---|
+| `eval.mate` (a posição) | a posição **mostrada** | é o número do Stockfish para ela (a linha 1 de `best_moves`) |
+| `best_moves[].mate` e `moves[].eval.mate` | a posição **depois do lance** | em `best_moves` o servidor converte; em `moves` (busca do filho) já vem assim |
+
+Conversão de uma linha do pai (`s` = o mate da linha **do ponto de vista de quem faz o lance**; `s > 0`: quem joga dá mate em `s`; `s < 0`: quem joga leva mate em `|s|`):
+`n = s − 1` se `s > 0`, e `n = |s|` se `s < 0` (quem leva mate precisa dos mesmos `|s|` lances do adversário; quem dá mate gastou um). `n = 0` é xeque-mate no tabuleiro (terminal, receita acima).
+O sinal para o usuário é positivo quando **quem dá o mate é o usuário**. Exemplo: o usuário joga de brancas e tem mate em 1 na posição mostrada: `eval.mate = 1`, e o lance do mate sai `best_moves[0].mate = 0` com `win_pct 100` e o filho em `moves[]` sai **igual** (terminal). Um lance de mate em 3 da linha 1 sai `mate 2` nos dois lugares.
+**Ordem de verificação de um filho:** terminal (`rules`) primeiro, depois `parent_lines`, depois busca do filho: um lance que dá xeque-mate nunca depende da linha do pai.
+
+## Configuração (`.env`)
+
+Todas opcionais; valor inválido derruba a subida com mensagem clara (como `CLASS_*` e `ENGINE_*`). Entram em `.env.example` (comentadas), no `README.md` e em `config.py`.
+
+| Variável | Padrão | Faixa | Para quê |
+|---|---|---|---|
+| `OPENINGS_EVAL_DEPTH` | 14 | 8 a 22 | profundidade da avaliação da **posição mostrada** (a barra e `best_moves`) |
+| `OPENINGS_EVAL_CHILD_DEPTH` | 12 | 8 a 22 | profundidade da avaliação dos **filhos** e do 1º lance medido como referência do `loss` (ver "Selo por lance"); MultiPV 1 |
+| `OPENINGS_EVAL_MULTIPV` | 3 | 1 a 5 | linhas da posição mostrada (`best_moves`) |
+| `OPENINGS_EVAL_BEST_LOSS` | 0,5 | 0 a 2 | perda máxima, em pontos, para um lance contar como "melhor do motor" (`best: true`) |
+| `OPENINGS_EVAL_NOTABLE_LOSS` | 2 | 0,5 a 10 | a partir de quantos pontos de `loss` a tela deve escrever "perde X pontos". Só é devolvido em `eval.rules`; o servidor não esconde nada por causa dele |
+
+O front **não fixa nenhum número**: lê `eval.rules` (`best_loss`, `notable_loss`), como lê `class_rules` na revisão. Os cortes de erro (5, 10, 20) e `CLASS_*` não mudam e não participam daqui.
+`ENGINE_INTERACTIVE_WORKERS` continua **1** (decisão do dono); ver "Tempo esperado".
+
+**Mesma chave de busca nas duas rotas.** A chave do trabalho na fila do motor é `(epd, depth, multipv, time_limit)`. `/position` e `/evals` pedem a posição com **os mesmos** `depth`, `multipv` e `time_limit` (`ENGINE_INTERACTIVE_TIME_LIMIT`); do contrário viram **duas** buscas da mesma posição.
+
+## GET /api/openings/position (acréscimo: `eval`)
+
+Query nova, opcional: `eval` = `on` (padrão) ou `off`. Com `off` o campo `eval` **não vem** e o motor não é tocado (para quem não quer a barra). Qualquer outro valor: `422 invalid_parameter`.
+Nada mais na rota muda: mesmos parâmetros, mesmos campos, mesmos erros, mesma agregação.
+
+O que a rota faz com o motor: chama `EngineService.evaluate(..., wait=0, priority=normal)`, que **lê o cache e, se a posição não está** (com a profundidade e o MultiPV pedidos), devolve `pending` na hora (a rota **não espera**) e enfileira a busca.
+Quem repete a chamada é a rota leve abaixo, não esta (ver "Como o front deve usar").
+**Exceção documentada:** a primeira chamada depois da subida do servidor abre e fecha um Stockfish **na thread da rota** só para ler a versão do motor (medido: ~335 ms, máx 351), porque o cache é por `engine_version` e `peek` não acha nada até a versão ser conhecida.
+Por isso a rota usa `evaluate` (que sabe esperar a versão) e **não** `peek`. Uma vez por subida; **não** aquecemos o motor na subida (a etapa 8 decidiu que subir o app não abre Stockfish).
+
+Posição pronta (`color=white`, `line=d2d4,d7d5`; as brancas jogam e o usuário é o das brancas):
+
+```json
+{
+  "color": "white",
+  "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+  "eval": {
+    "status": "ready",
+    "pov": "white",
+    "cp": 22, "mate": null, "win_pct": 52.0,
+    "depth": 14, "truncated": false, "source": "cache",
+    "terminal": null,
+    "best_moves": [
+      { "rank": 1, "uci": "c2c4", "san": "c4",  "cp": 22, "mate": null, "win_pct": 52.0, "loss": 0.0, "best": true },
+      { "rank": 2, "uci": "g1f3", "san": "Nf3", "cp": 18, "mate": null, "win_pct": 51.7, "loss": 0.4, "best": true },
+      { "rank": 3, "uci": "c1f4", "san": "Bf4", "cp": 10, "mate": null, "win_pct": 50.9, "loss": 1.1, "best": false }
+    ],
+    "rules": { "best_loss": 0.5, "notable_loss": 2.0 }
+  }
+}
+```
+
+(O exemplo mostra só o campo novo; o resto da resposta é o da etapa 4. `loss` de `Nf3`: 52,024 − 51,656 = 0,368 → **0,4**, calculado com as chances sem arredondar; ver "Selo por lance".)
+
+| Campo de `eval` | Tipo | Nulo? | Significado |
+|---|---|---|---|
+| `status` | `"ready"` \| `"pending"` \| `"unavailable"` | não | ver abaixo |
+| `pov` | `"white"` \| `"black"` | não | a cor do usuário (= `color`); de quem são `cp`, `mate`, `win_pct` e os `win_pct` de `best_moves` |
+| `cp`, `mate`, `win_pct` | inteiro, inteiro, número | `cp`/`mate` um é nulo (ver convenção); `win_pct` não | a avaliação **da posição mostrada**: a do 1º lance de `best_moves`, com o mate contado **a partir dela**. Em xeque-mate no tabuleiro: `mate: 0` |
+| `depth` | inteiro | não | profundidade alcançada (≥ `OPENINGS_EVAL_DEPTH`; menor só se `truncated`). `0` se `terminal` |
+| `truncated` | booleano | não | a trava de tempo parou a busca antes da profundidade pedida (a avaliação vale, só é mais rasa) |
+| `source` | `"cache"` \| `"engine"` \| `"rules"` | não | de onde veio (`rules`: posição terminal, sem motor) |
+| `terminal` | `null` \| `"checkmate"` \| `"stalemate"` | sim | com valor, `best_moves` é `[]`; afogamento: `cp: 0`, `win_pct: 50.0` |
+| `best_moves` | lista | não (`[]` possível) | de 1 a `OPENINGS_EVAL_MULTIPV` lances, do melhor para o pior, **só lances distintos** (menos se a posição tem poucos lances legais) |
+| `best_moves[].rank` | inteiro ≥ 1 | não | posição no MultiPV |
+| `best_moves[].uci`, `.san` | texto | não | o lance (SAN na posição mostrada) |
+| `best_moves[].cp`, `.mate`, `.win_pct` | como acima | como acima | avaliação **depois** do lance, para o usuário, com o mate contado **a partir da posição depois do lance** (conversão em "Contagem do mate") |
+| `best_moves[].loss` | número ≥ 0, uma casa | não | perda de quem joga na posição em relação ao 1º lance, **pelo método das linhas** (ver "Selo por lance"); o 1º tem `0.0` |
+| `best_moves[].best` | booleano | não | `loss ≤ rules.best_loss` (empate com o 1º também é "melhor") |
+| `rules` | objeto | não (em `ready` e `pending`) | `{ best_loss, notable_loss }`, ver "Selo por lance" |
+
+**`pending`** (a busca existe mas ainda não terminou; a rota **não espera**):
+
+```json
+{
+  "status": "pending", "pov": "white",
+  "job": { "state": "queued", "queue_position": 2 },
+  "retry_after_ms": 500,
+  "rules": { "best_loss": 0.5, "notable_loss": 2.0 }
+}
+```
+
+`job.state`, `job.queue_position` e `retry_after_ms` são os de `/api/engine/eval` (etapa 8). **`job` não traz `waited_ms`** (a rota não espera; a rota leve também não o devolve). Nenhum outro campo de avaliação vem em `pending`.
+
+**`unavailable`** (o motor não pode responder; **a rota continua `200` e a árvore funciona**):
+
+```json
+{ "status": "unavailable", "pov": "white", "reason": "engine_not_found",
+  "message": "Stockfish não encontrado. A árvore continua funcionando, sem a avaliação do motor." }
+```
+
+| `reason` | Quando |
+|---|---|
+| `engine_not_found` | o Stockfish não abre (o erro fica lembrado por 10 s, como na etapa 8; instalar o Stockfish "pega" sem reiniciar) |
+| `engine_failed` | o motor caiu duas vezes seguidas nesta busca, ou a fila de trabalhos sem `ttl` está cheia |
+
+A `message` é fixa por `reason`, em português, sem caminho do Stockfish nem texto de biblioteca. `unavailable` **não** tem `rules`.
+Fila do motor cheia com o pedido novo menos importante que os que já esperam **não** é `unavailable`: é `pending` (`queued`), como na etapa 8.
+
+## GET /api/openings/position/evals
+
+Polling da posição e avaliação **preguiçosa** dos lances filhos: o front pede só os que estão visíveis.
+
+| Query | Valores | Padrão |
+|---|---|---|
+| `color` (obrigatório) | `white`, `black` | — |
+| `line` | lances UCI separados por vírgula (a posição de que se fala; como em `/position`) | posição inicial |
+| `moves` | lances UCI **desta posição** separados por vírgula, **na ordem em que aparecem na tela** (de cima para baixo); de 0 a 12 (até **80 caracteres**); sem repetição | vazio (só a posição) |
+| `wait_ms` | inteiro de 0 a 5000: quanto a chamada pode esperar **a posição** (uma vez, no início); os filhos nunca são esperados | 1000 |
+
+Não há `time_class`, `from` nem `to`: a avaliação do motor não depende das suas partidas. `GET /api/openings/position/evals?color=white&line=d2d4,d7d5&moves=c1f4,a2a3,c2c4`
+
+```json
+{
+  "color": "white",
+  "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" } ],
+  "position": { "status": "ready", "pov": "white", "cp": 22, "mate": null, "win_pct": 52.0, "depth": 14, "truncated": false,
+                "source": "cache", "terminal": null,
+                "best_moves": [
+                  { "rank": 1, "uci": "c2c4", "san": "c4",  "cp": 22, "mate": null, "win_pct": 52.0, "loss": 0.0, "best": true },
+                  { "rank": 2, "uci": "g1f3", "san": "Nf3", "cp": 18, "mate": null, "win_pct": 51.7, "loss": 0.4, "best": true },
+                  { "rank": 3, "uci": "c1f4", "san": "Bf4", "cp": 10, "mate": null, "win_pct": 50.9, "loss": 1.1, "best": false }
+                ],
+                "rules": { "best_loss": 0.5, "notable_loss": 2.0 } },
+  "moves": [
+    { "uci": "c1f4", "san": "Bf4", "by_user": true,
+      "eval": { "status": "ready", "pov": "white", "cp": 10, "mate": null, "win_pct": 50.9, "depth": 14, "truncated": false,
+                "source": "parent_lines", "terminal": null, "loss": 1.1, "best": false } },
+    { "uci": "a2a3", "san": "a3", "by_user": true,
+      "eval": { "status": "ready", "pov": "white", "cp": -5, "mate": null, "win_pct": 49.5, "depth": 12, "truncated": false,
+                "source": "engine", "terminal": null, "loss": 2.3, "best": false } },
+    { "uci": "c2c4", "san": "c4", "by_user": true,
+      "eval": { "status": "ready", "pov": "white", "cp": 22, "mate": null, "win_pct": 52.0, "depth": 14, "truncated": false,
+                "source": "parent_lines", "terminal": null, "loss": 0.0, "best": true } }
+  ],
+  "complete": true
+}
+```
+
+Como os números do exemplo nascem (para o teste e para o leitor):
+
+- `Bf4` e `c4` estão em `position.best_moves`, então **tudo** deles (`cp`, `win_pct`, `depth` 14, `loss`) vem das linhas da posição (`source: "parent_lines"`); `c4`, o 1º lance, tem `loss: 0.0` exato.
+- `a3` **não** está em `best_moves`: sua avaliação vem da **busca do filho** a profundidade 12 (`cp −5`, 49,54 → `49.5`, `source: "engine"`). Seu `loss` é medido **só com buscas de filho**, também a profundidade 12:
+  o 1º lance (`c4`) tem o filho buscado à parte (aqui, `cp 20`, 51,84) e `loss = 51,84 − 49,54 = 2,30 → 2.3`. Esse `20` **não** é o `22` da linha: é outro método, e por isso nunca se misturam (ver "Selo por lance").
+- `moves[].eval.win_pct` de `c4` (52.0, linha do pai) e o 51,8 da referência do `a3` **não** se comparam: cada `loss` usa um método só.
+
+| Campo | Significado |
+|---|---|
+| `color`, `line` | os pedidos (a `line` com UCI e SAN, como em `/position`) |
+| `position` | **o mesmo objeto** que `eval` em `/api/openings/position` (o front troca o estado dele por este a cada resposta) |
+| `moves` | um item por lance pedido, **na mesma ordem**: `uci`, `san` (da posição `line`), `by_user` (`true` se o lance é do usuário), `eval` |
+| `moves[].eval` | a avaliação da posição **depois do lance**, para o usuário: `status`, `pov`, `cp`, `mate`, `win_pct`, `depth`, `truncated`, `source`, `terminal` (como em `position`), mais `loss` e `best`. O mate é contado a partir da posição depois do lance |
+| `moves[].eval.source` | `cache`, `engine`, `rules` (xeque-mate ou afogamento **depois do lance**; verificado primeiro) ou **`parent_lines`**: o lance está entre os `best_moves` da posição, então tudo dele vem das linhas dela, sem busca nova |
+| `moves[].eval.depth` | a profundidade do valor exibido: a da busca da posição (`OPENINGS_EVAL_DEPTH` ou a que o cache tinha) em `parent_lines`; **exatamente** `OPENINGS_EVAL_CHILD_DEPTH` nos demais (menor só se `truncated`, e então `loss` é `null`) |
+| `moves[].eval.loss` | pontos perdidos **por quem fez o lance**, pelo método do lance (ver "Selo por lance"); **`null` enquanto faltar algum dos dois termos** (a posição, ou a referência do 1º lance), ou se `position` é `unavailable` ou terminal |
+| `moves[].eval.best` | `loss ≤ rules.best_loss`, comparando o `loss` **já arredondado** (o que o front vê); `null` quando `loss` é `null` |
+| `complete` | `true` quando **nenhum** item (a posição e os lances) está `pending` **e nenhum `loss` espera a referência**: um filho já `ready` (veio do cache) cujo `loss` ainda é `null` só porque a busca do filho do 1º lance não terminou mantém `complete: false`, senão o front pararia de repetir sem nunca receber o `loss` (esclarecimento da implementação) |
+| `retry_after_ms` | só quando `complete` é `false` (sempre 500); ausente em `complete: true` |
+
+`eval` de um lance em `pending` traz só `status`, `pov`, `job` e `retry_after_ms`; `job` é `null` quando o filho **ainda não foi enfileirado** (a posição não está pronta e o servidor não sabe se o lance está em `best_moves`). Em `unavailable`, só `status`, `pov`, `reason` e `message` (iguais aos de `position`).
+Se a posição está `unavailable`, **todos** os filhos vêm `unavailable` com o mesmo `reason`.
+
+**Como o servidor trata a fila (sem estourar o motor):**
+
+1. Lê `line` e valida `moves` (ver "Erros" e a nota de implementação), depois pede a **posição** (`evaluate`, prioridade `normal`, `OPENINGS_EVAL_DEPTH`, `OPENINGS_EVAL_MULTIPV`) e espera até `wait_ms`. **Só os filhos dependem dela**: eles só são enfileirados quando ela está `ready` (assim não se gasta busca com um lance que já está nas linhas).
+2. Para cada filho, na ordem: xeque-mate/afogamento depois do lance (`rules`); senão, se está em `best_moves`, `parent_lines`; senão, uma busca **do filho** (`evaluate`, prioridade `low`, `OPENINGS_EVAL_CHILD_DEPTH`, MultiPV 1, mesmo `time_limit`), cacheável por `epd`.
+3. Se algum filho precisa de busca própria, o servidor também pede a busca do **filho do 1º lance** (a referência do `loss`; um trabalho `low` a mais, também no cache e compartilhado com quem abrir aquela posição depois). Se o 1º lance dá xeque-mate, a referência sai de `rules`.
+4. **Ordem de enfileiramento, em TODA chamada (inclusive a repetição do polling):** primeiro os filhos que faltam, **de baixo para cima** (do último de `moves` ao primeiro), e **por último a referência do 1º lance**. A fila da etapa 8 atende o pedido **mais recente** entre os de mesma prioridade, e cada repetição renova o "último pedido": repetir de cima para baixo **inverteria** a ordem (medido: 12, 11, …, 1), repetir de baixo para cima a preserva. Resultado: a referência roda primeiro (todo `loss` depende dela), depois a linha de **cima** da tabela, e assim por diante.
+5. **Prioridade e expulsão (etapa 8, `_make_room_or_reject`):** um pedido `low` nunca expulsa um de prioridade **maior**; entre pedidos **de mesma prioridade**, com a fila cheia, o pedido novo expulsa o **mais antigo** (um filho rolado para fora da tela, em geral). Um pedido expulso, se repetido, volta à fila **como pedido novo** (o mais recente da sua prioridade, e pode expulsar outro). A fila é de 32; uma chamada põe no máximo 1 (posição) + 12 (filhos) + 1 (referência) = 14.
+6. Quem para de repetir a chamada (mudou de posição, fechou a aba) faz os trabalhos expirarem em 10 s sem rodar (etapa 8). Nada precisa ser cancelado.
+7. Repetir a chamada com os mesmos `line` e `moves` é idempotente. Mudar `moves` (rolar a tabela) muda só quais filhos entram; os já calculados vêm do cache.
+
+**Tempo esperado (medido; o contrato não promete segundos).** Medido pelo Crivo com o `EngineService` real, **1 worker**, **filhos em profundidade 12** (o padrão), polling de 500 ms como o front, 14 posições, MultiPV 3 na posição e, no pior caso, **12 filhos fora de `best_moves`** (12 buscas mais a referência). Duas rodadas por linha; mediana / p90 / máximo:
+
+| Cenário | Barra (a posição) | Tabela inteira |
+|---|---|---|
+| máquina ociosa | 1,1 s (máx 2,7 s: a 1ª chamada inclui a sondagem do motor) | **4,1-4,3 s** / 5,2 s / 6,0 s |
+| 2 motores de fundo `nice 10` (`ANALYSIS_WORKERS=2`) | 1,6-1,7 s | **5,6-5,9 s** / 6,9-7,0 s / 8,9 s |
+| 4 motores de fundo | 2,0 s | **6,7-7,0 s** / 8,0-8,2 s / 9,7 s |
+| controle: filhos em profundidade 14, ociosa | 1,1 s | 6,9 s / 7,6 s / 8,6 s |
+
+A profundidade 12 tira ~2,7 s da tabela parada (6,9 s → 4,1 s). Os números são do pior caso: filhos que já estão em `best_moves` ou no cache não custam busca. A barra e a tabela "enchem" aos poucos; o front não deve prometer prazo. Se a tabela com o computador ocupado incomodar, a saída é `ENGINE_INTERACTIVE_WORKERS=2` (sem código), decisão do dono.
+
+**Erros:**
+
+| HTTP | `code` | Quando |
+|---|---|---|
+| 409 | `user_not_configured` | como nas outras rotas da árvore |
+| 422 | `invalid_parameter` | falta `color`; `line` com lance ilegal ou mais de 40 lances; `moves` com mais de 12 itens, repetido (**depois** de padronizar o roque), mal formado ou **ilegal na posição**; `wait_ms` fora da faixa |
+
+Motor ausente ou caído **não** é erro HTTP aqui: cada item vem `unavailable` e a resposta é `200` (`complete: true`). Não há código de erro novo.
+
+**Só a referência falhou (decidido na correção do código):** se a busca do filho do 1º lance (a referência do `loss`) vier `unavailable` mas os filhos tiverem valor (já no cache), eles saem `ready` com `loss: null` e `complete: true`: o `loss` precisa dos dois termos, e esperar mais uma busca que não vem faria o front repetir até desistir. A próxima chamada (outra posição, ou reabrir esta) tenta de novo, porque nada disso fica guardado.
+
+**Nota de implementação (privacidade).** `line` passa por `read_line` (`deps.py`, 40 lances) e **cada lance de `moves` por `parse_move`** (`linha.py`), com o parâmetro `moves` limitado a **80 caracteres** (12 lances de 5 caracteres e 11 vírgulas): ele padroniza o roque (`e1h1` → `e1g1`, e só **depois** disso confere repetição) e **não deixa a FEN na mensagem de erro**. Nunca `board.parse_uci` cru: o `IllegalMoveError` do python-chess traz a FEN na mensagem, que viraria 500 com a FEN no traceback.
+
+## Selo por lance (item 4)
+
+**Regra do método (nunca misturar):** um `loss` sai **inteiro** de um método. Os dois termos (o melhor e o do lance) vêm das **mesmas buscas**.
+
+| O lance… | Termo do lance | Termo do melhor | `source` do lance |
+|---|---|---|---|
+| está em `position.best_moves` | a linha dele no MultiPV da posição (`OPENINGS_EVAL_DEPTH`) | a linha 1 do **mesmo** MultiPV | `parent_lines` |
+| **não** está | a busca do filho dele, a `OPENINGS_EVAL_CHILD_DEPTH` | a busca do **filho do 1º lance**, a `OPENINGS_EVAL_CHILD_DEPTH` | `cache` / `engine` |
+
+- **`loss`** (pontos): `max(0, chance_do_melhor − chance_do_lance)`, com a chance **de quem faz o lance** (`win_pct` se o lance é do usuário, `100 − win_pct` se é do adversário). **As chances entram sem arredondar; só o `loss` é arredondado, em uma casa, no fim** (como `win_chance_loss`, etapa 2). Por isso o `loss` pode diferir em 0,1 da subtração dos `win_pct` exibidos (exemplo: 52,0 − 51,7 = 0,3, mas `loss: 0.4`).
+  Exemplo, usuário de brancas, vez das pretas: se o melhor lance das pretas deixa você com 52,0 e outro lance deixa você com 60,9, o lance fraco tem `loss: 8.9` (**para as pretas**), e isso é boa notícia para você.
+- **Por quê:** a linha do pai e a busca do filho **não concordam**: medido em 42 lances (14 posições, profundidade 14), a diferença entre os dois valores do mesmo lance tem mediana 0,55 ponto, p90 1,93 e máximo 4,41 (10 de 42 passam de 1 ponto). Com `best_loss` 0,5 e `notable_loss` 2, misturar trocaria "melhor do motor" e "perde X pontos" sem o lance ter mudado. Medindo os dois termos pelo mesmo método, o erro de método sai da conta.
+- **Mesma profundidade nos dois termos de uma busca de filho (leitura EXATA do cache).** O cache normal devolve a **maior** profundidade ≥ a pedida; se o filho estivesse no cache em 14 (alguém abriu aquela posição) e a referência em 12, o `loss` misturaria profundidades (medido pelo Crivo em 112 lances: mudaria o selo em 20). Por isso as buscas de **filho** (e a da referência) leem o cache com **profundidade exata** `OPENINGS_EVAL_CHILD_DEPTH` (o cache guarda um conjunto por profundidade, então convivem com os de outras profundidades) e, se faltar, rodam uma busca nova nessa profundidade. O valor exibido do filho é o mesmo usado no `loss`. Busca `truncated` (parou antes da profundidade) **não** serve de termo: `loss: null`. A posição mostrada e `parent_lines` continuam com a leitura normal (um conjunto de linhas vem de uma busca só).
+- **Ordem de verificação de um filho (implementação):** (1) xeque-mate ou afogamento depois do lance (`source: rules`, sem motor, sem referência); (2) está em `best_moves` (`parent_lines`); (3) busca do filho. Cada chamada enfileira **de baixo para cima, com a referência por último**, dentro de uma só seção crítica da fila (`EngineService.batch()`), para nenhum worker pegar um pedido antes de todos estarem na fila; assim o 1º lance visível é o 1º a ser servido (a fila serve o pedido mais recente de mesma prioridade primeiro).
+- **Consequência (documentada, não é erro):** o `loss` de um lance fora de `best_moves` **não** é comparável, ponto a ponto, ao de um lance de `best_moves` (outro método, outra profundidade); o `loss` de um mesmo lance também pode mudar um pouco se ele entra ou sai de `best_moves` (mudou `OPENINGS_EVAL_MULTIPV`).
+- **`best`** (`"melhor do motor"`): `loss ≤ OPENINGS_EVAL_BEST_LOSS` (0,5). Vale para o 1º lance e para empates (no exemplo da etapa 8, `e7e5` e `c7c5` valem 36 cp). **Não** é "é o 1º do MultiPV": dois lances equivalentes são os dois "melhores".
+- **Quando escrever "perde X pontos":** `loss ≥ rules.notable_loss` (2,0) e `best` falso. Abaixo disso a tela não escreve nada; o número continua no `title`.
+- **Limiar configurável no `.env`**, não fixo no código, como `CLASS_*`; ambos viajam em `rules` e o front não repete número algum.
+- **Mesma régua da revisão:** em pontos de chance de vitória, nunca em centipeões. A diferença é que aqui o "melhor" é o do motor nas profundidades acima, não o gravado na análise da partida: os números **podem diferir** um pouco da revisão da mesma posição. Os limiares das classes (5, 10, 20) **não** são aplicados aqui: a árvore não classifica lances, só mede a perda.
+- **`loss: null`** enquanto faltar um dos termos (a posição ou a referência pendente), com a posição terminal ou `unavailable`. Nunca se mostra um `loss` provisório de outro método.
+
+## Como o front deve usar (barra e tabela)
+
+1. Ao abrir uma posição: `GET /api/openings/position?color=&line=` (já com `eval`). Se `eval.status` é `ready`, pintar a barra; se `pending`, mostrar a barra em "calculando" (o `EvalBar` já tem o estado).
+2. Logo depois (e a cada `retry_after_ms` enquanto `complete` for `false`): `GET /api/openings/position/evals?color=&line=&moves=<os filhos visíveis, de cima para baixo>` e **trocar** o estado da barra e da coluna de avaliação pela resposta. Desistir ao mudar de posição ou após 60 s.
+   A **ordem de `moves` é a da tela**: o servidor a usa para que a linha de cima fique pronta primeiro (ver "Como o servidor trata a fila").
+3. Rolar a tabela: repetir com os novos visíveis em `moves` (no máximo 12). Quem já foi calculado volta do cache na hora.
+4. `unavailable`: esconder a barra e a coluna, mostrar o aviso (`message`); o resto da árvore já funciona.
+5. Um filho com `eval` pronto e `loss: null` mostra só a avaliação (sem selo) até o `loss` chegar.
+
+## GET /api/games (acréscimo: `classes`) (item 5)
+
+Cada partida da lista ganha, **aditivo**:
+
+```json
+{
+  "id": 481, "analysis_status": "done", "analysis_version": 2,
+  "errors": { "inaccuracies": 3, "mistakes": 1, "blunders": 2 },
+  "classes": {
+    "user":     { "brilliant": 0, "great": 3, "best": 14, "excellent": 9, "good": 5, "inaccuracy": 2, "missed_opportunity": 1, "mistake": 0, "blunder": 2 },
+    "opponent": { "brilliant": 0, "great": 2, "best": 12, "excellent": 10, "good": 6, "inaccuracy": 3, "missed_opportunity": 0, "mistake": 1, "blunder": 1 }
+  }
+}
+```
+
+Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending_games": 0 }` (mesma ideia de `index` da etapa 4).
+**`classes` também aparece no `game` do detalhe** (`GET /api/games/{id}`), porque o item do detalhe herda o da lista; lá é igual a `review.counts` e **sem `classes_index`**.
+
+| Campo | Tipo | Nulo? | Significado |
+|---|---|---|---|
+| `classes` | objeto | **sim** | `null` se a partida não é `done`, se `analysis_version` é 1 (sem classes novas), ou **enquanto a contagem desta partida ainda não foi feita** (`classes_index.state: "running"`) |
+| `classes.user`, `classes.opponent` | objeto | não | **exatamente** as nove chaves de `class_rules.order`, inteiros ≥ 0; os mesmos números de `review.counts.user` e `review.counts.opponent` do **detalhe** da mesma partida |
+| `classes_index.state` | `idle` \| `running` \| `failed` | não | `running`: há partidas `done` na versão 2 cuja contagem está sendo (re)feita; consultar de novo em alguns segundos. `idle`: a thread terminou (ou nunca foi preciso); **nada mais vai mudar sem nova subida**, então o front não precisa repetir. `failed`: a thread parou por erro (ver o log; é retomada na próxima subida), como `index.state` da etapa 4 |
+| `classes_index.pending_games` | inteiro | não | quantas partidas `done` na versão 2 ainda esperam a contagem. **`0` sempre que `idle`**, sem consultar o banco. Em `running` e `failed` vem de **um `COUNT`** sobre `game_analyses` (`status = 'done'`, `analysis_version = 2`, `class_counts_key` nulo ou diferente da atual), sem ler `moves` nem PGN |
+
+**`idle` com partidas sem `classes` (decidido na correção do código):** uma partida cuja contagem **falhou** (erro registrado no log: PGN estragado, por exemplo) fica com `classes: null` e **não é tentada de novo até a próxima subida**; a lista continua dizendo `idle` e `pending_games: 0`. Isto é de propósito: depois que a thread termina, o `COUNT` só poderia achar essas falhas (quem grava uma análise grava a contagem na mesma transação), e custava ~1 ms por chamada, crescendo com o número de partidas, para dar ao front uma espera que nunca termina. O front trata `classes: null` em uma partida `done` versão 2 com `idle` como "sem contagem nova" e mostra os três contadores de erro de sempre.
+
+**Invariantes (viram teste):**
+
+- Para toda partida `done` versão 2 e contada: `classes.user` e `classes.opponent` são **iguais** a `review.counts` do detalhe (mesma função, `build_moves` + `count_classes`; não existe segunda implementação).
+- `errors.blunders == classes.user.blunder` e `errors.inaccuracies + errors.mistakes == classes.user.inaccuracy + classes.user.mistake + classes.user.missed_opportunity` (a oportunidade perdida **substitui** imprecisão e erro, nunca a capivarada; é por isso que a lista antiga "contradizia" a revisão).
+- A soma das nove classes de cada lado é o número de lances daquele jogador.
+
+**Como é calculado sem custar o que a precisão custou:**
+
+- Migração `0008`: `game_analyses.class_counts` (texto JSON, nulo) e `game_analyses.class_counts_key` (texto, nulo). A lista já faz `LEFT JOIN game_analyses`; as duas colunas entram na mesma consulta. A lista continua com **3 consultas** (total, página, erros) quando `classes_index` é `idle`, o caso normal; só **durante a recontagem** (`running`) ou depois de uma falha da thread (`failed`) faz uma **4ª**, o `COUNT` de `pending_games`. Nenhuma lê `moves` além do que já lê nem PGN.
+- `class_counts_key` é um resumo (hash curto) de `ClassRules` + `THRESHOLDS` + a versão do código das classes.
+
+**Regra de gravação (uma só, para todos os caminhos que escrevem `game_analyses`):**
+
+| Quem grava | `class_counts` e `class_counts_key` |
+|---|---|
+| análise **completa** (versão 2: `mode=full`) | a contagem e a chave atual, **na mesma transação** dos lances |
+| complemento (`POST /api/analysis/complete`: versão 1 → 2) | a contagem e a chave atual, na mesma transação (já condicionada a `analyzed_at` e versão 1) |
+| análise **rápida** (versão 1) e partida `failed` | **`NULL` explícito nas duas colunas**. Reanálise "zera" é exatamente isto: o `_save` põe `NULL`. Não basta omitir: `session.merge(GameAnalysis(...))` **mantém** o valor antigo de uma coluna não informada (provado com `puzzle_version`), e a lista ficaria com a contagem da análise anterior |
+| `python -m app.reclassificar` | **`NULL` na chave** (`class_counts_key`) das partidas dos lotes que reescreve, na mesma transação de cada lote (ver abaixo) |
+| a thread de recontagem | a contagem e a chave atual, **condicionada** a `analyzed_at` e `analysis_version` iguais aos lidos **e** a `class_counts_key` nula ou diferente da atual (nunca sobrescreve o que uma análise acabou de gravar com a chave certa; `analyzed_at` tem resolução de segundos e os testes congelam o relógio) |
+
+- **`reclassificar`:** `app/reclassificar.py` reescreve `moves.win_chance_loss` e a fase **sem** tocar em `game_analyses`; sem ajuste, a lista continuaria com as classes antigas e divergiria do detalhe para sempre. Por isso, **na mesma transação de cada lote**, ele zera `class_counts_key` das partidas cujos lances reescreveu. É um comando offline: rode com o app parado; **na próxima subida** a recontagem em segundo plano refaz as contagens (a lista mostra `classes: null` e `classes_index.running` até lá). Teste: rodar o reclassificar com uma fórmula diferente, ver a lista voltar `null`, recontar e conferir de novo a igualdade com o detalhe.
+- Mudou um `CLASS_*` no `.env` (ou o código das classes): a chave guardada deixa de bater, e uma **thread em segundo plano**, a mesma ideia do preenchimento do índice de posições, recalcula as partidas em lotes (lê PGN e lances de cada uma uma vez). Enquanto não terminou, essas partidas vêm com `classes: null` e o front mostra os três contadores de erro de sempre.
+- A migração só **acrescenta duas colunas** (`ADD COLUMN`, nunca `batch_alter_table`: recriar `game_analyses` apagaria os gatilhos) e não escreve linhas; a primeira subida depois dela dispara o preenchimento das partidas já analisadas **na versão 2**. A recontagem grava **um lote de 25 partidas por transação** (um `fsync` por lote, não por partida; cada `UPDATE` continua condicionado a `analyzed_at`, versão e chave, e uma partida que falha na conta não para as outras). Medido numa cópia (por `backup` do SQLite) do banco do dono, 857 partidas, **em HDD**: **21,5 s** (3 de 3 rodadas), contra **77 s** com um commit por partida; só a conta, sem gravar, leva ~15 s. Sem `fsync` (`synchronous=OFF`, como num SSD ou na memória) o commit por partida mediu 16,4 s: o custo era o disco girando, não a conta.
+- **Dados reais do dono:** as 857 partidas dele já estão `done` na **versão 2** (conferido numa cópia só de leitura); a primeira subida depois da migração recalcula todas em ~21,5 s (HDD) e a lista mostra `classes: null` e `classes_index.running` até lá. Partida de versão 1 (análise rápida) continua `null` até o complemento (`POST /api/analysis/complete`); não é defeito.
+
+**Meta de custo e como medir:** `GET /api/games?limit=100` com **mediana ≤ 1,10 ×** a da `main` (mesma máquina, mesmo banco sintético, execuções alternadas) e, em termos absolutos, **≤ 5 ms a mais**.
+`backend/scripts/medir_lista_partidas.py` (entra na fase de código): banco temporário em `tmp_path` ou `/tmp` (nunca `backend/data`) com 200 partidas `done` versão 2 de ~80 lances; 30 chamadas de `limit=100` em cada versão (a `main` num worktree, a branch no outro, ordem alternada, 3 de aquecimento descartadas), imprime mediana e p95 e a razão.
+O mesmo script roda um **controle** (a contagem calculada na consulta, o caminho que **não** vamos usar) e precisa dar bem mais que 2 ×: se não der, o script não está medindo o que importa.
+
+## GET /api/openings/ranking (acréscimo: `fen` e `repertoire`) (item 6)
+
+Cada família ganha, **aditivo**:
+
+```json
+{
+  "family": "London System", "eco": "D00", "games": 84, "wins": 45, "draws": 6, "losses": 33, "score": 0.5714,
+  "line": [ { "uci": "d2d4", "san": "d4" }, { "uci": "d7d5", "san": "d5" }, { "uci": "c1f4", "san": "Bf4" } ],
+  "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P1B2/8/PPP1PPPP/RN1QKBNR b KQkq - 1 2",
+  "repertoire": { "marked_positions": 3, "followed": 41, "deviated": 17, "not_reached": 26 }
+}
+```
+
+| Campo | Tipo | Nulo? | Significado |
+|---|---|---|---|
+| `fen` | texto | não | a posição **depois de `line`** (a linha principal), a mesma FEN que `/api/openings/position?line=<line>` devolveria, para a miniatura. Calculada no servidor ao refazer a `line` (já feito hoje). Vai no **corpo**, nunca em URL nem log |
+| `repertoire` | objeto | **sim** | `null` se o usuário **não marcou nenhum lance** na cor `color`; o front não escreve nada sobre repertório nesse caso |
+| `repertoire.marked_positions` | inteiro | não | quantas posições marcadas **foram alcançadas** por partidas desta família (com o usuário na vez) |
+| `repertoire.followed` | inteiro | não | partidas da família que passaram por ao menos uma posição marcada, com o usuário na vez, e **em todas jogaram o lance marcado** |
+| `repertoire.deviated` | inteiro | não | partidas da família que **desviaram** ao menos uma vez (a regra do primeiro desvio, etapa 4: a partida conta **uma vez**, não por marca) |
+| `repertoire.not_reached` | inteiro | não | partidas da família que **nunca** passaram por uma posição marcada com o usuário na vez (inclui a partida que terminou na posição marcada) |
+
+- **Por partida, não por posição:** `followed + deviated + not_reached == games`, sempre. Marcas encadeadas (a marca da 5ª jogada e a da 9ª) contam **uma** partida, uma vez.
+- "Linha inteira": vale qualquer posição marcada nos **primeiros 40 meios-lances** da partida (limite do índice), dentro ou depois da linha da família. Uma partida que seguiu as 3 marcas e desviou na 4ª é `deviated`.
+- **Aviso ao front (não é a contagem de hoje):** `marked_positions` conta as marcas **alcançadas pelas partidas da família** (em qualquer ponto dos 40 primeiros meios-lances), não "N lances marcados nesta linha ou a partir dela", que é o que a tela de ranking mostra hoje (calculado no front a partir de `GET /api/repertoire`). Os dois números podem diferir; o front escolhe qual mostrar.
+- Respeita os mesmos filtros do ranking (`time_class`, `from`, `to`) e a mesma regra de partidas (só as já indexadas, sem `Desconhecida`).
+- **Consistência com a rota de desvios:** a soma de `deviated` das famílias retornadas é **≤** `total` de `GET /api/repertoire/deviations` com os mesmos filtros (igual quando o índice está completo, o `limit` não corta famílias e não há `Desconhecida`). Teste.
+- Custo: **+1 consulta sempre** ("há marcas nesta cor?") e **+2 quando há** (por partida, e as posições marcadas distintas; marcas ⨝ posições ⨝ partidas, a mesma junção de `/api/repertoire/deviations`). Medido pelo Crivo com 50 marcas em 857 partidas: +22 ms. Meta: ≤ 100 ms a mais com 3.000 partidas e 50 marcas (a medir com o mesmo script de medição).
+
+## Compatibilidade (item 8)
+
+| O que muda | O front antigo… |
+|---|---|
+| `GET /api/openings/position` ganha `eval` (e o parâmetro opcional `eval`) | ignora o campo. **Efeito colateral:** a rota agora consulta o cache e **enfileira uma busca** quando falta (o único chamador hoje é a tela do estudo: ~1 s de CPU por posição aberta, em processo separado da fila de análise); quem não quer isso manda `eval=off` |
+| `GET /api/openings/position/evals` | rota nova: nunca é chamada |
+| `GET /api/games` ganha `classes` (por partida) e `classes_index`; `GET /api/games/{id}` ganha `classes` no `game` (sem `classes_index`) | ignoram; `errors` não muda |
+| `GET /api/openings/ranking` ganha `fen` e `repertoire` | ignoram |
+| `GET /api/repertoire` | **não muda**: `followed`/`deviated` continuam por posição (o contrato da etapa 4); o progresso por partida é o do ranking |
+| `python -m app.reclassificar` | passa a zerar `class_counts_key` (as classes da lista são recontadas na próxima subida); a saída do comando não muda |
+| Migração `0008` | só `ADD COLUMN` em `game_analyses`; downgrade com `DROP COLUMN`; nenhuma linha reescrita; os gatilhos sobrevivem (teste, como na `0007`) |
+| `.env` | cinco variáveis opcionais (`OPENINGS_EVAL_*`); sem elas, os padrões acima |
+| Nenhuma rota, campo, tipo ou regra existente muda de nome ou significado | |
+
+**Rotas novas e o teste de contrato:** `GET /api/openings/position/evals` está documentada e **ainda não existe**; ela está em `NAO_IMPLEMENTADAS` em `tests/test_contrato_rotas.py`
+(como a `analysis/deep` na etapa 9) e sai de lá no commit que a implementar.
+
+## Erros desta etapa
+
+Nenhum código novo. `422 invalid_parameter` e `409 user_not_configured` como nas rotas da etapa 4; a falta do motor é **dado** (`eval.status: "unavailable"`), não erro HTTP.
+
+## Privacidade
+
+- Nenhuma FEN em URL, log ou corpo de **pedido**: a rota nova só recebe `line` e `moves` (UCI), lidos por `read_line` e `parse_move` (que não põem a FEN em mensagem de erro). A FEN aparece **só em corpo de resposta** (`/position` já a devolve; `ranking` ganha `fen`), nunca em log.
+- O log de uma avaliação continua o da etapa 8 (profundidade, MultiPV, origem, duração); nada novo registra `line`, `moves`, FEN ou o resultado.
+- Nenhuma conexão de rede nova; `position_evals` continua fora do resumo das dicas e do que vai ao LLM. A contagem por classe é número agregado, sem FEN nem lance.
+
+## Banco (migração `0008`)
+
+| Tabela | Coluna | Tipo | Significado |
+|---|---|---|---|
+| `game_analyses` | `class_counts` | texto (JSON), nulo | `{"user": {…nove…}, "opponent": {…nove…}}` da partida; `NULL`: não calculada |
+| `game_analyses` | `class_counts_key` | texto (até 40), nulo | resumo das regras com que foi calculada; nulo ou diferente da chave atual = recontar |
+
+`down_revision = "0007"`. **Aviso de numeração (decidido):** a branch `optimizer` (parada, não mergeada) também vai precisar de `0008`/`0009`; **quem integrar depois renumera** (a ordem do merge decide). Nada em `position_evals`, `moves`, `repertoire_moves` ou `game_positions`.
+Sem tabela nova para a avaliação: ela reaproveita `position_evals` (etapa 8), cujo teto e poda continuam valendo.
+
+## Testes e aceite (para a fase de código)
+
+| Critério | Como |
+|---|---|
+| `eval` da posição: `ready` do cache, `pending` sem esperar o motor, `unavailable` sem Stockfish com a rota em `200` | motor falso; `eval=off` não toca o motor (contador de buscas); posição terminal (mate e afogamento) sem motor; a 1ª chamada depois da subida (sondagem da versão) responde sem erro |
+| Ponto de vista | tabela de casos: usuário de brancas e de pretas, vez do usuário e do adversário, mate a favor e contra; `cp`, `mate` e `win_pct` trocam de sinal só com `color`; mutação: inverter a conversão derruba o teste |
+| **Xeque-mate no tabuleiro (M2)** | `win_pct = 0` quando `board.turn == color` e `100` no caso contrário, **nas duas cores**; mutação: usar `win_chance(mate=0)` (que dá sempre 100) derruba o teste |
+| **Contagem do mate (B2)** | mate em 1 e mate em 3, a favor e contra o usuário, com motor falso: `eval.mate = s` (contado da posição mostrada); `best_moves[k].mate` e `moves[].eval.mate` do mesmo lance **iguais entre si** e iguais a `n` (a partir da posição depois do lance: `n = s − 1` se quem joga dá mate, `|s|` se leva); o lance que dá o mate sai `mate 0` terminal (`rules`) tanto em `best_moves` quanto em `moves` |
+| **Profundidade exata (R1)** | com o filho já no cache em profundidade 14 (MultiPV 3) e a referência só em 12: o `loss` usa os dois em 12 (o filho é buscado de novo em 12, `source: "engine"`, e o cache guarda os dois conjuntos); mutação: aceitar profundidades diferentes (leitura `≥`) derruba o teste. Busca `truncated` num dos termos: `loss: null` |
+| **`loss` sem misturar métodos (A1)** | motor falso com valores **diferentes** para o mesmo lance na linha do pai e na busca do filho. (a) Lance em `best_moves`: mudar só a busca do filho **não altera** o `loss`; mudar só a linha altera. (b) Lance fora de `best_moves`: mudar só as linhas do pai **não altera** o `loss`; mudar a busca do filho do 1º lance altera. Mutação: calcular um dos termos pelo outro método derruba (a) e (b) |
+| `loss` e `best` | lance do adversário (loss é dele), empate com o 1º é `best`, `loss` nunca negativo, arredondado só no fim (caso 52,024 − 51,656 → `0.4`); `loss: null` sem a posição pronta ou com a referência pendente; limiares do `.env` mudam o `best` sem reanalisar |
+| **Exemplo da documentação** | um teste monta a resposta do exemplo de `/evals` com o motor falso e espera exatamente o JSON dele (as três linhas em `best_moves`, `c4` e `Bf4` em `parent_lines`, `a3` por busca do filho) |
+| **Fila e ordem (M3, B3)** | 12 filhos + posição, 1 worker: a posição antes; a referência do 1º lance antes dos filhos; a linha de cima antes das de baixo. **Duas chamadas seguidas** (polling) com os mesmos `moves` continuam com a linha de cima pronta primeiro (mutação: enfileirar de cima para baixo inverte e derruba). `low` não expulsa trabalho de prioridade **maior**; com a fila cheia de `low`, o `low` novo expulsa o **mais antigo**; mudar `moves` não refaz o que está no cache; 13 filhos dão `422` |
+| Mesma chave (N5) | `/position` e `/evals` da mesma posição geram **uma** busca (contador do motor falso): mesmos `depth`, `multipv` e `time_limit` |
+| Privacidade e validação (B7) | nenhum `caplog` com FEN, `line` ou `moves`; `moves` com lance ilegal dá `422` **sem FEN** na mensagem e no log; `e1h1` e `e1g1` na mesma lista contam como repetidos; a rota nova não aceita `fen` (parâmetro desconhecido é ignorado, nunca lido) |
+| Lista | as invariantes de `classes` contra o detalhe em uma partida com cada uma das nove classes; corte do `.env` muda a chave, a recontagem roda e a lista passa de `null` para o número novo; `classes_index` (em `running`, `pending_games` bate com o `COUNT`; em `idle`, `0` sem consulta; a lista faz 3 consultas parada e 4 durante a recontagem); partida versão 1 e não analisada vêm `null`; `classes` também no `game` do detalhe |
+| **Gravação (B5, N4)** | reanálise rápida (v1) e `failed` deixam as duas colunas `NULL` mesmo com contagem anterior (mutação: omitir as colunas no `_save` derruba); complemento grava a contagem; a recontagem não sobrescreve o que uma análise acabou de gravar com a chave atual (relógio congelado) |
+| **`reclassificar` (A2)** | com contagens guardadas, rodar `reclassificar` com `win_chance_loss` diferente: `class_counts_key` fica `NULL`, a lista volta `null`, a recontagem refaz e a igualdade com o detalhe vale de novo (mutação: `reclassificar` sem zerar a chave derruba) |
+| Custo da lista | `scripts/medir_lista_partidas.py` com a meta acima, relatada com números; o controle precisa dar mais que 2 × |
+| **Tempo da árvore (M4)** | `scripts/medir_arvore.py` (fase de código): Stockfish real, 1 worker, 14 posições, ocioso e com 2 e 4 motores de fundo `nice 10`, filhos em profundidade 12 e (controle) 14; mediana e máximo da barra e da tabela completa, no relatório |
+| Ranking | `followed + deviated + not_reached == games`; marcas encadeadas contam a partida uma vez; `repertoire: null` sem marcas; soma de `deviated` ≤ `total` da rota de desvios; `fen` igual à de `/position` para a mesma `line` |
+| Migração | `0008` sobre banco da `0007` com dados e gatilhos simulados, e downgrade |
+| Contrato | `tests/test_contrato_rotas.py` verde |
+
+## Pendências do Bloco F que dependem do back-end (item 7; só listadas)
+
+| Pendência (de `frontend/DESIGN-NOTAS.md`) | Situação |
+|---|---|
+| Avaliação do motor na tabela "Lances jogados" (coluna reservada) e barra na árvore | **coberto** por `eval` e `/position/evals` |
+| Lista de partidas sem as nove classes | **coberto** por `classes` |
+| Ranking: progresso do repertório por família e FEN da linha principal | **coberto** por `repertoire` e `fen` |
+| `accuracy` na **lista** (hoje só no detalhe e "ainda não é exibida") | **fora desta etapa (decisão do dono)**: fica só no detalhe; se um dia entrar, a coluna e a chave mudam juntas |
+| Minutos **medidos** do "Plano de hoje" (hoje estimados no front: 1 min por puzzle a rever, 2 por novo, 5 por partida) | **adiado para a etapa 18 (decisão do dono)**: `puzzle_attempts` não guarda duração; exigiria coluna nova e o front mandar o tempo |
+| Linha do ranking é "a mais frequente do usuário", não a "linha ECO da teoria" | só informativo: o contrato diz isso desde a etapa 4 |
+| `/jogar` contra o bot (rotas `bot` propostas em `DESIGN-NOTAS.md`) | **etapa 12**, fora desta |
+
+Nada mais do Bloco F depende do back-end: o resto (ícones, esqueletos, selos no tabuleiro, matriz do Treino, FEN no tabuleiro livre, menu) é só do front.
+
+## Decisões
+
+**Respondidas pelo dono (2026-12-11):**
+
+| # | Pergunta | Decisão |
+|---|---|---|
+| 1 | `eval` em `/position` ligado por padrão? | **Sim** (`eval=on`); `eval=off` existe |
+| 2 | Profundidade 14 e MultiPV 3 | **Sim** para a posição; os filhos em 12 (ver M4 abaixo) |
+| 3 | Limiares `best_loss` 0,5 e `notable_loss` 2 | **Sim**, no `.env` |
+| 4 | Contagem por classe guardada (`0008`, `ADD COLUMN` puro, mesma função da revisão) | **Sim** |
+| 5 | `accuracy` na lista | **Não**: só no detalhe |
+| 6 | Minutos medidos no Plano de hoje | **Adiar** (etapa 18) |
+| 7 | Rota nova `/position/evals` | **Sim** |
+| 8 | Um worker interativo | **Manter 1**; medir com Stockfish real na fase de código |
+| 9 | Numeração da migração com a `optimizer` | **Quem integrar depois renumera** |
+| 10 | Teto de 12 filhos por chamada | **Sim** |
+
+**Decididas pelo Orquestrador na revisão do contrato:** o `loss` usa sempre o mesmo método nos dois termos (seção "Selo por lance"); os filhos vão a profundidade 12 por padrão (`OPENINGS_EVAL_CHILD_DEPTH`) e a posição segue em 14; `ENGINE_INTERACTIVE_WORKERS` continua 1.
+
+**Resolvidas no texto pelo Fornalha (confirmar na fase de código):** `reclassificar` zera `class_counts_key` e a recontagem acontece na próxima subida; uma convenção só de contagem de mate (a partir da posição depois do lance); o motor **não** é aquecido na subida (a 1ª chamada paga ~335 ms, documentado; aquecer exigiria mudar a decisão da etapa 8); `pending_games` vem de um `COUNT` (4ª consulta da lista, só em `running` e `failed`; `idle` diz `0` sem consultar).
+
+**Em aberto:** nenhuma decisão de escopo. Fica para medir na fase de código: o tempo da tabela com filhos a profundidade 12 e se um segundo worker interativo será necessário (decisão do dono, sem código).

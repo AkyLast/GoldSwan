@@ -63,6 +63,8 @@ class FakeSearchEngine:
                 time.sleep(owner.delay)
             if stop.is_set():
                 return None
+            if owner.script is not None:  # valores combinados pelo teste (etapa 10: a árvore compara avaliações)
+                return owner.script(board, depth, multipv)
             moves = list(root_moves) if root_moves else list(board.legal_moves)
             lines = []
             for index, move in enumerate(moves[: 1 if root_moves else multipv]):
@@ -102,6 +104,7 @@ class FakeEngines:
         self.reached: int | None = None  # profundidade que as linhas dizem ter alcançado
         self.deaf = False
         self.mate_first = False  # a 1ª linha é "mate em 3 das brancas"
+        self.script: Callable | None = None  # (board, depth, multipv) -> list[SearchLine]; vence o padrão acima
 
     def __call__(self) -> FakeSearchEngine:
         if self.missing:

@@ -12,7 +12,7 @@ from app.services.chesscom import ChessComClient
 from app.services.classificador import Evaluation, game_phase
 from app.services.indice import INDEX_VERSION
 from app.services.stockfish import LineResult
-from tests.conftest import make_pgn
+from tests.conftest import make_pgn, no_engine
 
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 TODAY = NOW.date()
@@ -95,6 +95,7 @@ def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, nam
         clock=clock or (lambda: NOW),
         puzzle_engine_factory=lambda: engine,
         llm_client_factory=lambda _config: llm or ForbiddenLLM(),
+        interactive_engine_factory=no_engine,
     )
 
 

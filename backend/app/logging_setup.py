@@ -18,6 +18,9 @@ Etapa 8 (privacidade das posições): a FEN pedida em `GET /api/engine/eval?fen=
   A linha continua mostrando o caminho, o método e o status; a query vira `?<omitido>`.
 - O python-chess registra, em ERROR, "Exception parsing pv from info ..., position at root: <FEN>" quando o
   motor manda uma linha ilegível. O filtro `HideFen` do logger `chess.engine` troca qualquer FEN por um aviso.
+- O mesmo vale para o logger `chess.pgn`: um PGN com lance ilegal (a recontagem das classes lê todos na subida)
+  vira "illegal san ... in <FEN> while parsing <Game at 0x... ('Branco' vs. 'Preto', ...)>", com a posição e os
+  nomes dos jogadores. O `HideFen` troca a FEN e a lista de cabeçalhos do `<Game ...>`.
 """
 
 import logging
@@ -32,6 +35,9 @@ FEN_PATTERN = re.compile(
     r"[prnbqkPRNBQK1-8]{1,8}(?:/[prnbqkPRNBQK1-8]{1,8}){7}(?:\s+[wb]\s+(?:-|[KQkqA-Ha-h]{1,4})\s+(?:-|[a-h][36])(?:\s+\d+\s+\d+)?)?"
 )
 FEN_PLACEHOLDER = "<posição omitida>"
+# `<Game at 0x... ('Branco' vs. 'Preto', '2026.12.01' at 'Local')>`: a representação de um jogo do python-chess traz os nomes.
+GAME_PATTERN = re.compile(r"<Game at (0x[0-9a-fA-F]+) \(.*\)>")
+GAME_PLACEHOLDER = r"<Game at \1 (cabeçalhos omitidos)>"
 
 
 class MaskAccessQuery(logging.Filter):
@@ -46,14 +52,14 @@ class MaskAccessQuery(logging.Filter):
 
 
 class HideFen(logging.Filter):
-    """Troca qualquer FEN que o python-chess ponha na mensagem (nível ERROR de pv ilegível) por um aviso."""
+    """Troca por um aviso a FEN e os nomes dos jogadores que o python-chess põe na mensagem (pv ou PGN ilegível)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
             message = record.getMessage()
         except (TypeError, ValueError):  # formato quebrado: deixa como está
             return True
-        hidden = FEN_PATTERN.sub(FEN_PLACEHOLDER, message)
+        hidden = GAME_PATTERN.sub(GAME_PLACEHOLDER, FEN_PATTERN.sub(FEN_PLACEHOLDER, message))
         if hidden != message:
             record.msg, record.args = hidden, None
         return True
@@ -63,9 +69,10 @@ def configure_logging() -> None:
     access = logging.getLogger("uvicorn.access")
     if not any(isinstance(item, MaskAccessQuery) for item in access.filters):
         access.addFilter(MaskAccessQuery())
-    chess_logger = logging.getLogger("chess.engine")
-    if not any(isinstance(item, HideFen) for item in chess_logger.filters):
-        chess_logger.addFilter(HideFen())
+    for name in ("chess.engine", "chess.pgn"):
+        chess_logger = logging.getLogger(name)
+        if not any(isinstance(item, HideFen) for item in chess_logger.filters):
+            chess_logger.addFilter(HideFen())
     logger = logging.getLogger("app")
     logger.setLevel(logging.INFO)
     if logger.hasHandlers() or any(handler.get_name() == HANDLER_NAME for handler in logger.handlers):

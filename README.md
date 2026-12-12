@@ -195,6 +195,11 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `ENGINE_INTERACTIVE_TIME_LIMIT` | `30` | Segundos por busca (1 a 300). Estourou: vale o que já foi calculado, na profundidade alcançada. |
 | `ENGINE_BATCH_NICE` | `10` | Prioridade de CPU (`nice`, 0 a 19) dos motores da análise e dos puzzles: quanto maior, mais cedem CPU ao motor interativo. 0 desliga. |
 | `ENGINE_CACHE_MAX_ROWS` | `200000` | Teto do cache de avaliações (1000 a 5000000; cerca de 330 bytes por linha, ~66 MB no padrão). Passou disso, apaga as mais antigas. |
+| `OPENINGS_EVAL_DEPTH` | `14` | Profundidade da avaliação da posição na árvore de aberturas (8 a 22). Quem abre a posição espera cerca de 1 a 2 s no padrão. |
+| `OPENINGS_EVAL_MULTIPV` | `3` | Quantas linhas do motor a posição traz (`best_moves`, 1 a 5). |
+| `OPENINGS_EVAL_CHILD_DEPTH` | `12` | Profundidade da busca de cada lance filho que não está nessas linhas (8 a 22). Menor = mais rápido e menos preciso. |
+| `OPENINGS_EVAL_BEST_LOSS` | `0.5` | Perda máxima (pontos de chance de vitória, 0 a 2) para o lance ser `best` na árvore. |
+| `OPENINGS_EVAL_NOTABLE_LOSS` | `2` | Perda a partir da qual o front destaca o lance (0,5 a 10). Os `OPENINGS_EVAL_*` valem na consulta: mudar não exige reanalisar. |
 | `API_ALLOWED_HOSTS` | vazio | Nomes ou IPs extras que a API aceita no cabeçalho `Host`, separados por vírgula (`192.168.0.10,meupc.local`). Só precisa se você abrir o app pela rede local; `localhost`, `127.0.0.1` e `[::1]` já valem. |
 | `GOLDFISH_PORT` | `8080` | **Só Docker.** Porta no navegador. |
 | `GOLDFISH_BIND` | `127.0.0.1` | **Só Docker.** Endereço em que a porta abre; `0.0.0.0` abre para a rede ([cuidado](#abrir-para-a-rede-local)). |

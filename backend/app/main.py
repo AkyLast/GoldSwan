@@ -21,6 +21,7 @@ from app.logging_setup import configure_logging
 from app.security import RequestGuard
 from app.services.avaliacoes import EvalCache
 from app.services.chesscom import ChessComClient
+from app.services.contagem_classes import ClassCountManager
 from app.services.dicas_resumo import SummaryCache
 from app.services.fila_analise import AnalysisManager
 from app.services.geracao_dicas import TipsManager
@@ -77,7 +78,9 @@ def create_app(
         clock,
         on_game_analyzed=puzzle_manager.start,  # partida analisada: hora de gerar os puzzles dela
         default_mode=settings.analysis_mode,
+        class_rules=settings.class_rules,
     )
+    class_count_manager = ClassCountManager(session_factory, settings.class_rules)
     index_manager = IndexManager(session_factory)
     engine_service = EngineService(
         interactive_engine_factory or open_interactive_stockfish,
@@ -93,12 +96,14 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         index_manager.start()  # indexa em segundo plano as partidas já salvas
+        class_count_manager.start()  # conta as classes das partidas analisadas (primeira subida ou regra nova)
         puzzle_manager.start()  # gera em segundo plano os puzzles do que já foi analisado
         try:
             yield
         finally:  # vale também se o desligamento for forçado (Ctrl+C duas vezes)
             engine_service.shutdown()  # o interativo é independente dos outros: para primeiro
             index_manager.stop()
+            class_count_manager.stop()
             analysis_manager.shutdown()  # primeiro a análise: é ela quem liga a geração
             puzzle_manager.stop()  # depois a geração, que não religa mais
             tips_manager.stop()  # não espera o provedor: a thread é daemon
@@ -107,6 +112,7 @@ def create_app(
     app = FastAPI(title="GoldFish", lifespan=lifespan)
     app.state.analysis_manager = analysis_manager
     app.state.index_manager = index_manager
+    app.state.class_count_manager = class_count_manager
     app.state.engine_service = engine_service
     app.state.puzzle_manager = puzzle_manager
     app.state.tips_manager = tips_manager
