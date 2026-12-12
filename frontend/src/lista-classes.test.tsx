@@ -37,8 +37,10 @@ describe('Lista de partidas: as nove classes', () => {
     renderApp('/partidas')
     const row = (await screen.findAllByRole('link', { name: /Bob/ }))[0]
     const marks = [...row.querySelectorAll('.mark-count')].map((el) => el.textContent)
-    expect(marks).toEqual(['!!1', '!2', '?!2', '×1', '?0', '??3'])
-    expect(row.querySelector('.mark-missed_opportunity')).toHaveTextContent('×')
+    expect(marks).toEqual(['1', '!2', '?!2', '1', '0', '3'])
+    const glyphs = [...row.querySelectorAll('.mark-count')].map((el) => el.querySelector('img')?.getAttribute('title') ?? el.querySelector('.mark')?.textContent)
+    expect(glyphs).toEqual(['Brilhante', '!', '?!', 'Oportunidade perdida', 'Erro', 'Capivarada'])
+    expect(row.querySelector('.mark-seal-missed_opportunity')).not.toBeNull()
     expect(within(row).getByText(/^Seus lances: /)).toHaveClass('visually-hidden')
     expect(within(row).getByText(/^Seus lances: /)).toHaveTextContent(
       'Seus lances: 1 brilhante, 2 ótimos, 14 melhores, 9 excelentes, 5 bons, 2 imprecisões, 1 oportunidade perdida, 3 capivaradas',

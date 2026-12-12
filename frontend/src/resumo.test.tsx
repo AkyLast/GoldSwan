@@ -273,15 +273,15 @@ describe('Revisão: resumo', () => {
     await open({}, gameDetail({ moves, review: reviewV2, class_rules: classRules }))
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
     expect(rows.map((row) => Array.from(row.children).map((cell) => cell.textContent?.trim()))).toEqual([
-      ['!!Brilhante', '0', '1'],
+      ['Brilhante', '0', '1'],
       ['!Ótimo', '3', '1'],
-      ['★Melhor', '14', '12'],
-      ['✓Excelente', '8', '9'],
-      ['•Bom', '6', '8'],
-      ['?!Imprecisão', '3', '4'],
-      ['×Oportunidade perdida', '1', '0'],
-      ['?Erro', '2', '2'],
-      ['??Capivarada', '1', '0'],
+      ['Melhor', '14', '12'],
+      ['Excelente', '8', '9'],
+      ['Bom', '6', '8'],
+      ['Imprecisão', '3', '4'],
+      ['Oportunidade perdida', '1', '0'],
+      ['Erro', '2', '2'],
+      ['Capivarada', '1', '0'],
     ])
     expect(screen.queryByText('Os lances do adversário ainda não são classificados.')).toBeNull()
   })
@@ -562,10 +562,10 @@ describe('Revisão: quais classes levam marca', () => {
     stubGame(gameDetail({ moves, review: { available: true, counts: null } }))
     renderApp('/partidas/1?ply=5')
     await screen.findByRole('tablist')
-    const strip = Array.from(document.querySelectorAll('.move-strip-list button')).map((b) => ({ san: b.textContent, marked: b.querySelector('.mark') !== null }))
+    const strip = Array.from(document.querySelectorAll('.move-strip-list button')).map((b) => ({ san: b.textContent, marked: b.querySelector('.mark, .mark-seal') !== null }))
     expect(strip.filter((chip) => chip.marked).map((chip) => chip.san?.replace(/\W|[0-9]/g, ''))).toHaveLength(4)
-    expect(document.querySelector('.move-strip-list button[aria-label*="Bc4"] .mark')).toBeNull()
-    expect(document.querySelector('.move-strip-list button[aria-label*="e4"] .mark-brilliant')).not.toBeNull()
+    expect(document.querySelector('.move-strip-list button[aria-label*="Bc4"] .mark, .move-strip-list button[aria-label*="Bc4"] .mark-seal')).toBeNull()
+    expect(document.querySelector('.move-strip-list button[aria-label*="e4"] .mark-seal-brilliant')).not.toBeNull()
     const list = screen.getByRole('list', { name: 'Seus lances marcados' })
     expect(within(list).getAllByRole('button')).toHaveLength(3)
     expect(document.querySelector('.move-card-head')?.textContent).toContain('Bom')
@@ -573,7 +573,7 @@ describe('Revisão: quais classes levam marca', () => {
     stubGame(gameDetail({ moves }))
     renderApp('/partidas/1?ply=1')
     await screen.findByRole('tablist')
-    expect(document.querySelector('.board-badge .mark-brilliant')).not.toBeNull()
+    expect(document.querySelector('.board-badge .mark-seal-brilliant')).not.toBeNull()
     cleanup()
     stubGame(gameDetail({ moves }))
     renderApp('/partidas/1?ply=5')

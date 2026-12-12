@@ -1,4 +1,5 @@
 import { classInfo } from '../classes'
+import { ClassGlyph } from './ClassGlyph'
 
 /**
  * Marca com símbolo e nome (o nome fica só para leitor de tela, salvo com showLabel).
@@ -11,12 +12,10 @@ export function ClassificationMark({
   classification: string
   showLabel?: boolean
 }) {
-  const { id, symbol, label } = classInfo(classification)
+  const { label } = classInfo(classification)
   return (
     <span className="mark-group">
-      <span className={`mark mark-${id}`} aria-hidden="true" title={label}>
-        {symbol}
-      </span>
+      <ClassGlyph classification={classification} large={showLabel} />
       <span className={showLabel ? undefined : 'visually-hidden'}>{label}</span>
     </span>
   )

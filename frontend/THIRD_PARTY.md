@@ -11,6 +11,23 @@ instalado: o Lucide não estava disponível (sem rede e sem cópia local).
 Se os ícones forem trocados pelos do Lucide (licença ISC, github.com/lucide-icons/lucide), o aviso
 exato do `LICENSE` do pacote instalado precisa ser acrescentado a este arquivo no mesmo commit.
 
+## Selos de classe e ícones de menu (Chessigma): LICENÇA NÃO VERIFICADA
+
+Origem: arquivos do site Chessigma, trazidos pelo dono do projeto para a pasta `icons/` da raiz (fora do git:
+`icons/chessigma-icons` e `icons/chessigma-menu-icons`). A licença e as condições de uso e redistribuição
+desses arquivos NÃO foram verificadas. **Pendência bloqueante antes de publicar o repositório**: confirmar a
+licença com o dono ou com o site, ou trocar os arquivos por desenhos próprios ou de licença livre.
+
+Em `src/assets/icons/` ficam só os usados, reduzidos (sem alterar o desenho):
+
+- `seal-<classe>-48.webp` e `seal-<classe>-96.webp`: selos de classe (melhor, excelente, bom, imprecisão, erro,
+  capivarada, oportunidade perdida, brilhante) e o selo de livro, nas escalas 1x e 2x. Não há selo de "ótimo":
+  essa classe mantém o símbolo desenhado pelo app. O selo de forçado (`chessigma-forced`) não é usado: o dado não existe.
+- `menu-<nome>.webp` (128 px): home, games, openings, train, coach, bots e streak, usados no menu lateral.
+
+O mapa de classe para selo está em `src/classes.ts` e `src/sealImages.ts`; o de menu, em `src/menuIcons.ts`.
+Nada é carregado de endereço externo: os arquivos entram no pacote do Vite.
+
 ## Fonte Inter (empacotada localmente)
 
 Pacote `@fontsource/inter` 5.3.1, licença SIL Open Font License 1.1. Texto do `LICENSE` do pacote:

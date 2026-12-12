@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { Indexed, ResultCount } from '../../api/types'
 import type { ApiError } from '../../api/client'
 import { formatCount, formatScore } from '../../format'
+import { SEALS } from '../../sealImages'
 import { Notice } from '../Notice'
 
 export const OPENINGS_PAGE_SIZE = 20
@@ -77,6 +78,17 @@ export function recordText(record: ResultCount & { score: number | null }): stri
 export function TheoryBadge({ inTheory }: { inTheory: boolean }) {
   return (
     <span className={inTheory ? 'badge' : 'badge badge-neutral'}>
+      {inTheory && (
+        <img
+          className="badge-seal"
+          src={SEALS.book.small}
+          srcSet={`${SEALS.book.small} 1x, ${SEALS.book.large} 2x`}
+          width={16}
+          height={16}
+          alt=""
+          aria-hidden="true"
+        />
+      )}
       {inTheory ? 'Na base' : 'Fora da base'}
     </span>
   )

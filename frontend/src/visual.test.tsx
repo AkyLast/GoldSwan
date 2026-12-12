@@ -108,7 +108,8 @@ describe('Mapa único das classes de lance', () => {
   it('ClassificationMark mostra a classe nova e uma desconhecida sem quebrar', () => {
     const { rerender } = render(<ClassificationMark classification="brilliant" showLabel />)
     expect(screen.getByText('Brilhante')).toBeInTheDocument()
-    expect(screen.getByText('!!')).toHaveClass('mark-brilliant')
+    expect(document.querySelector('img.mark-seal-brilliant')).toHaveAttribute('title', 'Brilhante')
+    expect(screen.queryByText('!!')).toBeNull()
     rerender(<ClassificationMark classification="coisa-nova" showLabel />)
     expect(screen.getByText(NEUTRAL.label)).toBeInTheDocument()
     expect(screen.getByText(NEUTRAL.symbol)).toHaveClass('mark-unknown')
@@ -121,7 +122,7 @@ describe('Mapa único das classes de lance', () => {
     render(<MoveList moves={moves} selectedPly={1} onSelect={() => {}} />)
     const button = screen.getByRole('button', { name: /e4/ })
     expect(button).toHaveAttribute('title', 'Oportunidade perdida')
-    expect(button.querySelector('.mark-missed_opportunity')).not.toBeNull()
+    expect(button.querySelector('.mark-seal-missed_opportunity')).not.toBeNull()
   })
 
   it('MoveList usa o mapa e aceita classe desconhecida', () => {
