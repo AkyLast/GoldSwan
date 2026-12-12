@@ -185,6 +185,11 @@ def test_so_publica_iteracao_completa():
     assert builder.add(last_batch[0]) is None and builder.add(last_batch[2]) is None
     assert builder.add({**last_batch[1], "upperbound": True}) is None and builder.add(last_batch[2]) is None
     assert builder.add(last_batch[1]) is None and builder.add(last_batch[2]) is not None
+    reopened = IterationBuilder(3)
+    one, two, three = last_batch
+    assert reopened.add(one) is None and reopened.add(two) is None
+    assert reopened.add({**two, "lowerbound": True}) is None and reopened.add(three) is None
+    assert reopened.add(two) is None and reopened.add(three) is not None
     repeated = IterationBuilder(2)
     first = last_batch[0]
     assert repeated.add(first) is None and repeated.add({**first, "multipv": 2}) is None

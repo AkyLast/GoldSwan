@@ -4393,6 +4393,15 @@ profundidades `d` e `d-1`, com `lowerbound`/`upperbound` só na linha em busca).
 | `test_log_e_erros_sem_fen` | privacidade, inclusive o erro inesperado |
 | `test_outro_site_leva_403_nas_tres_rotas` | proteção de origem |
 | `test_corpo_grande_leva_413` | teto do corpo, com e sem `Content-Length` |
+| `test_fen_ruim_ou_ilegal_da_422_invalid_fen` | mensagem fixa, sem a FEN |
+| `test_rotas_devolvem_429_com_retry_after` | envelope e cabeçalho dos dois 429 |
+| `test_rotas_devolvem_404_para_id_desconhecido` | envelope do 404 |
+| `test_cancelar_pela_rota_responde_204_sem_corpo` | o `DELETE` |
+| `test_motor_que_some_depois_do_post_vira_failed` | `engine_not_found` durante a busca |
+| `test_processo_parado_fecha_depois_do_tempo_ocioso` | a memória volta |
+| `test_erro_inesperado_do_interativo_tambem_nao_leva_a_fen` | o log do motor da etapa 8 |
+| `test_config_da_analise_profunda` | padrões e faixas do `.env` |
+| `test_real_menos_lances_que_multipv_tambem_publica` (real) | um lance legal com `MultiPV` 5 |
 | `test_real_nasce_com_nice_em_todas_as_threads` (real) | `/proc/PID/task/*/stat` |
 | `test_real_iteracao_completa` (real) | parar no meio: mesma profundidade em todas as linhas |
 | `test_real_motor_mudo_e_morto` (real) | processo congelado é morto e a análise não trava a fila |
