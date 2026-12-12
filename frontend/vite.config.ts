@@ -5,6 +5,9 @@ import { TEST_TIMEOUT } from './src/test/timeouts'
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    assetsInlineLimit: (file) => (file.endsWith('.webp') ? false : undefined),
+  },
   // O front usa caminhos relativos (/api/...); o Vite repassa ao back (docs/API.md).
   server: {
     port: 5173,
