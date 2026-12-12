@@ -530,6 +530,39 @@ def test_status_nao_abre_motor_de_busca_so_sonda_a_versao_uma_vez(make):
     assert len(engines.engines) == 1 and engines.engines[0].closed and engines.calls == []
 
 
+def test_batch_com_versao_desconhecida_nao_trava_contra_a_sondagem(tmp_path):
+    class SlowProbe(FakeEngines):
+        gate = threading.Event()
+
+        def __call__(self):
+            self.gate.wait(WAIT)  # a sondagem fica segurando o cadeado dela até o teste soltar
+            return super().__call__()
+
+    service, engines, _ = make_service(tmp_path, SlowProbe(), probe=False)
+    probing = threading.Thread(target=lambda: service.evaluate(START, 12, 1, wait=0), daemon=True)
+    probing.start()
+    wait_until(service._probe_lock.locked, message="a sondagem não começou")
+    entered = threading.Event()
+
+    def batched():
+        entered.set()
+        with service.batch():
+            service.evaluate(E4_FEN, 12, 1, wait=0)
+
+    batching = threading.Thread(target=batched, daemon=True)
+    batching.start()
+    entered.wait(WAIT)
+    time.sleep(0.2)  # o batch já bateu no cadeado da sondagem
+    SlowProbe.gate.set()
+    probing.join(WAIT)
+    batching.join(WAIT)
+    stuck = probing.is_alive() or batching.is_alive()
+    if not stuck:  # presas, o `shutdown` também esperaria pelo mesmo cadeado: deixa as threads (daemon) para trás
+        engines.wait_calls(2)
+        service.shutdown(timeout=2)
+    assert not stuck, "sondagem e batch ficaram presos um no outro"
+
+
 # --- peek, evaluate_moves, submit ---
 
 

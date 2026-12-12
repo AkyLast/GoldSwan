@@ -323,7 +323,11 @@ class EngineService:
 
         Sem isto, com o motor ocioso, o primeiro pedido começa na hora e a "ordem" (o mais recente primeiro)
         só vale para os outros. Só com `wait=0`: dentro do bloco o cadeado está preso e esperar travaria tudo.
+
+        A versão do motor é resolvida ANTES de prender o cadeado: a sondagem segura `_probe_lock` e depois pede
+        `_cond`; entrar com `_cond` e pedir `_probe_lock` inverteria a ordem e as duas threads ficariam presas.
         """
+        self._engine_version()
         with self._cond:
             yield
 
