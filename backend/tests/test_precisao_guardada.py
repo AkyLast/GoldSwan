@@ -1,4 +1,5 @@
 import logging
+import threading
 from datetime import datetime
 
 from fastapi.testclient import TestClient
@@ -254,6 +255,8 @@ def test_pending_games_e_a_uniao_de_classes_e_precisao_e_nao_conta_v1_com_precis
     set_columns(app, only_accuracy, accuracy_key=None)
     set_columns(app, both, class_counts_key=None, accuracy_key=None)
     assert stored_classes(app, v1_current) == (None, None) and stored_accuracy(app, v1_current)[2] == accuracy_key()
+    failed = seed(app, "v2", len(names), analysis="failed")
+    assert stored_accuracy(app, failed) == (None, None, None)
 
     again = build_app(tmp_path)
     release = hold_recount(monkeypatch)
@@ -262,6 +265,30 @@ def test_pending_games_e_a_uniao_de_classes_e_precisao_e_nao_conta_v1_com_precis
         release.set()
         settle(again)
         assert listing(client)["classes_index"] == {"state": "idle", "pending_games": 0}
+
+
+def test_mudar_a_versao_da_precisao_recalcula_as_partidas_com_a_chave_antiga(tmp_path, monkeypatch):
+    app = build_app(tmp_path)
+    ids = [seed(app, name, number) for number, name in enumerate(("v2", "v1"))]
+    with TestClient(app):
+        settle(app)
+    old_key = accuracy_key()
+    monkeypatch.setattr(chave_classes, "ACCURACY_CODE_VERSION", chave_classes.ACCURACY_CODE_VERSION + 1)
+    assert all(stored_accuracy(app, game_id)[2] == old_key != accuracy_key() for game_id in ids)
+
+    release, real_fill = threading.Event(), ClassCountManager._fill
+    monkeypatch.setattr(ClassCountManager, "_fill", lambda self: release.wait(30) and real_fill(self))
+    again = build_app(tmp_path)
+    with TestClient(again) as client:
+        body = listing(client)
+        assert body["classes_index"] == {"state": "running", "pending_games": 2}
+        assert all(item["accuracy"] is None for item in body["games"])
+        release.set()
+        settle(again)
+        assert listing(client)["classes_index"] == {"state": "idle", "pending_games": 0}
+        for game_id in ids:
+            assert stored_accuracy(again, game_id)[2] == accuracy_key()
+            assert accuracy_of_list(client)[game_id] == detail_accuracy(client, game_id) is not None
 
 
 def test_failed_da_thread_nao_pede_nova_consulta(tmp_path, monkeypatch):
