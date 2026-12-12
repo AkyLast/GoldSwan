@@ -57,10 +57,10 @@ describe('Lista de partidas: as nove classes', () => {
     const rows = await screen.findAllByRole('link', { name: /Bob/ })
     expect(rows).toHaveLength(3)
     for (const row of rows.slice(0, 2)) {
-      expect(within(row).getByText(/^Erros:/)).toBeInTheDocument()
+      expect(within(row).getByText(/^Erros, contagem simplificada:/)).toBeInTheDocument()
       expect(row.querySelectorAll('.mark-count')).toHaveLength(3)
     }
-    expect(within(rows[2]).queryByText(/Erros:|Seus lances/)).toBeNull()
+    expect(within(rows[2]).queryByText(/Erros, contagem simplificada|Seus lances/)).toBeNull()
     expect(within(rows[2]).getByText('Não analisada')).toBeInTheDocument()
   })
 

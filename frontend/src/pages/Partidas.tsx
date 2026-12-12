@@ -247,7 +247,7 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
             classes
               ? 'Seus lances por classe, como na revisão da partida'
               : game.analysis_status === 'done' && errors
-                ? 'Imprecisões, erros e capivaradas da partida'
+                ? 'Contagem simplificada de imprecisões, erros e capivaradas, até a contagem das classes ficar pronta'
                 : undefined
           }
         >
@@ -264,7 +264,9 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
           ) : game.analysis_status === 'done' && errors ? (
             <>
               {/* Para leitor de tela, as contagens em palavras; na tela, símbolo e número. */}
-              <span className="visually-hidden">Erros: {Object.values(errorCounts(errors)).join(', ')}</span>
+              <span className="visually-hidden">
+                Erros, contagem simplificada: {Object.values(errorCounts(errors)).join(', ')}
+              </span>
               {(
                 [
                   ['inaccuracy', errors.inaccuracies],
@@ -276,7 +278,7 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
                   key={classification}
                   className="mark-count"
                   aria-hidden="true"
-                  title={CLASSIFICATIONS[classification].label}
+                  title={`${CLASSIFICATIONS[classification].label} (contagem simplificada)`}
                 >
                   <span className={`mark mark-${classification}`}>
                     {CLASSIFICATIONS[classification].symbol}

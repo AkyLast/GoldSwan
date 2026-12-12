@@ -10,12 +10,18 @@ describe('Lista de partidas: o rótulo diz que são erros', () => {
   const list = (items = [gameItem({ errors: { inaccuracies: 1, mistakes: 2, blunders: 0 } })]) =>
     stubGame(gameDetail(), { '/api/games': { total: items.length, limit: 20, offset: 0, games: items } })
 
-  it('o texto para leitor de tela começa com "Erros:" e traz as três contagens', async () => {
+  it('o plano B diz que a contagem é simplificada (as classes definitivas contam diferente), no leitor e no title', async () => {
     list()
     renderApp('/partidas')
     const row = (await screen.findAllByRole('link', { name: /Bob/ }))[0]
-    expect(within(row).getByText('Erros: 1 imprecisão, 2 erros, 0 capivaradas')).toHaveClass('visually-hidden')
-    expect(row.querySelector('.game-analysis')).toHaveAttribute('title', 'Imprecisões, erros e capivaradas da partida')
+    expect(within(row).getByText('Erros, contagem simplificada: 1 imprecisão, 2 erros, 0 capivaradas')).toHaveClass(
+      'visually-hidden',
+    )
+    expect(row.querySelector('.game-analysis')).toHaveAttribute(
+      'title',
+      'Contagem simplificada de imprecisões, erros e capivaradas, até a contagem das classes ficar pronta',
+    )
+    expect(row.querySelector('.mark-count')).toHaveAttribute('title', 'Imprecisão (contagem simplificada)')
   })
 
   it('partida sem análise concluída não leva o título de erros', async () => {

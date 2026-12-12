@@ -309,8 +309,25 @@ describe('Aberturas: cartões do ranking', () => {
     }
   })
 
-  it('"seguiu", "saiu" e "não chegou" nunca passam de games (a soma é games)', async () => {
+  it('marcas na cor e nenhuma partida chegou a elas: diz isso, não "seguido em 0 de N"', async () => {
     ranking({ games: 10, repertoire: { marked_positions: 1, followed: 0, deviated: 0, not_reached: 10 } })
+    renderApp('/aberturas?color=white')
+    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
+    const progress = cards[1].querySelector('.opening-repertoire') as HTMLElement
+    expect(within(progress).getByText('Nenhuma das 10 partidas chegou às posições marcadas')).toBeVisible()
+    expect(progress.textContent).not.toMatch(/seguido em 0|não chegou$/)
+    expect(progress.querySelector('.rep-track')).toBeNull()
+  })
+
+  it('uma só partida que não chegou às marcas: texto no singular', async () => {
+    ranking({ games: 1, repertoire: { marked_positions: 1, followed: 0, deviated: 0, not_reached: 1 } })
+    renderApp('/aberturas?color=white')
+    const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
+    expect(within(cards[1]).getByText('A partida não chegou às posições marcadas')).toBeInTheDocument()
+  })
+
+  it('com ao menos uma partida que chegou às marcas o bloco por extenso continua', async () => {
+    ranking({ games: 10, repertoire: { marked_positions: 1, followed: 0, deviated: 1, not_reached: 9 } })
     renderApp('/aberturas?color=white')
     const cards = within(await screen.findByRole('list', { name: 'Ranking de aberturas' })).getAllByRole('listitem')
     expect(within(cards[1]).getByText(/seguido em 0 de 10 partidas/, { selector: '.support' })).toBeInTheDocument()
