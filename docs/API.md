@@ -4355,6 +4355,18 @@ busca até a profundidade 24, em que todas as variantes completaram 20, 22 e 24 
   a 5,7. Trate os números como ordem de grandeza.
 - **Comprimento das variantes:** das 72 linhas observadas nos marcos, 71 tinham 14 meios-lances ou mais e 1 tinha só 2.
 - **Padrões:** profundidade **20**, MultiPV **3**, tempo máximo **120 s** (cobre o pior caso medido, 73 s, com folga).
+**Latência da barra com a análise profunda rodando** (o critério de "Concorrência"): app de verdade, banco temporário, 3 motores de fundo (`nice` 10),
+`ENGINE_DEEP_NICE` 5, profunda em d24 com MultiPV 5, `GET /api/engine/eval` d14 com MultiPV 3, 24 posições por rodada, rodadas alternadas (sem, com, com, sem),
+em 2026-12-12 das 20:02 às 20:05, com um QA de navegador e outros programas na máquina (carga de 1 minuto de 3,5 a 9,6). Uma execução.
+
+| | N | mediana | p95 | máx |
+|---|---|---|---|---|
+| sem a análise profunda | 48 | 1,72 s | 3,51 s | 6,02 s |
+| com a análise profunda (rodando em 48 de 48) | 48 | 1,78 s | 4,34 s | 5,47 s |
+
+**Razão com/sem: mediana 1,04×, p95 1,24× (meta 1,5×, cumprida).** O teto absoluto de p95 < 3 s **não** foi cumprido nesta carga, **nem sem a análise profunda**
+(3,51 s): vem da máquina ocupada e dos 3 motores de fundo, não dela.
+
 - **Regra para o código:** montar a iteração completa a partir das linhas que o motor manda, uma a uma, e não do `analysis.multipv` agregado do python-chess,
   que junta profundidades diferentes.
 
