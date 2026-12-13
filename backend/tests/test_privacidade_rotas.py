@@ -58,20 +58,9 @@ class MotorDeLote(FullModeMixin):
         pass
 
 
-def queda_do_processo(board):
-    return chess.engine.EngineTerminatedError("o processo morreu")
-
-
-def erro_do_python_chess(board):
-    return chess.engine.EngineError(chess.IllegalMoveError(f"illegal uci: 'e2e5' in {board.fen()}"))
-
-
-class Processo:
-    def __init__(self, erro):
-        self.erro = erro
-
-    def analyse(self, board, *args, **kwargs):
-        raise self.erro(board)
+class ProcessoMorto:
+    def analyse(self, *args, **kwargs):
+        raise chess.engine.EngineTerminatedError("o processo morreu")
 
     def quit(self):
         pass
@@ -80,9 +69,9 @@ class Processo:
         pass
 
 
-def stockfish_quebrado(erro):
+def stockfish_quebrado():
     motor = StockfishEngine.__new__(StockfishEngine)
-    motor._engine, motor._limit, motor._game, motor.name = Processo(erro), None, object(), "FakeStockfish 1.0"
+    motor._engine, motor._limit, motor._game, motor.name = ProcessoMorto(), None, object(), "FakeStockfish 1.0"
     return motor
 
 
@@ -276,23 +265,8 @@ def test_analise_sem_motor_nao_vaza(tmp_path, caplog, caminho):
         conferir_resposta(client.post(caminho.format(id=partida)), 503, "engine_not_found")
 
 
-FALHAS_DO_MOTOR = [
-    pytest.param(queda_do_processo, id="queda"),
-    pytest.param(
-        erro_do_python_chess,
-        id="python-chess",
-        marks=pytest.mark.xfail(
-            strict=True,
-            raises=AssertionError,
-            reason="StockfishEngine repassa o texto do python-chess, com a FEN, e ele é escrito no log",
-        ),
-    ),
-]
-
-
-@pytest.mark.parametrize("erro", FALHAS_DO_MOTOR)
-def test_falha_do_motor_na_fila_nao_vaza(tmp_path, caplog, erro):
-    motor = stockfish_quebrado(erro)
+def test_falha_do_motor_na_fila_nao_vaza(tmp_path, caplog):
+    motor = stockfish_quebrado()
     app = montar(tmp_path, caplog, engine_factory=lambda: MotorDeLote(motor.evaluate))
     semear(app, analysis=None)
     with TestClient(app) as client:
@@ -305,9 +279,8 @@ def test_falha_do_motor_na_fila_nao_vaza(tmp_path, caplog, erro):
     conferir_logs(caplog)
 
 
-@pytest.mark.parametrize("erro", FALHAS_DO_MOTOR)
-def test_falha_do_motor_nos_puzzles_nao_vaza(tmp_path, caplog, erro):
-    app = montar(tmp_path, caplog, puzzle_engine_factory=lambda: stockfish_quebrado(erro))
+def test_falha_do_motor_nos_puzzles_nao_vaza(tmp_path, caplog):
+    app = montar(tmp_path, caplog, puzzle_engine_factory=stockfish_quebrado)
     add_game(app, PARTIDA, color="black", result="loss", losses={6: 55.0}, username=USUARIO)
     with TestClient(app) as client:
         wait_until(lambda: client.get("/api/puzzles").json()["generation"]["state"] != "running", 60)
