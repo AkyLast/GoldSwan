@@ -114,9 +114,12 @@ subir() {
 }
 
 conferir_servicos() {
-    local base="http://127.0.0.1:$porta" saude pagina avaliacao
-    [ "$("${compose[@]}" port web 8080)" = "127.0.0.1:$porta" ] || falha "a porta do web não está só em 127.0.0.1"
-    [ -z "$("${compose[@]}" port api 8000 2> /dev/null || true)" ] || falha "a api publicou porta"
+    local base="http://127.0.0.1:$porta" saude pagina avaliacao portas_web portas_api
+    portas_web="$(docker port "$("${compose[@]}" ps -q web)")"
+    portas_api="$(docker port "$("${compose[@]}" ps -q api)")"
+    echo "portas do web: $portas_web"
+    [ "$portas_web" = "8080/tcp -> 127.0.0.1:$porta" ] || falha "a porta do web não está só em 127.0.0.1"
+    [ -z "$portas_api" ] || falha "a api publicou porta: $portas_api"
     [ "$("${compose[@]}" exec -T api id -u)" = "10001" ] || falha "a api não roda como o usuário 10001"
 
     saude="$(curl -fsS --retry 5 --retry-all-errors --retry-delay 2 "$base/api/health")"
