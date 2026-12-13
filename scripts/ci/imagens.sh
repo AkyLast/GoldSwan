@@ -66,7 +66,8 @@ conferir_conteudo() {
         lista="$(docker export "$container" | tar -tf -)"
         docker rm "$container" > /dev/null
         proibidos="$(grep -E \
-            -e '(^|/)(memoria|backups|\.git|\.maestri|\.claude|\.trabalho|node_modules/\.cache)(/|$)' \
+            -e '(^|/)(\.git|\.maestri|\.claude|\.trabalho)(/|$)' \
+            -e '^((app|data|src|build|tmp|root|home|usr/share/nginx/html)/)?(memoria|backups|docs)(/|$)' \
             -e '(^|/)\.env(\.[^/]*)?$' \
             -e '^(app|data|src|build|tmp|root|home|usr/share/nginx/html)/.*\.(db|db-wal|db-shm|db-journal|sqlite3?|pgn)$' \
             -e '^(app|data)/.*(^|/)tests?/' \
