@@ -117,6 +117,7 @@ jobs:
         working-directory: backend
         run: |
           export DATABASE_URL="sqlite:///$RUNNER_TEMP/checagem.db"
+          uv run --frozen --no-sync python ../scripts/ci/grupos_pytest.py ${{ matrix.grupo }} 4 tests --conferir
           python ../scripts/ci/grupos_pytest.py ${{ matrix.grupo }} 4 tests --resumo
           mapfile -t arquivos < <(python ../scripts/ci/grupos_pytest.py ${{ matrix.grupo }} 4 tests)
           uv run --frozen --no-sync python -m pytest -q -rs -p no:cacheprovider --basetemp="$RUNNER_TEMP/pytest" --durations=15 "${arquivos[@]}"

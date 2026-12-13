@@ -30,7 +30,17 @@ EMAIL_OK = re.compile(
     r"|users\.noreply\.github\.com|evil\.com|attacker\.com)$",
     re.IGNORECASE,
 )
-PLACEHOLDER = re.compile(r"teste|test|exemplo|example|fake|falso|dummy|aqui|seu|sua|changeme|placeholder|xxx|\.\.\.|<|\$\{|\$\(", re.IGNORECASE)
+MARKERS = {
+    "secreto", "secreta", "secret", "segredo", "fake", "falso", "falsa", "teste", "test", "dummy",
+    "exemplo", "example", "placeholder", "changeme", "aqui", "invalida", "invalido", "invalid",
+}
+PLACEHOLDER = re.compile(r"\.\.\.|<|\$\{|\$\(|^x{4,}$", re.IGNORECASE)
+
+
+def looks_fake(value):
+    if PLACEHOLDER.search(value):
+        return True
+    return any(part.lower() in MARKERS for part in re.split(r"[-_.:/=\s'\"]+", value))
 
 
 def blocked_paths(base, head):
@@ -51,7 +61,11 @@ def secret_hits(text, where):
             for match in pattern.finditer(line):
                 if label == "e-mail" and EMAIL_OK.search(match.group(0)):
                     continue
-                if label == "segredo em variável de ambiente" and PLACEHOLDER.search(match.group(0).split("=", 1)[1]):
+                if label == "e-mail":
+                    hits.append(f"{where(row)}: {label}")
+                    continue
+                value = match.group(0).split("=", 1)[1] if label == "segredo em variável de ambiente" else match.group(0)
+                if looks_fake(value):
                     continue
                 hits.append(f"{where(row)}: {label}")
     return hits

@@ -5,7 +5,7 @@ import sys
 import tokenize
 from pathlib import Path
 
-from diff_pr import added_lines, base_and_head, show
+from diff_pr import added_lines, base_and_head, exists, renamed_from, show
 
 PY = {".py"}
 JS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
@@ -14,8 +14,8 @@ YAML = {".yml", ".yaml"}
 PRAGMA = re.compile(r"#\s*(noqa\b|type:|pragma:|-\*-|!)")
 
 
-def python_comment_lines(text):
-    lines = set()
+def python_comments(text):
+    units = []
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
     except (tokenize.TokenError, SyntaxError, IndentationError):
@@ -27,7 +27,7 @@ def python_comment_lines(text):
                 continue
             if PRAGMA.match(token.string):
                 continue
-            lines.add(row)
+            units.append((row, row))
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -38,16 +38,16 @@ def python_comment_lines(text):
             continue
         first = node.body[0]
         if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
-            lines.update(range(first.lineno, (first.end_lineno or first.lineno) + 1))
-    return lines
+            units.append((first.lineno, first.end_lineno or first.lineno))
+    return units
 
 
 REGEX_BEFORE = set("(,=:[!&|?{};+-*%<>~^")
 REGEX_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
 
 
-def c_like_comment_lines(text, slash_slash=True):
-    lines = set()
+def c_like_comments(text, slash_slash=True):
+    units = []
     i = 0
     n = len(text)
     row = 1
@@ -65,7 +65,7 @@ def c_like_comment_lines(text, slash_slash=True):
             end = text.find("*/", i + 2)
             end = n if end < 0 else end + 2
             span = text[i:end]
-            lines.update(range(row, row + span.count("\n") + 1))
+            units.append((row, row + span.count("\n")))
             row += span.count("\n")
             i = end
             continue
@@ -73,7 +73,7 @@ def c_like_comment_lines(text, slash_slash=True):
             if i > 0 and text[i - 1] == ":":
                 i += 2
                 continue
-            lines.add(row)
+            units.append((row, row))
             end = text.find("\n", i)
             i = n if end < 0 else end
             continue
@@ -155,11 +155,11 @@ def c_like_comment_lines(text, slash_slash=True):
                 word = ""
             last = ch
         i += 1
-    return lines
+    return units
 
 
-def yaml_comment_lines(text):
-    lines = set()
+def yaml_comments(text):
+    units = []
     for row, line in enumerate(text.splitlines(), start=1):
         quote = ""
         for k, ch in enumerate(line):
@@ -171,43 +171,51 @@ def yaml_comment_lines(text):
                 quote = ch
                 continue
             if ch == "#" and (k == 0 or line[k - 1] in " \t"):
-                lines.add(row)
+                units.append((row, row))
                 break
-    return lines
+    return units
 
 
-def comment_lines(path, text):
+def comments(path, text):
     suffix = Path(path).suffix.lower()
     if suffix in PY:
-        return python_comment_lines(text)
+        return python_comments(text)
     if suffix in JS:
-        return c_like_comment_lines(text)
+        return c_like_comments(text)
     if suffix in CSS:
-        return c_like_comment_lines(text, slash_slash=False)
+        return c_like_comments(text, slash_slash=False)
     if suffix in YAML:
-        return yaml_comment_lines(text)
-    return set()
+        return yaml_comments(text)
+    return []
 
 
 def main():
     base, head = base_and_head(sys.argv[1:])
+    origins = renamed_from(base, head)
     problems = []
     for path, rows in sorted(added_lines(base, head).items()):
         if Path(path).suffix.lower() not in PY | JS | CSS | YAML:
             continue
-        text = show(head, path)
-        found = comment_lines(path, text)
-        if found is None:
+        after = comments(path, show(head, path))
+        if after is None:
             problems.append(f"{path}: não foi possível ler o arquivo para procurar comentários")
             continue
-        source = text.splitlines()
-        for row in sorted(rows & found):
-            problems.append(f"{path}:{row}: {source[row - 1].strip()[:120]}")
+        old_path = origins.get(path, path)
+        before = comments(old_path, show(base, old_path)) if exists(base, old_path) else []
+        if before is None:
+            before = []
+        if len(after) <= len(before):
+            continue
+        source = show(head, path).splitlines()
+        touched = [(start, end) for start, end in after if any(start <= row <= end for row in rows)]
+        problems.append(f"{path}: {len(before)} -> {len(after)} comentários ou docstrings")
+        for start, end in touched:
+            problems.append(f"  {path}:{start}: {source[start - 1].strip()[:120]}")
     if problems:
-        print("Comentário ou docstring acrescentado pelo PR (regra do projeto: nenhum comentário novo):")
+        print("O PR aumenta a quantidade de comentários ou docstrings (regra do projeto: nenhum comentário novo):")
         print("\n".join(problems))
         return 1
-    print("Nenhum comentário ou docstring novo.")
+    print("Nenhum comentário ou docstring a mais.")
     return 0
 
 

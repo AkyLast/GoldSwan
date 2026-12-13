@@ -63,3 +63,16 @@ def added_lines(base, head):
 
 def show(rev, path):
     return subprocess.run(["git", "show", f"{rev}:{path}"], check=True, capture_output=True).stdout.decode("utf-8", errors="replace")
+
+
+def exists(rev, path):
+    return subprocess.run(["git", "cat-file", "-e", f"{rev}:{path}"], capture_output=True).returncode == 0
+
+
+def renamed_from(base, head):
+    out = git("-c", "core.quotePath=false", "diff", "--name-status", "-M", "-z", "--diff-filter=R", base, head)
+    parts = [part for part in out.split("\0") if part]
+    origins = {}
+    for k in range(0, len(parts) - 2, 3):
+        origins[parts[k + 2]] = parts[k + 1]
+    return origins
