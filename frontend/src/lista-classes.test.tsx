@@ -77,7 +77,7 @@ describe('Lista de partidas: as nove classes', () => {
   it('avisa discretamente quando a contagem está rodando, e não avisa em idle', async () => {
     list([withClasses(), gameItem({ id: 2, classes: null })], { state: 'running', pending_games: 3 })
     const { unmount } = renderApp('/partidas')
-    const note = await screen.findByText(/Contando as classes dos lances: 3 partidas faltam/)
+    const note = await screen.findByText(/Contando as classes dos lances e a precisão: 3 partidas faltam/)
     expect(note).not.toHaveAttribute('role')
     expect(note.closest('[role="status"]')).toBeNull()
     unmount()
@@ -86,13 +86,13 @@ describe('Lista de partidas: as nove classes', () => {
     renderApp('/partidas')
     await screen.findAllByRole('link', { name: /Bob/ })
     expect(screen.queryByText(/Contando as classes/)).toBeNull()
-    expect(screen.queryByText(/contagem das classes parou/)).toBeNull()
+    expect(screen.queryByText(/contagem das classes e da precisão parou/)).toBeNull()
   })
 
   it('failed: avisa que a contagem parou e que as outras partidas mostram só os erros', async () => {
     list([gameItem({ classes: null })], { state: 'failed', pending_games: 2 })
     renderApp('/partidas')
-    expect(await screen.findByRole('alert')).toHaveTextContent('A contagem das classes parou por erro')
+    expect(await screen.findByRole('alert')).toHaveTextContent('A contagem das classes e da precisão parou por erro')
   })
 
   it('enquanto está contando, pergunta de novo em cinco segundos e para quando termina', async () => {
@@ -149,7 +149,7 @@ describe('Lista de partidas: o refresh de fundo', () => {
     )
     const spy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
     renderApp('/partidas')
-    await screen.findByText(/Contando as classes dos lances: 2 partidas faltam/)
+    await screen.findByText(/Contando as classes dos lances e a precisão: 2 partidas faltam/)
     const first = spy.mock.calls.filter(gamesUrl).length
 
     fail = true
@@ -200,17 +200,17 @@ describe('Lista de partidas: o refresh de fundo', () => {
     renderApp('/partidas')
     await screen.findByText(/5 partidas faltam/)
     const region = () => document.querySelector('[role="status"].visually-hidden')!.textContent
-    await waitFor(() => expect(region()).toBe('Contando as classes dos lances.'))
+    await waitFor(() => expect(region()).toBe('Contando as classes dos lances e a precisão.'))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_500)
     })
     await screen.findByText(/3 partidas faltam/)
-    await waitFor(() => expect(region()).toBe('Contando as classes dos lances.'))
+    await waitFor(() => expect(region()).toBe('Contando as classes dos lances e a precisão.'))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(11_000)
     })
-    await waitFor(() => expect(screen.queryByText(/Contando as classes dos lances:/)).toBeNull())
-    await waitFor(() => expect(region()).toBe('A contagem das classes terminou.'))
+    await waitFor(() => expect(screen.queryByText(/Contando as classes dos lances e a precisão:/)).toBeNull())
+    await waitFor(() => expect(region()).toBe('A contagem das classes e da precisão terminou.'))
   })
 })
 

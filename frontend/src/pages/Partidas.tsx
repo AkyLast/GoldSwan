@@ -10,6 +10,7 @@ import {
   errorCounts,
 } from '../chess'
 import { TIME_CLASSES } from '../components/Filters'
+import { ListAccuracy } from '../components/GameAccuracy'
 import { HealthNotices } from '../components/HealthNotices'
 import { InvalidPeriod } from '../components/InvalidPeriod'
 import { useLayoutContext } from '../components/Layout'
@@ -200,8 +201,8 @@ function useClassesAnnouncement(state: 'idle' | 'running' | 'failed' | undefined
   const [announcement, setAnnouncement] = useState('')
   const previous = useRef(state)
   useEffect(() => {
-    if (state === 'running') setAnnouncement('Contando as classes dos lances.')
-    else if (previous.current === 'running' && state === 'idle') setAnnouncement('A contagem das classes terminou.')
+    if (state === 'running') setAnnouncement('Contando as classes dos lances e a precisão.')
+    else if (previous.current === 'running' && state === 'idle') setAnnouncement('A contagem das classes e da precisão terminou.')
     else if (state === 'failed') setAnnouncement('')
     previous.current = state
   }, [state])
@@ -242,55 +243,58 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
           </span>
           <span className="support">{game.opening_name}</span>
         </span>
-        <span
-          className="game-analysis"
-          title={
-            classes
-              ? 'Seus lances por classe, como na revisão da partida'
-              : game.analysis_status === 'done' && errors
-                ? 'Contagem simplificada de imprecisões, erros e capivaradas, até a contagem das classes ficar pronta'
-                : undefined
-          }
-        >
-          {classes ? (
-            <>
-              <span className="visually-hidden">Seus lances: {classesSpoken(classes)}</span>
-              {classChips(classes).map(({ id, label, count }) => (
-                <span key={id} className="mark-count" aria-hidden="true" title={label}>
-                  <ClassGlyph classification={id} />
-                  {formatNumber(count)}
+        <span className="game-score">
+          <ListAccuracy game={game} />
+          <span
+            className="game-analysis"
+            title={
+              classes
+                ? 'Seus lances por classe, como na revisão da partida'
+                : game.analysis_status === 'done' && errors
+                  ? 'Contagem simplificada de imprecisões, erros e capivaradas, até a contagem das classes ficar pronta'
+                  : undefined
+            }
+          >
+            {classes ? (
+              <>
+                <span className="visually-hidden">Seus lances: {classesSpoken(classes)}</span>
+                {classChips(classes).map(({ id, label, count }) => (
+                  <span key={id} className="mark-count" aria-hidden="true" title={label}>
+                    <ClassGlyph classification={id} />
+                    {formatNumber(count)}
+                  </span>
+                ))}
+              </>
+            ) : game.analysis_status === 'done' && errors ? (
+              <>
+                {/* Para leitor de tela, as contagens em palavras; na tela, símbolo e número. */}
+                <span className="visually-hidden">
+                  Erros, contagem simplificada: {Object.values(errorCounts(errors)).join(', ')}
                 </span>
-              ))}
-            </>
-          ) : game.analysis_status === 'done' && errors ? (
-            <>
-              {/* Para leitor de tela, as contagens em palavras; na tela, símbolo e número. */}
-              <span className="visually-hidden">
-                Erros, contagem simplificada: {Object.values(errorCounts(errors)).join(', ')}
+                {(
+                  [
+                    ['inaccuracy', errors.inaccuracies],
+                    ['mistake', errors.mistakes],
+                    ['blunder', errors.blunders],
+                  ] as const
+                ).map(([classification, count]) => (
+                  <span
+                    key={classification}
+                    className="mark-count"
+                    aria-hidden="true"
+                    title={`${CLASSIFICATIONS[classification].label} (contagem simplificada)`}
+                  >
+                    <ClassGlyph classification={classification} />
+                    {formatNumber(count)}
+                  </span>
+                ))}
+              </>
+            ) : (
+              <span className="badge badge-neutral">
+                {game.analysis_status === 'done' ? 'Analisada' : STATUS_LABEL[game.analysis_status]}
               </span>
-              {(
-                [
-                  ['inaccuracy', errors.inaccuracies],
-                  ['mistake', errors.mistakes],
-                  ['blunder', errors.blunders],
-                ] as const
-              ).map(([classification, count]) => (
-                <span
-                  key={classification}
-                  className="mark-count"
-                  aria-hidden="true"
-                  title={`${CLASSIFICATIONS[classification].label} (contagem simplificada)`}
-                >
-                  <ClassGlyph classification={classification} />
-                  {formatNumber(count)}
-                </span>
-              ))}
-            </>
-          ) : (
-            <span className="badge badge-neutral">
-              {game.analysis_status === 'done' ? 'Analisada' : STATUS_LABEL[game.analysis_status]}
-            </span>
-          )}
+            )}
+          </span>
         </span>
       </Link>
     </li>

@@ -61,14 +61,14 @@ export function classesNotice(index: ClassesIndex | undefined): ClassesNotice | 
       kind: 'running',
       text:
         pending > 0
-          ? `Contando as classes dos lances: ${formatCount(pending, 'partida falta', 'partidas faltam')}. Até lá, algumas partidas mostram só os erros.`
-          : 'Contando as classes dos lances. Até lá, algumas partidas mostram só os erros.',
+          ? `Contando as classes dos lances e a precisão: ${formatCount(pending, 'partida falta', 'partidas faltam')}. Até lá, algumas partidas mostram só os erros ou ficam sem precisão.`
+          : 'Contando as classes dos lances e a precisão. Até lá, algumas partidas mostram só os erros ou ficam sem precisão.',
     }
   }
   if (index.state === 'failed') {
     return {
       kind: 'failed',
-      text: 'A contagem das classes parou por erro e é retomada quando o servidor for reiniciado. As partidas sem ela mostram só os erros.',
+      text: 'A contagem das classes e da precisão parou por erro e é retomada quando o servidor for reiniciado. As partidas que ficaram sem ela mostram só os erros ou nenhuma precisão.',
     }
   }
   return null

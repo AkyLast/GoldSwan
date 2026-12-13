@@ -159,6 +159,12 @@ export interface GameItem {
    * partida não está analisada, é da análise rápida (v1) ou a contagem ainda não foi feita.
    */
   classes?: { user: ClassCountsBySide; opponent: ClassCountsBySide } | null
+  accuracy?: Accuracy | null
+}
+
+export interface Accuracy {
+  user: number | null
+  opponent: number | null
 }
 
 /** Etapa 10: a contagem das classes das partidas é feita em segundo plano, como o índice de posições. */
@@ -231,8 +237,7 @@ export interface GameMove {
 export type ClassCountsBySide = Partial<Record<MoveClassId, number>>
 
 export interface GameDetail {
-  /** `accuracy` só vem no detalhe (a lista não traz). */
-  game: GameItem & { accuracy?: { user: number | null; opponent: number | null } | null }
+  game: GameItem
   engine: { version: string; depth: number } | null
   thresholds: ErrorStats['thresholds']
   /** Etapa 9: a ordem das legendas e os cortes de agora (o front não fixa nenhum número). */
