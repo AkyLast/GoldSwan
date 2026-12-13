@@ -26,8 +26,10 @@ from app.schemas import (
 from app.services.aberturas import UNKNOWN
 from app.services.chave_classes import accuracy_key
 from app.services.classes import GAME_ACCURACY_DIGITS
+from app.services.indice import INDEX_VERSION
 
 RECENT_DAYS = 30
+EARLY_EXIT_PLIES = 10
 
 
 @dataclass(frozen=True)
@@ -207,6 +209,47 @@ def most_played(openings: Counter) -> OpeningCount | None:
     return OpeningCount(name=name, games=games)
 
 
+@dataclass(frozen=True)
+class OpeningQuality:
+    accuracy_sum: float = 0.0
+    accuracy_games: int = 0
+    indexed_games: int = 0
+    theory_plies: int = 0
+    early_exits: int = 0
+
+    @property
+    def accuracy(self) -> float | None:
+        return rounded_accuracy(self.accuracy_sum / self.accuracy_games) if self.accuracy_games else None
+
+    @property
+    def theory_until_move(self) -> int | None:
+        if not self.indexed_games:
+            return None
+        return (round(self.theory_plies / self.indexed_games) + 1) // 2
+
+
+def opening_quality(session: Session, columns: list, conditions: list) -> dict[tuple, OpeningQuality]:
+    indexed = Game.index_version == INDEX_VERSION
+    accuracy = case((has_current_accuracy(), GameAnalysis.accuracy_user))
+    early_exit = and_(indexed, Game.theory_exit_uci.is_not(None), Game.theory_plies < EARLY_EXIT_PLIES)
+    query = (
+        select(
+            *columns,
+            func.coalesce(func.sum(accuracy), 0.0),
+            func.count(accuracy),
+            func.count(case((indexed, 1))),
+            func.coalesce(func.sum(case((indexed, Game.theory_plies))), 0),
+            func.count(case((early_exit, 1))),
+        )
+        .select_from(Game)
+        .outerjoin(GameAnalysis)
+        .where(*conditions)
+        .group_by(*columns)
+    )
+    size = len(columns)
+    return {tuple(row[:size]): OpeningQuality(*row[size:]) for row in session.execute(query)}
+
+
 def get_openings(
     session: Session, filters: Filters, group_by: str, min_games: int, limit: int
 ) -> OpeningList:
@@ -224,8 +267,11 @@ def get_openings(
         if eco:
             eco_codes[name, color][eco] += count
 
+    quality = opening_quality(session, [name_column, Game.color], filters.conditions())
     rows = [
         OpeningRow(
+            accuracy=quality[name, color].accuracy,
+            theory_until_move=quality[name, color].theory_until_move,
             name=name,
             eco=most_common_code(eco_codes[name, color]),
             color=color,

@@ -328,13 +328,17 @@ Exemplo: `GET /api/stats/openings?color=black&min_games=5&limit=10`
 ```json
 {
   "openings": [
-    { "name": "Sicilian Defense", "eco": "B70", "color": "black", "games": 38, "wins": 17, "draws": 3, "losses": 18, "score": 0.4868 },
-    { "name": "Caro Kann Defense", "eco": "B12", "color": "black", "games": 21, "wins": 11, "draws": 1, "losses": 9, "score": 0.5476 }
+    { "name": "Sicilian Defense", "eco": "B70", "color": "black", "games": 38, "wins": 17, "draws": 3, "losses": 18, "score": 0.4868, "accuracy": 75.2, "theory_until_move": 5 },
+    { "name": "Caro Kann Defense", "eco": "B12", "color": "black", "games": 21, "wins": 11, "draws": 1, "losses": 9, "score": 0.5476, "accuracy": null, "theory_until_move": 4 }
   ]
 }
 ```
 
 `eco` é o código **mais frequente** do grupo (um grupo pode reunir vários).
+`accuracy` é a média da precisão do usuário nas partidas do grupo que têm a precisão calculada (1 casa; `null` sem
+nenhuma). `theory_until_move` é o lance até onde as partidas do grupo costumam seguir a base de teoria:
+`(round(média de meios-lances na teoria) + 1) // 2`, só com as partidas já indexadas (`null` sem nenhuma; `0` quando
+nem o primeiro lance é seguido).
 
 Banco vazio (ou filtro sem partidas): `{ "openings": [] }`.
 
@@ -1018,13 +1022,21 @@ Porta de entrada da árvore: uma linha por família, da mais jogada para a menos
         { "uci": "d2d4", "san": "d4" },
         { "uci": "d7d5", "san": "d5" },
         { "uci": "c1f4", "san": "Bf4" }
-      ]
+      ],
+      "accuracy": 76.8,
+      "theory_until_move": 4
     }
   ],
-  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 },
+  "theory": { "games": 3150, "avg_moves": 4.2, "left_before_move_6": 1980 }
 }
 ```
 
+- `accuracy` e `theory_until_move` de cada família: como em `GET /api/stats/openings`, só com as partidas indexadas.
+- `theory` resume **todas** as partidas indexadas dos filtros (`limit` e `min_games` não mudam esse bloco):
+  `games` são as partidas consideradas; `avg_moves`, a média de meios-lances na teoria dividida por 2, com 1 casa
+  (`null` sem partidas); `left_before_move_6`, quantas têm saída registrada antes do lance 6 (menos de 10
+  meios-lances na teoria). São contagens para o front somar as duas cores.
 - `line` é o caminho **mais frequente nas suas partidas** até entrar na família: abra a árvore nele.
 - `eco` é o código mais frequente do grupo. `Desconhecida` não entra.
 - Sem partidas: `"openings": []`.

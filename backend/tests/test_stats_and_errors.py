@@ -217,6 +217,8 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             "draws": 1,
             "losses": 1,
             "score": 0.5,
+            "accuracy": None,
+            "theory_until_move": 3,
         }
         unknown_row = next(r for r in openings_family if r["name"] == "Desconhecida")
         assert unknown_row["eco"] is None
@@ -235,6 +237,8 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
                 "draws": 0,
                 "losses": 1,
                 "score": 0.5,
+                "accuracy": None,
+                "theory_until_move": 3,
             }
         ]
 

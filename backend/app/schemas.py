@@ -102,6 +102,8 @@ class OpeningRow(BaseModel):
     draws: int
     losses: int
     score: float
+    accuracy: float | None
+    theory_until_move: int | None
 
 
 class OpeningList(BaseModel):
@@ -408,11 +410,20 @@ class RankedOpening(BaseModel):
     line: list[MoveRef]
     fen: str  # a posição depois de `line`, para a miniatura
     repertoire: FamilyRepertoire | None  # None: nenhuma marca nesta cor
+    accuracy: float | None
+    theory_until_move: int | None
+
+
+class RankingTheory(BaseModel):
+    games: int
+    avg_moves: float | None
+    left_before_move_6: int
 
 
 class Ranking(IndexResponse):
     color: Color
     openings: list[RankedOpening]
+    theory: RankingTheory
 
 
 class PositionStats(BaseModel):
