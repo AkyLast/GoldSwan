@@ -55,14 +55,21 @@ class HideFen(logging.Filter):
     """Troca por um aviso a FEN e os nomes dos jogadores que o python-chess põe na mensagem (pv ou PGN ilegível)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info:
+            record.exc_text = _hide(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
         try:
             message = record.getMessage()
         except (TypeError, ValueError):  # formato quebrado: deixa como está
             return True
-        hidden = GAME_PATTERN.sub(GAME_PLACEHOLDER, FEN_PATTERN.sub(FEN_PLACEHOLDER, message))
+        hidden = _hide(message)
         if hidden != message:
             record.msg, record.args = hidden, None
         return True
+
+
+def _hide(text: str) -> str:
+    return GAME_PATTERN.sub(GAME_PLACEHOLDER, FEN_PATTERN.sub(FEN_PLACEHOLDER, text))
 
 
 def configure_logging() -> None:
