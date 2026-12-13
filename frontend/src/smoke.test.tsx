@@ -81,6 +81,7 @@ function stubApi() {
         if (p === '/api/openings/position/games') return json({ total: 0, limit: 20, offset: 0, games: [], index: { state: 'idle', total_games: 0, pending_games: 0 } })
         return json({ index: { state: 'idle', total_games: 0, pending_games: 0 } })
       }
+      if (p === '/api/repertoire/deviations') return json({ color: 'white', marked_positions: 0, games_reached: 0, total: 0, limit: 20, offset: 0, deviations: [], index: { state: 'idle', total_games: 0, pending_games: 0 } })
       if (p.startsWith('/api/repertoire')) return json({ color: 'white', entries: [], index: { state: 'idle', total_games: 0, pending_games: 0 } })
       if (p === '/api/training/queue') return json({ generation: IDLE, today: '2026-12-09', counts: { due: 0, new_available: 0, new_today: 0, new_per_day: 5 }, items: [] })
       if (p === '/api/training/map') return json({ generation: IDLE, today: '2026-12-09', totals: { puzzles: 0, new: 0, learning: 0, reviewing: 0, mastered: 0, due: 0 }, coverage: { errors: 0, puzzles: 0, discarded: 0 }, unlock: { initial: 5, step: 5, per_solved: 3, new_per_day: 5 }, trails: [] })
