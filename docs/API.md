@@ -225,9 +225,34 @@ Exemplo: `GET /api/stats/summary?from=2026-11-08&time_class=rapid`
       "total": 99, "wins": 43, "draws": 8, "losses": 48, "score": 0.4747,
       "most_played_opening": { "name": "Sicilian Defense", "games": 38 }
     }
+  },
+  "first_game_at": "2025-09-03T18:20:00Z",
+  "last_game_at": "2026-12-08T21:05:00Z",
+  "by_time_class": [
+    { "time_class": "rapid", "total": 150, "wins": 74, "draws": 12, "losses": 64, "score": 0.5333 },
+    { "time_class": "blitz", "total": 50, "wins": 22, "draws": 2, "losses": 26, "score": 0.46 }
+  ],
+  "accuracy": {
+    "average": 76.4, "games": 180,
+    "recent": 78.1, "recent_games": 22,
+    "previous": 76.0, "previous_games": 19
   }
 }
 ```
+
+Campos acrescentados (só no nível de cima, não dentro de `by_color`):
+
+| Campo | Significado |
+|---|---|
+| `first_game_at`, `last_game_at` | término da primeira e da última partida **dentro dos filtros**; `null` sem partidas |
+| `by_time_class` | V/E/D por ritmo, **só os ritmos com partidas**, do que tem mais partidas para o que tem menos (empate: ordem alfabética) |
+| `accuracy.average`, `games` | média de `accuracy.user` das partidas com precisão dentro dos filtros, com 1 casa, e quantas entraram |
+| `accuracy.recent`, `recent_games` | o mesmo nos 30 dias que terminam na data da última partida |
+| `accuracy.previous`, `previous_games` | os 30 dias anteriores a esses |
+
+`recent` e `previous` **ignoram `from` e `to`** (seguem só `time_class`): a âncora é a última partida, não o relógio.
+Entra na média a partida com análise `done` cuja precisão foi calculada com a fórmula atual; partida esperando
+recontagem ou sem lance do usuário fica de fora. Sem nenhuma, a média é `null` e a contagem é `0`.
 
 "Abertura mais jogada" conta por família; empate é decidido por ordem alfabética.
 "Desconhecida" não concorre (mas aparece em `/api/stats/openings`); se só houver partidas assim,
@@ -242,9 +267,44 @@ Banco vazio (ou filtro sem partidas):
   "by_color": {
     "white": { "total": 0, "wins": 0, "draws": 0, "losses": 0, "score": null, "most_played_opening": null },
     "black": { "total": 0, "wins": 0, "draws": 0, "losses": 0, "score": null, "most_played_opening": null }
+  },
+  "first_game_at": null,
+  "last_game_at": null,
+  "by_time_class": [],
+  "accuracy": {
+    "average": null, "games": 0,
+    "recent": null, "recent_games": 0,
+    "previous": null, "previous_games": 0
   }
 }
 ```
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+---
+
+## GET /api/stats/timeline
+
+Série semanal para o gráfico de evolução.
+
+| Query (opcional) | Valores | Padrão |
+|---|---|---|
+| `weeks` | inteiro de 1 a 52 | `12` |
+| `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
+
+```json
+{
+  "weeks": [
+    { "start": "2026-11-25", "end": "2026-12-01", "games": 14, "score": 0.5714, "analyzed_games": 12, "accuracy": 77.3 },
+    { "start": "2026-12-02", "end": "2026-12-08", "games": 0, "score": null, "analyzed_games": 0, "accuracy": null }
+  ]
+}
+```
+
+Semanas de 7 dias **terminando na data da última partida** (no ritmo pedido), da mais antiga à mais nova; vêm sempre
+`weeks` itens, mesmo os sem partida (`score` e `accuracy` `null`). `analyzed_games` conta as partidas com análise
+`done`; `accuracy` é a média da precisão do usuário nas que têm a precisão calculada. Sem nenhuma partida:
+`{ "weeks": [] }`.
 
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
@@ -571,6 +631,7 @@ Lista paginada das partidas do usuário, da mais recente para a mais antiga.
 | `opening_group` | `family` ou `variation`: com qual nome `opening` é comparado (use o mesmo `group_by` da tabela de origem) | `family` |
 | `analyzed` | `true`: só `done`; `false`: todas as outras | todas |
 | `opponent` | parte do nome do adversário, sem diferenciar maiúsculas (até 50 caracteres) | todos |
+| `q` | busca (1 a 50 caracteres): contém, sem diferenciar maiúsculas, no adversário, no nome da abertura **ou** na família; soma-se aos outros filtros; `%` e `_` são texto | todas |
 | `limit` | partidas por página, de 1 a 100 | `20` |
 | `offset` | quantas pular, a partir de 0 | `0` |
 
@@ -597,6 +658,7 @@ Exemplo: `GET /api/games?opening=Sicilian%20Defense&color=black&analyzed=true&li
       "eco": "B20",
       "opening_name": "Sicilian Defense Bowdler Attack",
       "opening_family": "Sicilian Defense",
+      "move_count": 41,
       "analysis_status": "done",
       "errors": { "inaccuracies": 3, "mistakes": 1, "blunders": 2 }
     }
@@ -607,6 +669,8 @@ Exemplo: `GET /api/games?opening=Sicilian%20Defense&color=black&analyzed=true&li
 - `total` é o número de partidas que passam nos filtros (para a paginação).
 - `errors` conta só os lances do usuário; é `null` quando `analysis_status` não é `done`.
 - `user_rating`, `opponent_rating` e `eco` podem ser `null`.
+- `move_count` é o número do último lance jogado, na numeração do PGN (`41` tanto para `41. Qh5` quanto para
+  `41... Kf8`); `0` em partida sem lances.
 - Sem partidas (banco vazio, filtro sem resultado ou `offset` além do fim): `"games": []`.
 
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
@@ -634,6 +698,7 @@ Uma partida com todos os lances (dos dois jogadores), para o tabuleiro e o gráf
     "eco": "C20",
     "opening_name": "Kings Pawn Opening Wayward Queen Attack",
     "opening_family": "Kings Pawn Opening",
+    "move_count": 4,
     "analysis_status": "done",
     "errors": { "inaccuracies": 0, "mistakes": 0, "blunders": 1 }
   },
@@ -1688,7 +1753,7 @@ Mapa de treino: as trilhas e "onde você mais erra". Query: `today`.
 
 ## GET /api/training/stats
 
-Estatísticas simples de treino. Query: `days` (1 a 90, padrão 30) e `today`. Só tentativas **contadas**, de **todos** os puzzles, inclusive os que depois foram descartados numa regeração (o histórico de treino não some); o tema é o gravado no puzzle.
+Estatísticas simples de treino. Query: `days` (1 a 365, padrão 30) e `today`. Só tentativas **contadas**, de **todos** os puzzles, inclusive os que depois foram descartados numa regeração (o histórico de treino não some); o tema é o gravado no puzzle.
 
 ```json
 {
@@ -1698,6 +1763,7 @@ Estatísticas simples de treino. Query: `days` (1 a 90, padrão 30) e `today`. S
   "correct": 33,
   "accuracy": 0.6875,
   "streak_days": 4,
+  "best_streak_days": 9,
   "by_day": [ { "date": "2026-12-08", "reviewed": 10, "correct": 7 }, { "date": "2026-12-09", "reviewed": 6, "correct": 5 } ],
   "by_theme": [ { "theme": "hanging", "reviewed": 20, "correct": 11, "accuracy": 0.55 } ]
 }
@@ -1705,7 +1771,8 @@ Estatísticas simples de treino. Query: `days` (1 a 90, padrão 30) e `today`. S
 
 `reviewed`/`correct`: tentativas contadas na janela; `accuracy` = `correct / reviewed` (`null` sem
 tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, terminando em `today`
-(ou em ontem, se hoje ainda não treinou). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
+(ou em ontem, se hoje ainda não treinou). `best_streak_days`: a maior sequência de dias seguidos de todo o
+histórico (não depende de `days`). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
 

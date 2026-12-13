@@ -10,6 +10,18 @@ from app.main import create_app
 API_MD = Path(__file__).resolve().parents[2] / "docs" / "API.md"
 
 ROTAS = {
+    "/api/stats/summary": {
+        "secoes": ["## GET /api/stats/summary"],
+        "anulaveis": {
+            "score", "most_played_opening", "by_color.white.score", "by_color.white.most_played_opening",
+            "by_color.black.score", "by_color.black.most_played_opening", "first_game_at", "last_game_at",
+            "by_time_class[].score", "accuracy.average", "accuracy.recent", "accuracy.previous",
+        },
+    },
+    "/api/stats/timeline": {
+        "secoes": ["## GET /api/stats/timeline"],
+        "anulaveis": {"weeks[].score", "weeks[].accuracy"},
+    },
     "/api/stats/errors": {
         "secoes": ["## GET /api/stats/errors"],
         "anulaveis": {
@@ -146,14 +158,14 @@ def _resposta(openapi, rota):
     return openapi["paths"][rota]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
 
 
-@pytest.mark.parametrize("rota", ROTAS, ids=["errors", "worst-moves", "games"])
+@pytest.mark.parametrize("rota", ROTAS, ids=[rota.rsplit("/", 1)[1] for rota in ROTAS])
 def test_campos_iguais_nos_dois_sentidos_e_em_todos_os_niveis(openapi, rota):
     componentes = openapi["components"]["schemas"]
     diferencas = _diferencas(_exemplo(ROTAS[rota]["secoes"]), _resposta(openapi, rota), componentes)
     assert not diferencas, "\n".join(diferencas)
 
 
-@pytest.mark.parametrize("rota", ROTAS, ids=["errors", "worst-moves", "games"])
+@pytest.mark.parametrize("rota", ROTAS, ids=[rota.rsplit("/", 1)[1] for rota in ROTAS])
 def test_campos_anulaveis(openapi, rota):
     componentes = openapi["components"]["schemas"]
     assert _anulaveis(_resposta(openapi, rota), componentes) == ROTAS[rota]["anulaveis"]

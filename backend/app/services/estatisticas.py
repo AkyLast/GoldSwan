@@ -4,22 +4,30 @@ O banco conta as partidas agrupadas; aqui só somamos esses grupos.
 """
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
-from datetime import date, datetime, time
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Game
+from app.db.models import Game, GameAnalysis
 from app.schemas import (
+    AccuracySummary,
     ByColor,
     ColorSummary,
     OpeningCount,
     OpeningList,
     OpeningRow,
     Summary,
+    TimeClassRecord,
+    Timeline,
+    TimelineWeek,
 )
 from app.services.aberturas import UNKNOWN
+from app.services.chave_classes import accuracy_key
+from app.services.classes import GAME_ACCURACY_DIGITS
+
+RECENT_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -61,16 +69,67 @@ def record_fields(results: Counter) -> dict:
     }
 
 
+def has_current_accuracy():
+    return and_(GameAnalysis.status == "done", GameAnalysis.accuracy_key == accuracy_key())
+
+
+def rounded_accuracy(value: float | None) -> float | None:
+    return None if value is None else round(value, GAME_ACCURACY_DIGITS)
+
+
+def accuracy_summary(session: Session, filters: Filters) -> AccuracySummary:
+    all_dates = replace(filters, date_from=None, date_to=None)
+    last = session.scalar(select(func.max(Game.end_time)).where(*all_dates.conditions()))
+    windows = {"average": and_(*filters.conditions())}
+    if last is not None:
+        end = last.date()
+        recent_start = end - timedelta(days=RECENT_DAYS - 1)
+        previous_start = recent_start - timedelta(days=RECENT_DAYS)
+        previous_end = recent_start - timedelta(days=1)
+        windows["recent"] = and_(*replace(all_dates, date_from=recent_start, date_to=end).conditions())
+        windows["previous"] = and_(*replace(all_dates, date_from=previous_start, date_to=previous_end).conditions())
+
+    columns = []
+    for condition in windows.values():
+        value = case((condition, GameAnalysis.accuracy_user))
+        columns += [func.avg(value), func.count(value)]
+    row = session.execute(
+        select(*columns).select_from(Game).join(GameAnalysis).where(*all_dates.conditions(), has_current_accuracy())
+    ).one()
+
+    found = {name: (row[2 * index], row[2 * index + 1]) for index, name in enumerate(windows)}
+    average, games = found["average"]
+    recent, recent_games = found.get("recent", (None, 0))
+    previous, previous_games = found.get("previous", (None, 0))
+    return AccuracySummary(
+        average=rounded_accuracy(average), games=games,
+        recent=rounded_accuracy(recent), recent_games=recent_games,
+        previous=rounded_accuracy(previous), previous_games=previous_games,
+    )
+
+
+def as_utc(value: datetime | None) -> datetime | None:
+    return None if value is None else value.replace(tzinfo=UTC)
+
+
 def get_summary(session: Session, filters: Filters) -> Summary:
     query = (
-        select(Game.color, Game.opening_family, Game.result, func.count())
+        select(
+            Game.color, Game.opening_family, Game.result, Game.time_class,
+            func.count(), func.min(Game.end_time), func.max(Game.end_time),
+        )
         .where(*filters.conditions())
-        .group_by(Game.color, Game.opening_family, Game.result)
+        .group_by(Game.color, Game.opening_family, Game.result, Game.time_class)
     )
     results = {"white": Counter(), "black": Counter()}
     openings = {"white": Counter(), "black": Counter()}
-    for color, family, result, count in session.execute(query):
+    time_classes: dict[str, Counter] = defaultdict(Counter)
+    first_games, last_games = [], []
+    for color, family, result, time_class, count, first, last in session.execute(query):
         results[color][result] += count
+        time_classes[time_class][result] += count
+        first_games.append(first)
+        last_games.append(last)
         if family != UNKNOWN:  # não é uma abertura: não disputa a mais jogada
             openings[color][family] += count
 
@@ -87,6 +146,56 @@ def get_summary(session: Session, filters: Filters) -> Summary:
             white=ColorSummary(**color_summary(results["white"], openings["white"])),
             black=ColorSummary(**color_summary(results["black"], openings["black"])),
         ),
+        first_game_at=as_utc(min(first_games, default=None)),
+        last_game_at=as_utc(max(last_games, default=None)),
+        by_time_class=[
+            TimeClassRecord(time_class=name, total=counts.total(), **record_fields(counts))
+            for name, counts in sorted(time_classes.items(), key=lambda item: (-item[1].total(), item[0]))
+        ],
+        accuracy=accuracy_summary(session, filters),
+    )
+
+
+def get_timeline(session: Session, filters: Filters, weeks: int) -> Timeline:
+    day = func.date(Game.end_time)
+    accuracy = case((has_current_accuracy(), GameAnalysis.accuracy_user))
+    query = (
+        select(
+            day, Game.result, func.count(), func.count(case((GameAnalysis.status == "done", 1))),
+            func.sum(accuracy), func.count(accuracy),
+        )
+        .select_from(Game)
+        .outerjoin(GameAnalysis)
+        .where(*filters.conditions())
+        .group_by(day, Game.result)
+    )
+    rows = session.execute(query).all()
+    if not rows:
+        return Timeline(weeks=[])
+
+    end = max(date.fromisoformat(row[0]) for row in rows)
+    newest_first = [Counter() for _ in range(weeks)]
+    analyzed, accuracy_sum, accuracy_games = [0] * weeks, [0.0] * weeks, [0] * weeks
+    for text, result, games, done, total, counted in rows:
+        week = (end - date.fromisoformat(text)).days // 7
+        if week < weeks:
+            newest_first[week][result] += games
+            analyzed[week] += done
+            accuracy_sum[week] += total or 0.0
+            accuracy_games[week] += counted
+
+    return Timeline(
+        weeks=[
+            TimelineWeek(
+                start=end - timedelta(days=7 * week + 6),
+                end=end - timedelta(days=7 * week),
+                games=newest_first[week].total(),
+                score=score(newest_first[week]),
+                analyzed_games=analyzed[week],
+                accuracy=rounded_accuracy(accuracy_sum[week] / accuracy_games[week]) if accuracy_games[week] else None,
+            )
+            for week in reversed(range(weeks))
+        ]
     )
 
 

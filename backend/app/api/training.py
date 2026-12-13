@@ -48,6 +48,6 @@ def stats(
     session: SessionDep,
     generation: GenerationDep,
     today: TodayDep,
-    days: Annotated[int, Query(ge=1, le=90)] = 30,
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
 ) -> TrainingStats:
     return build_stats(session, username, today, days, generation)

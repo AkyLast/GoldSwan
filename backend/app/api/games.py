@@ -50,6 +50,7 @@ def games(
     opening_group: GroupBy = "family",
     analyzed: bool | None = None,
     opponent: Annotated[str | None, Query(max_length=50)] = None,
+    q: Annotated[str | None, Query(min_length=1, max_length=50)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=MAX_ID)] = 0,
 ) -> GameList:
@@ -60,6 +61,7 @@ def games(
         opening_group=opening_group,
         analyzed=analyzed,
         opponent=opponent,
+        q=q,
     )
     queue, completion = manager.queue_states(), manager.completion_states()  # antes de ler o banco
     classes_index = class_counts.status(session, username)  # o estado da recontagem, antes da página

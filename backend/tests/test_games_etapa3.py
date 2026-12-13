@@ -207,6 +207,7 @@ def test_listagem_ordenada_mais_recente_primeiro(tmp_path):
             "eco": "C50",
             "opening_name": "Italian Game",
             "opening_family": "Italian Game",
+            "move_count": 2,
             "analysis_status": "pending",
             "errors": None,
             "analysis_version": None,

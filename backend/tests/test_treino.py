@@ -460,7 +460,7 @@ def test_sequencia_termina_hoje_ou_ontem(tmp_path):
         clock.advance(2)
         assert client.get("/api/training/stats").json()["streak_days"] == 0
         assert client.get("/api/training/stats?days=0").status_code == 422
-        assert client.get("/api/training/stats?days=91").status_code == 422
+        assert client.get("/api/training/stats?days=366").status_code == 422
 
 
 def test_progresso_aparece_na_lista_com_estado_e_filtros(tmp_path):

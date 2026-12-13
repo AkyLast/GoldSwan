@@ -134,9 +134,11 @@ def cliente(app, caplog):
 
 LEITURAS = {
     "partidas": ("/api/games", {}, lambda c: c["total"] == 1),
+    "busca": ("/api/games", {"q": "bo"}, lambda c: c["total"] == 1),
     "partida": ("/api/games/{id}", {}, lambda c: any(m["fen_before"] == FEN for m in c["moves"])),
     "resumo": ("/api/stats/summary", {}, lambda c: c["total"] == 1),
     "aberturas": ("/api/stats/openings", {}, lambda c: c["openings"]),
+    "serie": ("/api/stats/timeline", {}, lambda c: c["weeks"][-1]["games"] == 1),
     "erros": ("/api/stats/errors", {}, lambda c: c["overall"]["blunders"]["count"] == 1),
     "piores": ("/api/stats/worst-moves", {"limit": 5}, lambda c: c["moves"][0]["fen_before"] == MATE_FEN),
     "indice": ("/api/openings/index", {}, lambda c: c),

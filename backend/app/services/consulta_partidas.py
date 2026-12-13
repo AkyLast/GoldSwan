@@ -4,6 +4,7 @@
 lidos ANTES do banco.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
@@ -46,6 +47,10 @@ from app.services.chave_classes import accuracy_key, read_accuracy, read_counts,
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
 
+PGN_TAIL = 400
+PGN_COMMENT = re.compile(r"\{[^}]*\}")
+PGN_MOVE_NUMBER = re.compile(r"(\d+)\.")
+
 
 @dataclass(frozen=True)
 class GameFilters:
@@ -55,6 +60,7 @@ class GameFilters:
     opening_group: str = "family"
     analyzed: bool | None = None
     opponent: str | None = None
+    q: str | None = None
 
     def conditions(self) -> list:
         """Supõe a consulta com outer join em GameAnalysis."""
@@ -71,7 +77,18 @@ class GameFilters:
         if self.opponent:
             # autoescape: "%" e "_" digitados são texto, não curingas do LIKE.
             conditions.append(Game.opponent.icontains(self.opponent, autoescape=True))
+        if self.q:
+            columns = (Game.opponent, Game.opening_name, Game.opening_family)
+            conditions.append(or_(*[column.icontains(self.q, autoescape=True) for column in columns]))
         return conditions
+
+
+def last_move_number(tail: str) -> int:
+    text = PGN_COMMENT.sub(" ", tail)
+    text = text[text.rfind("}") + 1 :]
+    text = text[text.rfind("]") + 1 :]
+    numbers = PGN_MOVE_NUMBER.findall(text)
+    return int(numbers[-1]) if numbers else 0
 
 
 def analysis_state(game_id: int, db_status: str | None, queue: dict[int, str]) -> str:
@@ -107,6 +124,7 @@ def to_item(
     reanalysis: str | None = None,
     classes: ClassCounts | None = None,
     accuracy: Accuracy | None = None,
+    move_count: int = 0,
 ) -> GameItem:
     counts = None
     if status == "done":  # partida analisada sem lances do usuário: tudo zero
@@ -126,6 +144,7 @@ def to_item(
         eco=game.eco,
         opening_name=game.opening_name,
         opening_family=game.opening_family,
+        move_count=move_count,
         analysis_status=status,
         errors=counts,
         analysis_version=version if status == "done" else None,
@@ -154,6 +173,7 @@ def list_games(
             Game, GameAnalysis.status, GameAnalysis.analysis_version,
             GameAnalysis.class_counts, GameAnalysis.class_counts_key,
             GameAnalysis.accuracy_user, GameAnalysis.accuracy_opponent, GameAnalysis.accuracy_key,
+            func.substr(Game.pgn, -PGN_TAIL),
         )
         .outerjoin(GameAnalysis)
         .where(*conditions)
@@ -173,8 +193,9 @@ def list_games(
                 game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id),
                 read_counts(stored, key, current_key) if (version or 1) >= 2 else None,
                 read_accuracy(user_accuracy, opponent_accuracy, stored_accuracy_key, current_accuracy_key),
+                last_move_number(tail),
             )
-            for game, status, version, stored, key, user_accuracy, opponent_accuracy, stored_accuracy_key in rows
+            for game, status, version, stored, key, user_accuracy, opponent_accuracy, stored_accuracy_key, tail in rows
         ],
         classes_index=classes_index or ClassesIndex(state="idle", pending_games=0),
     )
@@ -199,7 +220,10 @@ def get_game_detail(
     moves = build_moves(game, analyzed, version or 1, rules)
     review = build_review(moves, available=version is not None and version >= 2)
     classes = ClassCounts(**review.counts.model_dump()) if review.counts else None  # a mesma conta da lista
-    item = to_item(game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes)
+    item = to_item(
+        game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes,
+        move_count=last_move_number(game.pgn[-PGN_TAIL:]),
+    )
     return GameDetail(
         game=item.model_copy(update={"accuracy": accuracy_of(game, analyzed) if status == "done" else None}),
         engine=engine,

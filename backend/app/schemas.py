@@ -59,8 +59,38 @@ class ByColor(BaseModel):
     black: ColorSummary
 
 
+class TimeClassRecord(Record):
+    time_class: str
+
+
+class AccuracySummary(BaseModel):
+    average: float | None
+    games: int
+    recent: float | None
+    recent_games: int
+    previous: float | None
+    previous_games: int
+
+
 class Summary(ColorSummary):
     by_color: ByColor
+    first_game_at: datetime | None
+    last_game_at: datetime | None
+    by_time_class: list[TimeClassRecord]
+    accuracy: AccuracySummary
+
+
+class TimelineWeek(BaseModel):
+    start: date
+    end: date
+    games: int
+    score: float | None
+    analyzed_games: int
+    accuracy: float | None
+
+
+class Timeline(BaseModel):
+    weeks: list[TimelineWeek]
 
 
 class OpeningRow(BaseModel):
@@ -244,6 +274,7 @@ class GameItem(BaseModel):
     eco: str | None
     opening_name: str
     opening_family: str
+    move_count: int
     analysis_status: AnalysisState
     errors: UserErrors | None
     analysis_version: int | None = None
@@ -801,6 +832,7 @@ class TrainingStats(BaseModel):
     correct: int
     accuracy: float | None
     streak_days: int
+    best_streak_days: int
     by_day: list[DayStats]
     by_theme: list[ThemeStats]
 

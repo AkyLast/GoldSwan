@@ -87,6 +87,7 @@ _GETS_SEM_OBRIGATORIOS = [
     "/api/stats/openings",
     "/api/stats/errors",
     "/api/stats/worst-moves",
+    "/api/stats/timeline",
     "/api/games",
     "/api/openings/index",
     "/api/puzzles",

@@ -546,6 +546,13 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
         streak += 1
         cursor -= timedelta(days=1)
 
+    best_streak = run = 0
+    previous = None
+    for day in sorted(practiced):
+        run = run + 1 if previous == day - timedelta(days=1) else 1
+        best_streak = max(best_streak, run)
+        previous = day
+
     return TrainingStats(
         generation=generation,
         today=today,
@@ -553,6 +560,7 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
         correct=correct,
         accuracy=round(correct / reviewed, 4) if reviewed else None,
         streak_days=streak,
+        best_streak_days=best_streak,
         by_day=[DayStats(date=day, reviewed=v[0], correct=v[1]) for day, v in sorted(per_day.items())],
         by_theme=[
             ThemeStats(theme=theme, reviewed=v[0], correct=v[1], accuracy=round(v[1] / v[0], 4))

@@ -47,6 +47,17 @@ def test_empty_database_and_unconfigured_user_stats(tmp_path):
                     "most_played_opening": None,
                 },
             },
+            "first_game_at": None,
+            "last_game_at": None,
+            "by_time_class": [],
+            "accuracy": {
+                "average": None,
+                "games": 0,
+                "recent": None,
+                "recent_games": 0,
+                "previous": None,
+                "previous_games": 0,
+            },
         }
 
         openings = client.get("/api/stats/openings")

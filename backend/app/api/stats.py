@@ -12,9 +12,10 @@ from app.schemas import (
     Phase,
     Summary,
     TimeClass,
+    Timeline,
     WorstMoveList,
 )
-from app.services.estatisticas import Filters, get_openings, get_summary
+from app.services.estatisticas import Filters, get_openings, get_summary, get_timeline
 from app.services.estatisticas_erros import get_error_summary, get_worst_moves
 
 MAX_ID = 2**63 - 1  # maior inteiro que o SQLite aceita: acima disso a consulta estoura (OverflowError)
@@ -30,6 +31,16 @@ def summary(
     time_class: TimeClass | None = None,
 ) -> Summary:
     return get_summary(session, Filters(username, *dates, time_class))
+
+
+@router.get("/timeline")
+def timeline(
+    username: UsernameDep,
+    session: SessionDep,
+    weeks: Annotated[int, Query(ge=1, le=52)] = 12,
+    time_class: TimeClass | None = None,
+) -> Timeline:
+    return get_timeline(session, Filters(username, time_class=time_class), weeks)
 
 
 @router.get("/openings")
