@@ -163,10 +163,43 @@ jobs:
         working-directory: frontend
         run: npm test
 
+  docker_mudou:
+    name: Ver se o Docker mudou
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rodar: ${{ steps.mudou.outputs.rodar }}
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Arquivos que mexem nas imagens
+        id: mudou
+        run: |
+          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          padrao='^(backend/Dockerfile|frontend/Dockerfile|frontend/nginx\.conf|docker-compose[^/]*\.ya?ml|\.dockerignore|\.env\.example|backend/(pyproject\.toml|uv\.lock|\.python-version|requirements[^/]*\.txt)|frontend/package(-lock)?\.json|\.github/workflows/|scripts/ci/(imagens\.sh|icones_neutros\.py)$)'
+          if git diff --name-only "$base" "$HEAD_SHA" | grep -E "$padrao"; then
+            echo "rodar=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "O PR não muda Docker, compose, nginx, dependências nem workflows: imagens não construídas."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          fi
+
+  imagens:
+    name: Imagens
+    needs: docker_mudou
+    if: needs.docker_mudou.outputs.rodar == 'sim'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/imagens.yml
+    with:
+      versao: pr-${{ github.event.pull_request.number }}
+
   checagens:
     name: checagens
     if: always()
-    needs: [arquivos, comentarios, estatica, requirements, back, front]
+    needs: [arquivos, comentarios, estatica, requirements, back, front, docker_mudou, imagens]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

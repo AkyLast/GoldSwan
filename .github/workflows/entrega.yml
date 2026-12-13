@@ -1,0 +1,92 @@
+name: Entrega
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions: {}
+
+concurrency:
+  group: entrega-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  conferir:
+    name: Tag válida e na main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      latest: ${{ steps.versao.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conferir tag, commit e versão mais nova
+        id: versao
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::tag fora do formato vX.Y.Z: $TAG"; exit 1; }
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          [ "$commit" = "$GITHUB_SHA" ] || { echo "::error::a tag não aponta para o commit do evento"; exit 1; }
+          git merge-base --is-ancestor "$commit" origin/main || { echo "::error::o commit da tag não está na main"; exit 1; }
+          maior=$(git tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          echo "versao=${TAG#v}" >> "$GITHUB_OUTPUT"
+          if [ "$maior" = "$TAG" ]; then echo "latest=true" >> "$GITHUB_OUTPUT"; else echo "latest=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Versão ${TAG#v}, commit $commit, mais nova: $maior"
+
+  imagens:
+    name: Imagens
+    needs: conferir
+    permissions:
+      contents: read
+    uses: ./.github/workflows/imagens.yml
+    with:
+      versao: ${{ needs.conferir.outputs.versao }}
+      salvar: true
+
+  publicar:
+    name: Publicar imagens e Release
+    needs: [conferir, imagens]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSAO: ${{ needs.conferir.outputs.versao }}
+      LATEST: ${{ needs.conferir.outputs.latest }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: imagens
+          path: ${{ runner.temp }}/imagens
+      - name: Carregar as imagens testadas
+        run: |
+          gunzip -c "$RUNNER_TEMP/imagens/imagens.tar.gz" | docker load
+          for nome in goldswan-api goldswan-web; do
+            revisao=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "ghcr.io/akylast/$nome:$VERSAO")
+            [ "$revisao" = "$GITHUB_SHA" ] || { echo "::error::$nome não é do commit da tag"; exit 1; }
+          done
+      - name: Enviar ao ghcr.io
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for nome in goldswan-api goldswan-web; do
+            docker push "ghcr.io/akylast/$nome:$VERSAO"
+            if [ "$LATEST" = "true" ]; then
+              docker tag "ghcr.io/akylast/$nome:$VERSAO" "ghcr.io/akylast/$nome:latest"
+              docker push "ghcr.io/akylast/$nome:latest"
+            fi
+          done
+          docker logout ghcr.io
+      - name: Criar a Release
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG" --latest="$LATEST" \
+            --notes "Imagens: ghcr.io/akylast/goldswan-api:$VERSAO e ghcr.io/akylast/goldswan-web:$VERSAO. Como instalar, atualizar e voltar: README, seção Instalar uma versão publicada."
