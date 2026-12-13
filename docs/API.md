@@ -3299,6 +3299,82 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 Compatibilidade: `classification`, `errors`, `win_chance_*`, `best`, `eval_*` e `thresholds` são exatamente os de hoje. Partida não analisada: `review: { "available": false, "counts": null }`,
 `move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` (no detalhe e, desde a etapa 10.1, também na lista) e `analysis_version` nulos.
 
+### `GET /api/games/{id}`: livro, frases, efeitos e resumo
+
+```json
+{
+  "review": {
+    "available": true,
+    "counts": { "user": { "...": 0 }, "opponent": { "...": 0 } },
+    "book": { "user": 4, "opponent": 4 },
+    "counts_off_book": { "user": { "...": 0 }, "opponent": { "...": 0 } }
+  },
+  "moves": [
+    {
+      "ply": 27,
+      "in_book": false,
+      "comment": "Esse lance permite Nxe5, que captura a dama em e5.",
+      "effects": [ { "kind": "capture", "from": "c6", "to": "e5" } ]
+    }
+  ],
+  "insights": {
+    "headline": "Você jogou abaixo da sua média: precisão 62,4, média 76,4. O ponto mais fraco foi o final.",
+    "highlights": [
+      { "ply": 23, "san": "Nxf7", "uci": "e5f7", "fen_before": "...", "kind": "fork" }
+    ],
+    "phase_grades": {
+      "user": { "opening": "best", "tactics": "good", "strategy": "excellent", "endgame": null },
+      "opponent": { "opening": "excellent", "tactics": "mistake", "strategy": "good", "endgame": null }
+    },
+    "standing": {
+      "games": 212,
+      "items": {
+        "accuracy": { "better_than": 82 },
+        "opening": { "better_than": 64 },
+        "middlegame": { "better_than": 71 },
+        "endgame": { "better_than": null },
+        "blunders": { "better_than": 55 }
+      }
+    }
+  }
+}
+```
+
+**Lance de livro.** `in_book` é verdadeiro quando o meio-lance está dentro do trecho da partida que segue a base de
+teoria, a partida já está indexada e o lance perdeu menos de 10 pontos de chance. Sem análise, vale sem o corte de
+perda. `review.book` conta os lances de livro de cada lado (sempre presente). `review.counts_off_book` são as nove
+classes **sem** os lances de livro, para a tabela da revisão; `counts` não muda. `counts_off_book` é `null` quando
+`review.available` é falso.
+
+**Frase (`comment`).** Só em lance com `classification` (imprecisão, erro, chance perdida ou capivarada), dos dois
+lados; `null` nos demais. Vale a primeira regra: o melhor lance dava mate (imediato ou forçado); o melhor lance
+capturava uma peça (cavalo, bispo, torre ou dama; peão não conta); a melhor resposta do adversário captura uma
+dessas peças (diz qual e a casa); senão, "O melhor lance era X.". Sem melhor lance gravado, `null`.
+
+**Efeitos (`effects`).** Desenho da melhor resposta ao lance com erro: `capture` (captura, inclusive de peão),
+`mate` (a resposta dá xeque-mate) e `fork` (a peça da resposta passa a atacar dois alvos; não vem junto de `mate`).
+`from` e `to` são as casas da resposta. Lista vazia nos demais lances.
+
+**`insights`** é `null` quando `review.available` é falso.
+
+- `headline`: a precisão do usuário na partida contra a média dele (todas as partidas analisadas, inclusive esta):
+  diferença de até 5 pontos para mais ou para menos é "se manteve". Depois, a fase de pior perda média, que é
+  omitida quando a pior já é `best`.
+- `highlights`: até 8 lances do usuário iguais ao melhor do motor, com perda menor que 2 e que não sejam captura
+  óbvia (recaptura, ou captura de dama ou torre). `kind` é o tema tático do lance (`mate`, `fork`, `skewer`, `pin`,
+  `hanging`); sem tema, `queen_sacrifice` (material entregue a partir de 9) ou `rook_seventh` (torre que chega à
+  7ª fileira); sem nenhum deles, o lance não entra. Lances seguidos do mesmo mate forçado contam uma vez.
+- `phase_grades`: a perda média dos lances de cada lado em cada grupo, virada em classe: menos de 1 `best`, menos de
+  2 `excellent`, menos de 5 `good`, menos de 10 `inaccuracy`, menos de 20 `mistake`, senão `blunder`; grupo sem lance,
+  `null`. `opening` e `endgame` são as fases do lance; no meio-jogo, `tactics` quando o melhor lance era captura ou
+  xeque e `strategy` no resto.
+- `standing` ("onde você está"): compara esta partida só com as **outras partidas analisadas do próprio usuário**
+  que têm a precisão calculada; `games` é quantas são. `better_than` é a porcentagem (inteiro) delas que foi pior
+  que esta naquela medida, com empate valendo metade. `accuracy`: maior é melhor. `opening`, `middlegame`,
+  `endgame`: perda média de chance dos lances do usuário na fase, menor é melhor. `blunders`: capivaradas na
+  partida, menor é melhor. `null` com menos de 10 partidas comparáveis naquela medida, ou quando esta partida não
+  tem lance na fase.
+
 ### `POST /api/analysis` (acréscimo)
 
 Nova query opcional **`mode`**: `full` ou `fast` (padrão `ANALYSIS_MODE`). `params` (na resposta e em `GET /api/analysis`) ganha `mode` e `kind`:

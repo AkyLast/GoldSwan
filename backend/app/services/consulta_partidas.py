@@ -9,12 +9,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, defer
 
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import (
     Accuracy,
+    BookCounts,
     ClassCounts,
     ClassesIndex,
     ClassRulesOut,
@@ -42,10 +43,12 @@ from app.services.classes import (
     is_obvious_capture,
     second_margin,
 )
-from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
+from app.services.classificador import PHASES, THRESHOLDS, Evaluation, classify, game_phase, win_chance
 from app.services.chave_classes import accuracy_key, read_accuracy, read_counts, rules_key
-from app.services.estatisticas import Filters
+from app.services.estatisticas import Filters, has_current_accuracy
 from app.services.estatisticas_erros import KINDS, loss_condition
+from app.services.indice import INDEX_VERSION
+from app.services.revisao import annotate, insights
 
 PGN_TAIL = 400
 PGN_COMMENT = re.compile(r"\{[^}]*\}")
@@ -218,20 +221,44 @@ def get_game_detail(
         version = analysis.analysis_version
 
     moves = build_moves(game, analyzed, version or 1, rules)
+    annotate(moves, analyzed, game.theory_plies if game.index_version == INDEX_VERSION else 0)
     review = build_review(moves, available=version is not None and version >= 2)
     classes = ClassCounts(**review.counts.model_dump()) if review.counts else None  # a mesma conta da lista
     item = to_item(
         game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes,
         move_count=last_move_number(game.pgn[-PGN_TAIL:]),
     )
+    accuracy = accuracy_of(game, analyzed) if status == "done" else None
+    summary = None
+    if review.available:
+        others = other_games_measures(session, game)
+        summary = insights(moves, analyzed, game.color, accuracy.user, others)
     return GameDetail(
-        game=item.model_copy(update={"accuracy": accuracy_of(game, analyzed) if status == "done" else None}),
+        game=item.model_copy(update={"accuracy": accuracy}),
         engine=engine,
         thresholds=Thresholds(**THRESHOLDS),
         class_rules=ClassRulesOut(order=list(CLASS_ORDER), **vars(rules)),
         review=review,
         moves=moves,
+        insights=summary,
     )
+
+
+def other_games_measures(session: Session, game: Game) -> list:
+    phase_losses = [func.avg(case((Move.phase == phase, Move.win_chance_loss))).label(phase) for phase in PHASES]
+    query = (
+        select(
+            GameAnalysis.accuracy_user.label("accuracy"),
+            *phase_losses,
+            func.sum(case((loss_condition("blunder"), 1), else_=0)).label("blunders"),
+        )
+        .select_from(Game)
+        .join(GameAnalysis)
+        .join(Move, and_(Move.game_id == Game.id, Move.color == Game.color))
+        .where(Game.username == game.username, Game.id != game.id, has_current_accuracy())
+        .group_by(Game.id)
+    )
+    return session.execute(query).mappings().all()
 
 
 def accuracy_of(game: Game, analyzed: dict[int, Move]) -> Accuracy:
@@ -241,14 +268,24 @@ def accuracy_of(game: Game, analyzed: dict[int, Move]) -> Accuracy:
 
 
 def build_review(moves: list[GameMove], available: bool) -> Review:
+    book = BookCounts(
+        user=sum(move.in_book for move in moves if move.by_user),
+        opponent=sum(move.in_book for move in moves if not move.by_user),
+    )
     if not available:
-        return Review(available=False, counts=None)
+        return Review(available=False, counts=None, book=book, counts_off_book=None)
     return Review(
         available=True,
-        counts=ReviewCounts(
-            user=count_classes([move.move_class for move in moves if move.by_user and move.move_class]),
-            opponent=count_classes([move.move_class for move in moves if not move.by_user and move.move_class]),
-        ),
+        counts=review_counts(moves),
+        book=book,
+        counts_off_book=review_counts([move for move in moves if not move.in_book]),
+    )
+
+
+def review_counts(moves: list[GameMove]) -> ReviewCounts:
+    return ReviewCounts(
+        user=count_classes([move.move_class for move in moves if move.by_user and move.move_class]),
+        opponent=count_classes([move.move_class for move in moves if not move.by_user and move.move_class]),
     )
 
 

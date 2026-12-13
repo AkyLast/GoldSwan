@@ -308,6 +308,12 @@ class EvaluationOut(BaseModel):
     mate: int | None
 
 
+class MoveEffect(BaseModel):
+    kind: Literal["capture", "mate", "fork"]
+    from_square: str = Field(serialization_alias="from")
+    to_square: str = Field(serialization_alias="to")
+
+
 class GameMove(BaseModel):
     ply: int
     move_number: int
@@ -333,6 +339,9 @@ class GameMove(BaseModel):
     eval_second: EvaluationOut | None = None
     second_margin: float | None = None
     only_move: bool | None = None
+    in_book: bool = False
+    comment: str | None = None
+    effects: list[MoveEffect] = Field(default_factory=list)
 
 
 class ClassRulesOut(BaseModel):
@@ -351,9 +360,63 @@ class ReviewCounts(BaseModel):
     opponent: dict[MoveClass, int]
 
 
+class BookCounts(BaseModel):
+    user: int
+    opponent: int
+
+
 class Review(BaseModel):
     available: bool
     counts: ReviewCounts | None
+    book: BookCounts
+    counts_off_book: ReviewCounts | None
+
+
+HighlightKind = Literal["mate", "fork", "skewer", "pin", "hanging", "rook_seventh", "queen_sacrifice"]
+
+
+class Highlight(BaseModel):
+    ply: int
+    san: str
+    uci: str
+    fen_before: str
+    kind: HighlightKind
+
+
+class PhaseGrades(BaseModel):
+    opening: MoveClass | None
+    tactics: MoveClass | None
+    strategy: MoveClass | None
+    endgame: MoveClass | None
+
+
+class SideGrades(BaseModel):
+    user: PhaseGrades
+    opponent: PhaseGrades
+
+
+class StandingValue(BaseModel):
+    better_than: int | None
+
+
+class StandingItems(BaseModel):
+    accuracy: StandingValue
+    opening: StandingValue
+    middlegame: StandingValue
+    endgame: StandingValue
+    blunders: StandingValue
+
+
+class Standing(BaseModel):
+    games: int
+    items: StandingItems
+
+
+class Insights(BaseModel):
+    headline: str
+    highlights: list[Highlight]
+    phase_grades: SideGrades
+    standing: Standing
 
 
 class GameDetail(BaseModel):
@@ -363,6 +426,7 @@ class GameDetail(BaseModel):
     class_rules: ClassRulesOut
     review: Review
     moves: list[GameMove]
+    insights: Insights | None
 
 
 class GameAnalysisRequest(BaseModel):
