@@ -25,6 +25,11 @@ se você ligar, só **interpreta** os números; o servidor confere tudo o que el
 
 Precisa do [Docker](https://docs.docker.com/get-docker/) com o Compose v2 (o comando `docker compose`). Três passos:
 
+> **Ícones não incluídos.** Os selos de classe e os ícones do menu não estão neste repositório (a licença deles não foi
+> verificada). Antes de construir a tela, coloque os seus em `frontend/src/assets/icons/`, com os nomes listados em
+> [`frontend/THIRD_PARTY.md`](frontend/THIRD_PARTY.md). Sem eles, `npm run build`, parte dos testes do front e a imagem
+> `web` do Docker falham. O back-end funciona sem eles ([rodar sem Docker](#rodar-sem-docker-para-desenvolver)).
+
 ```bash
 cp .env.example .env              # 1. crie o seu .env
 # 2. abra o .env e preencha CHESSCOM_USERNAME=seu_usuario (o nome público no Chess.com; não precisa de senha)
@@ -149,6 +154,23 @@ uv run uvicorn app.main:create_app --factory --reload
 cd frontend
 npm install
 npm run dev
+```
+
+Sem `uv`, o back-end também instala com `pip` (Python 3.12 ou mais novo); as versões são as mesmas do `uv.lock`:
+
+```bash
+cd backend
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt          # para rodar os testes: requirements-dev.txt
+uvicorn app.main:create_app --factory --reload
+```
+
+Depois de mudar dependências, regenere os dois arquivos:
+
+```bash
+cd backend
+uv export --frozen --no-dev --no-emit-project --no-hashes --no-annotate --no-header -o requirements.txt
+uv export --frozen --no-emit-project --no-hashes --no-annotate --no-header -o requirements-dev.txt
 ```
 
 O banco fica em `backend/data/treinador.db` (criado ao subir). Rode **um único processo** do servidor: o andamento da
@@ -293,8 +315,8 @@ um banco de uma versão **mais nova** do app que a que está rodando, não.
 Nenhum teste chama o Chess.com nem um provedor de LLM: tudo usa servidores falsos.
 
 ```bash
-cd backend && uv run pytest -q          # ~770 testes; leva uns 10 minutos (os de uvicorn real e os do Stockfish são os lentos)
-cd frontend && npm test                 # Vitest, ~190 testes, 1 a 2 minutos
+cd backend && uv run pytest -q          # ~1450 testes; 25 a 30 minutos (os de uvicorn real e os do Stockfish são os lentos)
+cd frontend && npm test                 # Vitest, ~920 testes, 1 a 2 minutos (precisa dos ícones)
 cd frontend && npm run typecheck && npm run build
 ```
 
@@ -310,12 +332,24 @@ backend/              API (Python, FastAPI, python-chess, SQLAlchemy) + Dockerfi
   tests/              testes
   data/               banco local (fora do git; só sem Docker)
 frontend/             telas (React, Vite, TypeScript) + Dockerfile e nginx.conf
-docs/                 API.md (contrato front/back), PROJETO.md (briefing), docker-verificacao.md
+docs/                 API.md (contrato front/back) e docker-verificacao.md
 scripts/              db-docker.sh (backup, restauração e reset do banco no Docker)
-memoria/              notas do projeto (decisões, estado, armadilhas), para quem desenvolve
 docker-compose.yml    os dois serviços (web e api) e o volume do banco
 .env.example          modelo de configuração
 ```
+
+## Como contribuir
+
+Nada é enviado direto para a `main`: cada mudança vai em uma branch própria e entra por pull request.
+
+```bash
+git switch -c tipo/assunto origin/main      # feat/, fix/, test/, docs/
+git push -u origin tipo/assunto
+gh pr create --base main                    # o modelo em .github/ pede o que foi feito e como foi verificado
+```
+
+O repositório é público: não ponha em commit, PR ou comentário nenhum usuário do Chess.com, e-mail, chave, partida real
+ou captura de tela com dados de alguém.
 
 ## Solução de problemas
 

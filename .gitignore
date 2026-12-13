@@ -36,8 +36,24 @@ coverage/
 .vscode/
 *.log
 
-# Obsidian: só o estado local da interface
-memoria/.obsidian/
+# notas internas e planejamento: ficam só na máquina
+memoria/
+.obsidian/
+/docs/PROJETO.md
+/docs/ETAPAS-8-15.md
+/docs/PLANO-MELHORIAS.md
+/docs/design/
+/frontend/DESIGN-NOTAS.md
+/frontend/vite.qa.config.ts
+/Treinador de Xadrez, 3 temas - Tema claro.html
+
+# ícones de terceiros sem licença verificada (ver frontend/THIRD_PARTY.md)
+/frontend/src/assets/icons/
+
+# chaves e pacotes de backup
+*.pem
+*.key
+*.bundle
 
 # Referências visuais de terceiros e saídas de backup
 base/

@@ -11,14 +11,13 @@ instalado: o Lucide não estava disponível (sem rede e sem cópia local).
 Se os ícones forem trocados pelos do Lucide (licença ISC, github.com/lucide-icons/lucide), o aviso
 exato do `LICENSE` do pacote instalado precisa ser acrescentado a este arquivo no mesmo commit.
 
-## Selos de classe e ícones de menu (Chessigma): LICENÇA NÃO VERIFICADA
+## Selos de classe e ícones de menu (Chessigma): não incluídos no repositório
 
-Origem: arquivos do site Chessigma, trazidos pelo dono do projeto para a pasta `icons/` da raiz (fora do git:
-`icons/chessigma-icons` e `icons/chessigma-menu-icons`). A licença e as condições de uso e redistribuição
-desses arquivos NÃO foram verificadas. **Pendência bloqueante antes de publicar o repositório**: confirmar a
-licença com o dono ou com o site, ou trocar os arquivos por desenhos próprios ou de licença livre.
+Origem: arquivos do site Chessigma, de licença e condições de redistribuição **não verificadas**. Por isso eles não
+fazem parte deste repositório: `src/assets/icons/` está no `.gitignore` e quem for construir a tela precisa pôr ali os
+próprios arquivos, com os nomes abaixo.
 
-Em `src/assets/icons/` ficam só os usados, reduzidos (sem alterar o desenho):
+Arquivos que o código espera em `src/assets/icons/` (WebP):
 
 - `seal-<classe>-48.webp` e `seal-<classe>-96.webp`: selos de classe (melhor, excelente, bom, imprecisão, erro,
   capivarada, oportunidade perdida, brilhante) e o selo de livro, nas escalas 1x e 2x. Não há selo de "ótimo":
