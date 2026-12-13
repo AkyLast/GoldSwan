@@ -209,7 +209,7 @@ def main():
         source = show(head, path).splitlines()
         touched = [(start, end) for start, end in after if any(start <= row <= end for row in rows)]
         problems.append(f"{path}: {len(before)} -> {len(after)} comentários ou docstrings")
-        for start, end in touched:
+        for start, _end in touched:
             problems.append(f"  {path}:{start}: {source[start - 1].strip()[:120]}")
     if problems:
         print("O PR aumenta a quantidade de comentários ou docstrings (regra do projeto: nenhum comentário novo):")

@@ -104,8 +104,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Instalar Stockfish e uv
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq stockfish
+          sudo apt-get update -qq || echo "apt-get update com aviso; segue com os índices obtidos"
+          sudo apt-get install -y -qq stockfish || { sleep 15; sudo apt-get update -qq || true; sudo apt-get install -y -qq stockfish; }
           echo "/usr/games" >> "$GITHUB_PATH"
           python -m pip install --disable-pip-version-check "uv==$UV_VERSION"
       - name: Dependências do back
