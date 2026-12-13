@@ -62,7 +62,10 @@ def _sem_vazamento_em_qualquer_log(caplog):
         ("get", "/api/stats/worst-moves", {"params": {"limit": 5}}),
         ("get", "/api/openings/position", {"params": {"line": "e2e4 e7e5"}}),
         ("get", "/api/tips/status", {}),
+        ("post", "/api/tips/generate", {"json": {}}),
         ("get", "/api/training/map", {}),
+        ("get", "/api/puzzles", {}),
+        ("get", "/api/repertoire", {}),
     ],
 )
 def test_sem_dados_sensiveis_em_log_erro_ou_url(tmp_path, caplog, monkeypatch, metodo, caminho, kwargs):
