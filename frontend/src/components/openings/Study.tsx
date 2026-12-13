@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import {
   getPosition,
@@ -10,6 +10,7 @@ import type { Color, MoveRef, PeriodFilters, Position } from '../../api/types'
 import { uciSquares } from '../../chess'
 import { formatCount } from '../../format'
 import { useLiveResource } from '../../hooks/useLiveResource'
+import { useShowArrows } from '../../hooks/useShowArrows'
 import { useTreeEval } from '../../hooks/useTreeEval'
 import { useVisibleRows } from '../../hooks/useVisibleRows'
 import {
@@ -19,6 +20,7 @@ import {
   plyNotation,
   type ParsedLine,
 } from '../../openingParams'
+import { engineMoveList, mostPlayed, treeArrowLegend, treeArrows } from '../../treeArrows'
 import { Board } from '../Board'
 import { Card } from '../Card'
 import { EvalBar } from '../EvalBar'
@@ -83,6 +85,17 @@ export function Study({ color, filters, position, move, page, version, observe }
     stalled: engine.phase === 'gave-up' || engine.phase === 'error',
     rowRef: rows.rowRef,
   }
+
+  const [showArrows, setShowArrows] = useShowArrows()
+  const [focused, setFocused] = useState<{ key: string; uci: string } | null>(null)
+  const focusMove = (uci: string | null) => setFocused(uci === null ? null : { key: positionKey, uci })
+  const arrowSet = treeArrows(
+    engineMoveList(engineView),
+    mostPlayed(data?.moves),
+    focused?.key === positionKey ? focused.uci : null,
+    data?.user_to_move ?? true,
+  )
+  const arrowLegend = showArrows ? treeArrowLegend(arrowSet, data?.user_to_move ?? true) : []
 
   const legal = legalMoves(position.fen)
   const canAdvance = ucis.length < MAX_LINE
@@ -168,10 +181,26 @@ export function Study({ color, filters, position, move, page, version, observe }
                     ? Object.values(uciSquares(lastMove)).map((square) => ({ square, tone: 'move' }))
                     : []
                 }
+                arrows={showArrows ? arrowSet.arrows : undefined}
                 onMove={canAdvance ? advance : undefined}
               />
             </div>
           </div>
+          <label className="choice">
+            <input type="checkbox" checked={showArrows} onChange={(event) => setShowArrows(event.target.checked)} />
+            <span>Mostrar setas</span>
+          </label>
+          {arrowLegend.length > 0 && (
+            <p className="support board-legend">
+              {arrowLegend.map((group, index) => (
+                <Fragment key={group.role}>
+                  {index > 0 && ' · '}
+                  <span className={`arrow-swatch arrow-swatch-${group.role}`} aria-hidden="true" />
+                  {group.text}
+                </Fragment>
+              ))}
+            </p>
+          )}
           <div className="board-actions">
             <button
               type="button"
@@ -240,6 +269,7 @@ export function Study({ color, filters, position, move, page, version, observe }
                   userToMove={data.user_to_move}
                   onRetry={engine.retry}
                   onPlay={canAdvance ? advance : undefined}
+                  onFocusMove={focusMove}
                 />
               )}
 
@@ -265,6 +295,7 @@ export function Study({ color, filters, position, move, page, version, observe }
           filtered={Object.keys(filters).length > 0}
           saving={repertoire.saving}
           engine={treeEngine}
+          onFocusMove={focusMove}
           onPlay={canAdvance ? advance : undefined}
           onMark={canMark && data.user_to_move ? mark : undefined}
           onShowGames={(uci) => {

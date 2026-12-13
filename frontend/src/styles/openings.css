@@ -579,3 +579,27 @@
     width: 72px;
   }
 }
+
+.badge-seal {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+
+.arrow-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 4px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+
+.arrow-swatch-engine {
+  background: var(--color-arrow-best);
+}
+
+.arrow-swatch-played {
+  background: var(--color-arrow-played);
+}

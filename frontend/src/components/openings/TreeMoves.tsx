@@ -3,7 +3,7 @@ import { formatChance } from '../../chess'
 import { formatCount, formatScore } from '../../format'
 import { plyNotation } from '../../openingParams'
 import { Card } from '../Card'
-import { MoveEvalContent } from './EngineCard'
+import { MoveEvalContent, focusHandlers } from './EngineCard'
 import { ResultBar, TheoryBadge, recordText } from './shared'
 
 /** O que a árvore sabe do motor; sem isto (ou com `enabled` falso) a coluna "Motor" não aparece. */
@@ -28,6 +28,7 @@ interface TreeMovesProps {
   onPlay?: (uci: string) => void
   onMark?: (uci: string) => void
   onShowGames: (uci: string) => void
+  onFocusMove?: (uci: string | null) => void
   engine?: TreeEngine
 }
 
@@ -69,6 +70,7 @@ function MoveTable({
   onPlay,
   onMark,
   onShowGames,
+  onFocusMove,
   engine,
 }: Omit<TreeMovesProps, 'position' | 'filtered'> & { label: string; moves: TreeMove[] }) {
   const withEngine = Boolean(engine?.enabled)
@@ -98,7 +100,7 @@ function MoveTable({
           {moves.map((move) => {
             const text = plyNotation(ply, move.san)
             return (
-              <tr key={move.uci} ref={engine?.rowRef(move.uci)}>
+              <tr key={move.uci} ref={engine?.rowRef(move.uci)} {...focusHandlers(move.uci, onFocusMove)}>
                 <th scope="row" className="tree-col-move">
                   <button
                     type="button"
@@ -190,6 +192,7 @@ function MoveItems({
   onPlay,
   onMark,
   onShowGames,
+  onFocusMove,
   engine,
 }: Omit<TreeMovesProps, 'position' | 'filtered'> & { label: string; moves: TreeMove[] }) {
   return (
@@ -197,7 +200,7 @@ function MoveItems({
       {moves.map((move) => {
         const text = plyNotation(ply, move.san)
         return (
-          <li key={move.uci} className="tree-move" ref={engine?.rowRef(move.uci)}>
+          <li key={move.uci} className="tree-move" ref={engine?.rowRef(move.uci)} {...focusHandlers(move.uci, onFocusMove)}>
             <div className="tree-move-head">
               <button
                 type="button"

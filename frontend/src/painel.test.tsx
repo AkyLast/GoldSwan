@@ -154,6 +154,33 @@ describe('Painel', () => {
     expect(screen.getByRole('link', { name: 'Ver na partida' })).toHaveAttribute('href', '/partidas/5?ply=10')
   })
 
+  it.each([
+    { stored: null, drawn: 1 },
+    { stored: 'off', drawn: 0 },
+  ])('a seta da posição crítica obedece "Mostrar setas" (salvo: $stored)', async ({ stored, drawn }) => {
+    if (stored) window.localStorage.setItem('treinador.setas', stored)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === '/api/health') return jsonResponse({ status: 'ok', username: 'alice' })
+        if (url === '/api/sync') return jsonResponse(IDLE_SYNC)
+        if (url === '/api/analysis') return jsonResponse(IDLE_ANALYSIS)
+        if (url.startsWith('/api/stats/summary')) return jsonResponse(SAMPLE_SUMMARY)
+        if (url.startsWith('/api/stats/openings')) return jsonResponse({ openings: [] })
+        if (url.startsWith('/api/stats/worst-moves')) {
+          return jsonResponse({ thresholds: { inaccuracy: 5, mistake: 10, blunder: 20 }, moves: [WORST_MOVE] })
+        }
+        if (url === '/api/games/5') return jsonResponse(GAME_DETAIL_FOR_CRITICAL)
+        throw new Error(`Unexpected request: ${url}`)
+      }),
+    )
+    renderApp('/')
+    await screen.findByText(/dos últimos 30 dias/)
+    expect(((Chessboard as any).calls as any[]).at(-1).arrows).toHaveLength(drawn)
+    window.localStorage.clear()
+  })
+
   it('o Painel leva às Dicas, que não estão na barra inferior do celular', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

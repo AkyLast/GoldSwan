@@ -90,7 +90,7 @@ describe('Board: selo de classe sobre a casa de destino', () => {
     expect(badge).toHaveAttribute('aria-hidden', 'true')
     expect(badge.style.left).toBe('62.5%')
     expect(badge.style.top).toBe('50%')
-    expect(badge.querySelector('.mark-blunder')).not.toBeNull()
+    expect(badge.querySelector('.mark-seal-blunder')).not.toBeNull()
     expect(badge.parentElement).toBe(container.querySelector('.board'))
 
     rerender(<Board fen={START} orientation="black" label="Posição" badge={{ square: 'e4', classification: 'blunder' }} />)

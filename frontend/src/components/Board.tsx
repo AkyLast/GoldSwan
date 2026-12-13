@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import type { Color } from '../api/types'
@@ -14,25 +14,58 @@ export interface SquareHighlight {
   classification?: string
 }
 
+export const PIECE_MOVE_MS = 250
+export const PIECE_SETTLE_MS = 100
+
 export interface BoardBadge {
   square: string
   classification: string
+  arriving?: boolean
 }
 
 const ARROW_TEXT: Record<BoardArrow['role'], string> = {
   best: 'Seta do melhor lance',
   bad: 'Seta vermelha do lance jogado',
+  engine: 'Seta verde de melhor lance do motor',
+  played: 'Seta azul de lance mais jogado',
 }
 
 export interface BoardArrow {
   from: string
   to: string
-  role: 'best' | 'bad'
+  role: 'best' | 'bad' | 'engine' | 'played'
+  dimmed?: boolean
+  spoken?: string
 }
 
 const ARROW_COLOR: Record<BoardArrow['role'], string> = {
   best: 'var(--color-arrow-best)',
   bad: 'var(--color-arrow-bad)',
+  engine: 'var(--color-arrow-best)',
+  played: 'var(--color-arrow-played)',
+}
+
+export const ARROW_OPACITY = 0.9
+export const DIMMED_ARROW_SHARE = 30
+export const PLAYED_ARROW_SHARE = 84
+
+const ARROW_OPTIONS = {
+  colors: { default: '#ffaa00', shift: '#4caf50', ctrl: '#f44336', alt: '#9c27b0', meta: '#fbbf24' },
+  color: '#ffaa00',
+  secondaryColor: '#4caf50',
+  tertiaryColor: '#f44336',
+  arrowLengthReducerDenominator: 8,
+  sameTargetArrowLengthReducerDenominator: 4,
+  arrowWidthDenominator: 5,
+  activeArrowWidthMultiplier: 0.9,
+  opacity: ARROW_OPACITY,
+  activeOpacity: 0.5,
+  arrowStartOffset: 0,
+}
+
+function arrowColor({ role, dimmed }: BoardArrow): string {
+  const share = dimmed ? DIMMED_ARROW_SHARE : role === 'played' ? PLAYED_ARROW_SHARE : 100
+  return share === 100 ? ARROW_COLOR[role] : `color-mix(in srgb, ${ARROW_COLOR[role]} ${share}%, transparent)`
 }
 
 /** Posição da casa em porcentagem do tabuleiro (canto superior esquerdo), nas duas orientações. */
@@ -125,6 +158,23 @@ export function tidyBoardDom(root: HTMLElement) {
   }
 }
 
+function placement(fen: string): string {
+  return new Chess(fen)
+    .board()
+    .flat()
+    .flatMap((piece) => (piece ? [`${piece.color}${piece.type.toUpperCase()}-${piece.square}`] : []))
+    .sort()
+    .join()
+}
+
+function piecesAtRest(root: HTMLElement, expected: string): boolean {
+  const pieces = [...root.querySelectorAll<HTMLElement>('[data-piece]')]
+  return (
+    pieces.every((piece) => !piece.style.transition) &&
+    pieces.map((piece) => `${piece.dataset.piece}-${piece.id.slice(-2)}`).sort().join() === expected
+  )
+}
+
 const HIGHLIGHT: Record<'move' | 'error', CSSProperties> = {
   move: tint('--color-warning', 45),
   error: { ...tint('--color-danger', 35), boxShadow: 'inset 0 0 0 3px var(--color-danger)' },
@@ -188,6 +238,22 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
     return () => observer.disconnect()
   }, [interactive])
 
+  const [landedFen, setLandedFen] = useState<string | null>(null)
+  if (landedFen !== null && landedFen !== fen) setLandedFen(null)
+  const inFlight = Boolean(badge?.arriving) && landedFen !== fen
+  useEffect(() => {
+    const root = surface.current
+    if (!root || !inFlight) return
+    const expected = placement(fen)
+    let still = 0
+    let frame = requestAnimationFrame(function check() {
+      still = piecesAtRest(root, expected) ? still + 1 : 0
+      if (still === 2) setLandedFen(fen)
+      else frame = requestAnimationFrame(check)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [inFlight, fen])
+
   const squareStyles: Record<string, CSSProperties> = Object.fromEntries(
     highlights.map((h) => [
       h.square,
@@ -196,8 +262,9 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
   )
   const allArrows: BoardArrow[] = [...(arrow ? [{ ...arrow, role: 'best' as const }] : []), ...arrows]
   const arrowText = allArrows
-    .map((item) => ` ${ARROW_TEXT[item.role]}: de ${item.from} para ${item.to}.`)
+    .map((item) => ` ${item.spoken ?? ARROW_TEXT[item.role]}: de ${item.from} para ${item.to}.`)
     .join('')
+  const position = useMemo(() => describePosition(fen), [fen])
   if (selected) squareStyles[selected] = { ...squareStyles[selected], ...SELECTED }
   for (const { to } of targets) squareStyles[to] = { ...squareStyles[to], ...TARGET }
 
@@ -207,7 +274,8 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
       tabIndex={onMove ? -1 : undefined}
       className="board"
       role={onMove ? 'group' : 'img'}
-      aria-label={`${label}.${arrowText} ${describePosition(fen)}`}
+      aria-label={`${label}.${arrowText} ${position}`}
+      style={{ ['--piece-move' as string]: `${PIECE_MOVE_MS}ms` }}
     >
       {/* Só leitura: inert, porque a biblioteca cria elementos focáveis para arrastar peças. */}
       <div ref={surface} inert={!onMove || pending !== null}>
@@ -225,7 +293,7 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             showNotation: !compact,
             allowDrawingArrows: false,
             showAnimations: !reducedMotion,
-            animationDurationInMs: 150,
+            animationDurationInMs: PIECE_MOVE_MS + PIECE_SETTLE_MS,
             darkSquareStyle: { backgroundColor: 'var(--color-board-dark)' },
             lightSquareStyle: { backgroundColor: 'var(--color-board-light)' },
             darkSquareNotationStyle: { color: 'var(--color-text)' },
@@ -233,17 +301,18 @@ export function Board({ fen, orientation, highlights = [], arrow, arrows = [], b
             alphaNotationStyle: { ...NOTATION, bottom: 1, right: 2 },
             numericNotationStyle: { ...NOTATION, top: 2, left: 2 },
             squareStyles,
+            arrowOptions: ARROW_OPTIONS,
             arrows: allArrows.map((item) => ({
               startSquare: item.from,
               endSquare: item.to,
-              color: ARROW_COLOR[item.role],
+              color: arrowColor(item),
             })),
           }}
         />
       </div>
       {badge && (
         <span
-          className="board-badge"
+          className={inFlight ? 'board-badge board-badge-arriving' : 'board-badge'}
           aria-hidden="true"
           data-square={badge.square}
           style={{ left: `${squarePosition(badge.square, orientation).left + 12.5}%`, top: `${squarePosition(badge.square, orientation).top}%` }}

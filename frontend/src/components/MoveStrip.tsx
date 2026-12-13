@@ -1,5 +1,6 @@
-import { memo, useCallback, useLayoutEffect, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import type { GameMove } from '../api/types'
+import { useStableCallback } from '../hooks/useStableCallback'
 import { classInfo, markClassOf } from '../classes'
 import { ClassificationMark } from './ClassificationMark'
 import { Icon } from './Icon'
@@ -38,9 +39,7 @@ export function MoveStrip({ moves, selectedPly, onSelect }: MoveStripProps) {
     else list.scrollLeft += by
   }
 
-  const latest = useRef(onSelect)
-  latest.current = onSelect
-  const select = useCallback((ply: number) => latest.current(ply), [])
+  const select = useStableCallback((ply: number) => onSelect(ply))
 
   const focusable = moves.some((m) => m.ply === selectedPly) ? selectedPly : (moves[0]?.ply ?? 0)
 

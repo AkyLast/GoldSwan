@@ -14,6 +14,7 @@ import { formatNumber } from './format'
 import { openingsLink } from './openingParams'
 import { trainingLink } from './training'
 import { PHASE_LABEL, THEME_LABEL } from './training'
+import { oneDecimal } from './numbers'
 
 export type TipsView = 'tips' | 'audit' | 'history'
 export type TipsShow = 'active' | 'useful' | 'dismissed' | 'all'
@@ -254,8 +255,6 @@ export function actionHref(action: TipAction | null): string | null {
 const COLOR_NAME: Record<string, string> = { white: 'brancas', black: 'pretas' }
 const pct = (value: number) => `${formatNumber(value * 100)}%`
 const num = (value: number) => formatNumber(value)
-const oneDecimal = (value: number) => value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-
 type Format = (value: number) => string
 const FACTS: [field: string, label: string, format: Format][] = [
   ['games', 'Partidas', num],

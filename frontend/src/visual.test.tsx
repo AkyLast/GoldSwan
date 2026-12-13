@@ -4,6 +4,7 @@ import { createRef } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { GameMove } from './api/types'
+import { ARROW_OPACITY, PLAYED_ARROW_SHARE } from './components/Board'
 import { ChartLegend, WinChart } from './components/WinChart'
 import { ClassificationMark } from './components/ClassificationMark'
 import { Clock } from './components/Clock'
@@ -107,7 +108,8 @@ describe('Mapa único das classes de lance', () => {
   it('ClassificationMark mostra a classe nova e uma desconhecida sem quebrar', () => {
     const { rerender } = render(<ClassificationMark classification="brilliant" showLabel />)
     expect(screen.getByText('Brilhante')).toBeInTheDocument()
-    expect(screen.getByText('!!')).toHaveClass('mark-brilliant')
+    expect(document.querySelector('img.mark-seal-brilliant')).toHaveAttribute('title', 'Brilhante')
+    expect(screen.queryByText('!!')).toBeNull()
     rerender(<ClassificationMark classification="coisa-nova" showLabel />)
     expect(screen.getByText(NEUTRAL.label)).toBeInTheDocument()
     expect(screen.getByText(NEUTRAL.symbol)).toHaveClass('mark-unknown')
@@ -120,7 +122,7 @@ describe('Mapa único das classes de lance', () => {
     render(<MoveList moves={moves} selectedPly={1} onSelect={() => {}} />)
     const button = screen.getByRole('button', { name: /e4/ })
     expect(button).toHaveAttribute('title', 'Oportunidade perdida')
-    expect(button.querySelector('.mark-missed_opportunity')).not.toBeNull()
+    expect(button.querySelector('.mark-seal-missed_opportunity')).not.toBeNull()
   })
 
   it('MoveList usa o mapa e aceita classe desconhecida', () => {
@@ -423,6 +425,17 @@ describe('Selo de classe no tabuleiro', () => {
     expect(tokens).toMatch(/--color-class-blunder:\s*var\(--color-danger\)/)
     expect(tokens).toMatch(/--color-arrow-best:\s*var\(--color-primary-strong\)/)
     expect(tokens).toMatch(/--color-arrow-bad:\s*var\(--color-danger\)/)
+  })
+
+  it('a seta dos lances mais jogados passa de 3:1 sobre casa clara e escura com a opacidade das setas azuis', () => {
+    const alpha = (ARROW_OPACITY * PLAYED_ARROW_SHARE) / 100
+    expect(alpha).toBeLessThan(0.77)
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    const over = (arrow: string, square: string) =>
+      '#' + channels(arrow).map((value, i) => Math.round(alpha * value + (1 - alpha) * channels(square)[i]).toString(16).padStart(2, '0')).join('')
+    for (const square of ['color-board-light', 'color-board-dark']) {
+      expect(contrast(over(token('color-arrow-played'), token(square)), token(square)), square).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('toda classe tem variável de cor própria', () => {

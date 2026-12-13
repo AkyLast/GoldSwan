@@ -2,6 +2,7 @@
 import type { EvalRules, MoveEval, MoveEvalItem, PositionEval } from './api/types'
 import { formatChanceExact } from './chess'
 import { advantageText, formatEval, winPercent } from './evaluation'
+import { oneDecimal } from './numbers'
 
 /** O contrato aceita no máximo 12 lances por chamada. */
 export const MAX_EVAL_MOVES = 12
@@ -13,8 +14,7 @@ export const GIVE_UP_MS = 60_000
 export const DEFAULT_RETRY_MS = 500
 export const MIN_RETRY_MS = 250
 
-export const formatLoss = (loss: number) =>
-  loss.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+export const formatLoss = oneDecimal
 
 /** "0,8 ponto", "1,0 ponto", "2,0 pontos": o plural começa em 2. */
 export const formatPoints = (loss: number) => `${formatLoss(loss)} ${loss < 2 ? 'ponto' : 'pontos'}`

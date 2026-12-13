@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import type { GameDetail, GameMove } from '../api/types'
 import {
@@ -13,6 +13,7 @@ import { Board, type BoardArrow, type SquareHighlight } from '../components/Boar
 import { Card } from '../components/Card'
 import { Disclosure } from '../components/Disclosure'
 import { EvalBar } from '../components/EvalBar'
+import { GameAccuracy, hasAccuracy } from '../components/GameAccuracy'
 import { HealthNotices } from '../components/HealthNotices'
 import { Icon, type IconName } from '../components/Icon'
 import { useLayoutContext } from '../components/Layout'
@@ -28,6 +29,7 @@ import { ChartLegend, ChartList, WinChart } from '../components/WinChart'
 import { formatDateTime } from '../format'
 import { useGame } from '../hooks/useGame'
 import { arrowLegendText } from '../moveText'
+import { useShowArrows } from '../hooks/useShowArrows'
 import { useShowClasses } from '../hooks/useShowClasses'
 import { ERROR_CLASSES, isClassId, markClassOf, MARKED_CLASSES } from '../classes'
 
@@ -102,8 +104,8 @@ function GamePage({ id }: { id: string }) {
 
   return (
     <>
-      {back}
       <GameView
+        back={back}
         detail={game.data}
         analysisMessage={game.analysisMessage}
         requesting={game.requesting}
@@ -115,6 +117,7 @@ function GamePage({ id }: { id: string }) {
 }
 
 interface GameViewProps {
+  back: ReactNode
   detail: GameDetail
   analysisMessage: string | null
   requesting: boolean
@@ -122,7 +125,7 @@ interface GameViewProps {
   onAnalyze: () => void
 }
 
-function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: GameViewProps) {
+function GameView({ back, detail, analysisMessage, requesting, asked, onAnalyze }: GameViewProps) {
   const { game, moves, engine } = detail
   const [params, setParams] = useSearchParams()
   const location = useLocation()
@@ -209,6 +212,18 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     })
   }
 
+  const accuracyShown = analyzed && hasAccuracy(game.accuracy)
+  const explainSearch = (() => {
+    const next = new URLSearchParams(params)
+    next.set('tab', 'resumo')
+    return `?${next}`
+  })()
+  const focusSummaryTab = () => {
+    requestAnimationFrame(() => {
+      document.getElementById('review-tab-resumo')?.focus()
+    })
+  }
+
   const myErrors = moves.filter((m) => m.by_user && m.classification).map((m) => m.ply)
   const previousError = myErrors.filter((p) => p < ply).at(-1)
   const nextError = myErrors.find((p) => p > ply)
@@ -232,9 +247,13 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
     return () => window.removeEventListener('keydown', onKey)
   }, [ply, last, previousError, nextError, goTo])
 
-  // Num lance marcado, mostra a posição em que a decisão foi tomada; nos outros, o resultado.
-  const [override, setOverride] = useState<{ ply: number; before: boolean } | null>(null)
-  const showBefore = override?.ply === ply ? override.before : Boolean(move?.classification)
+  const [beforeAt, setBeforeAt] = useState<number | null>(null)
+  const [plyOfBefore, setPlyOfBefore] = useState(ply)
+  if (plyOfBefore !== ply) {
+    setPlyOfBefore(ply)
+    setBeforeAt(null)
+  }
+  const showBefore = move !== undefined && beforeAt === ply
 
   const fen = !move
     ? (moves[0]?.fen_before ?? 'start')
@@ -248,6 +267,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   const barCp = shownEval && game.color === 'black' && shownEval.cp !== null ? -shownEval.cp : shownEval?.cp
   const barMate = shownEval && game.color === 'black' && shownEval.mate !== null ? -shownEval.mate : shownEval?.mate
   const [showClasses, setShowClasses] = useShowClasses()
+  const [showArrows, setShowArrows] = useShowArrows()
   const classified = Boolean(move && markClassOf(move)) && showClasses
   const tone: SquareHighlight['tone'] = classified ? 'class' : move?.classification ? 'error' : 'move'
   const highlights: SquareHighlight[] = move
@@ -258,20 +278,25 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
       }))
     : []
   const bestArrow =
-    move?.best && showBefore && move.best.uci !== move.uci ? uciSquares(move.best.uci) : undefined
+    showArrows && move?.best && showBefore && move.best.uci !== move.uci ? uciSquares(move.best.uci) : undefined
   const badArrows: BoardArrow[] =
-    move && showBefore && isClassId(move.classification) && ERROR_CLASSES.includes(move.classification)
+    showArrows && move && showBefore && isClassId(move.classification) && ERROR_CLASSES.includes(move.classification)
       ? [{ ...uciSquares(move.uci), role: 'bad' }]
       : []
   const arrowsShown = { best: Boolean(bestArrow), bad: badArrows.length > 0 }
   const arrowLegend = arrowLegendText(arrowsShown)
   const badge =
     move && classified && markClassOf(move)
-      ? { square: uciSquares(move.uci).to, classification: markClassOf(move)! }
+      ? { square: uciSquares(move.uci).to, classification: markClassOf(move)!, arriving: !showBefore }
       : undefined
   const boardLabel = !move
     ? 'Posição inicial'
     : `Posição ${showBefore ? 'antes' : 'depois'} de ${notation(move)}`
+  const bestNamed =
+    showBefore && analyzed && move?.best
+      ? `. Melhor lance: ${move.best.san}${move.best.uci === move.uci ? ', o que foi jogado' : ''}`
+      : ''
+  const bestMoveOffered = analyzed && move?.best != null && move.best.uci !== move.uci
 
   const subtitle = [
     formatDateTime(game.end_time),
@@ -284,6 +309,12 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
   return (
     <>
       <title>{`Partida contra ${game.opponent} · Treinador`}</title>
+      <div className="review-top">
+        {back}
+        {accuracyShown && (
+          <GameAccuracy accuracy={game.accuracy} to={{ search: explainSearch }} state={location.state} onClick={focusSummaryTab} />
+        )}
+      </div>
       <PageHeader
         title={`Contra ${game.opponent}`}
         subtitle={subtitle}
@@ -335,7 +366,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                   arrow={bestArrow}
                   arrows={badArrows}
                   badge={badge}
-                  label={boardLabel}
+                  label={boardLabel + bestNamed}
                 />
               </div>
             </div>
@@ -350,18 +381,24 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                 <span>Mostrar classes no tabuleiro</span>
               </label>
             )}
+            {analyzed && (
+              <label className="choice">
+                <input type="checkbox" checked={showArrows} onChange={(event) => setShowArrows(event.target.checked)} />
+                <span>Mostrar setas</span>
+              </label>
+            )}
 
             {arrowLegend && <p className="support board-legend">{arrowLegend}</p>}
 
             <div className="board-caption">
-              <span>{boardLabel}</span>
-              {move && (
+              <span>{boardLabel + bestNamed}</span>
+              {move && (showBefore || !bestMoveOffered || tab !== 'lance') && (
                 <button
                   type="button"
                   className="button button-secondary"
-                  onClick={() => setOverride({ ply, before: !showBefore })}
+                  onClick={() => setBeforeAt(showBefore ? null : ply)}
                 >
-                  {showBefore ? 'Ver depois do lance' : 'Ver antes do lance'}
+                  {showBefore ? 'Ver depois do lance' : bestMoveOffered ? 'Ver o melhor lance' : 'Ver antes do lance'}
                 </button>
               )}
             </div>
@@ -430,7 +467,7 @@ function GameView({ detail, analysisMessage, requesting, asked, onAnalyze }: Gam
                   shownEval={shownEval}
                   arrows={arrowsShown}
                   showingBest={showBefore}
-                  onShowBest={() => setOverride({ ply, before: true })}
+                  onShowBest={() => setBeforeAt(ply)}
                 />
               </div>
             </Card>

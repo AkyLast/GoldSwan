@@ -18,6 +18,7 @@ import { Loading } from '../components/Loading'
 import { IndexNotice } from '../components/openings/IndexNotice'
 import { PageHeader } from '../components/PageHeader'
 import { formatCount, formatDateTime, formatNumber } from '../format'
+import { ClassGlyph } from '../components/ClassGlyph'
 import { classChips, classesNotice, classesSpoken, gameClasses } from '../gameClasses'
 import { isPeriodInverted, readGameFilters } from '../gameFilters'
 import { useIndexStatus } from '../hooks/useIndexStatus'
@@ -254,9 +255,9 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
           {classes ? (
             <>
               <span className="visually-hidden">Seus lances: {classesSpoken(classes)}</span>
-              {classChips(classes).map(({ id, label, symbol, count }) => (
+              {classChips(classes).map(({ id, label, count }) => (
                 <span key={id} className="mark-count" aria-hidden="true" title={label}>
-                  <span className={`mark mark-${id}`}>{symbol}</span>
+                  <ClassGlyph classification={id} />
                   {formatNumber(count)}
                 </span>
               ))}
@@ -280,9 +281,7 @@ function GameRow({ game, listSearch }: { game: GameItem; listSearch: string }) {
                   aria-hidden="true"
                   title={`${CLASSIFICATIONS[classification].label} (contagem simplificada)`}
                 >
-                  <span className={`mark mark-${classification}`}>
-                    {CLASSIFICATIONS[classification].symbol}
-                  </span>
+                  <ClassGlyph classification={classification} />
                   {formatNumber(count)}
                 </span>
               ))}

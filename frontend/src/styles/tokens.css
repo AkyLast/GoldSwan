@@ -6,6 +6,7 @@
   --color-surface: #ffffff;
   --color-surface-alt: #fbfaf7;
   --color-border: #e4e2da;
+  --color-nav-edge: #d3d0c4;
   --color-track: #eceae2;
   --color-skeleton: #d9d6ca;
   --color-text: #1b1b18;
@@ -31,6 +32,7 @@
   --color-class-blunder: var(--color-danger);
   --color-arrow-best: var(--color-primary-strong);
   --color-arrow-bad: var(--color-danger);
+  --color-arrow-played: #0c1f8f;
   /* Barra de avaliação: a cor de cada lado é a da peça (texto >= 4,5:1 nos dois). */
   --color-result-win: var(--color-primary);
   --color-result-draw: var(--color-disabled);

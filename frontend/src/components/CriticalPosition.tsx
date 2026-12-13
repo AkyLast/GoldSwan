@@ -3,6 +3,7 @@ import { getGame, getWorstMoves } from '../api/client'
 import type { GameDetail, WorstMove } from '../api/types'
 import { COLOR_NAME, formatChance, notation, uciSquares } from '../chess'
 import { useResource } from '../hooks/useResource'
+import { useShowArrows } from '../hooks/useShowArrows'
 import { Board } from './Board'
 import { Card } from './Card'
 import { periodStart } from './Filters'
@@ -60,6 +61,7 @@ export function CriticalPosition({ refreshKey }: { refreshKey: string }) {
 
 function Position({ worst, recent, detail }: Critical) {
   const { game, ply, move_number, best, played, fen_before } = worst
+  const [showArrows] = useShowArrows()
   const href = `/partidas/${game.id}?ply=${ply}`
   const opening = detail?.game.opening_family || game.opening_name
   const move = notation({ move_number, color: game.color, san: played.san })
@@ -74,7 +76,7 @@ function Position({ worst, recent, detail }: Critical) {
         fen={fen_before}
         orientation={game.color}
         highlights={Object.values(uciSquares(played.uci)).map((square) => ({ square, tone: 'error' }))}
-        arrow={best ? uciSquares(best.uci) : undefined}
+        arrow={showArrows && best ? uciSquares(best.uci) : undefined}
         label={`Posição antes de ${move}`}
       />
       {detail && detail.moves.length > 0 && (

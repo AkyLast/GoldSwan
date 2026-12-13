@@ -1,6 +1,8 @@
 // Linguagem visual das classes de lance (etapa 9): UM mapa com rótulo, símbolo, forma e cor.
 // Marca, lista de lances e gráfico leem só daqui; uma classe que o app não conhece cai em `NEUTRAL`.
 
+import { SEALS, type SealImage } from './sealImages'
+
 export type ClassId =
   | 'brilliant'
   | 'great'
@@ -25,6 +27,8 @@ export interface ClassInfo {
   shape: ClassShape
   /** Em uma frase, para legendas e dicas. */
   description: string
+  seal: SealImage | null
+  smallSeal: boolean
 }
 
 export const CLASS_INFO: Record<ClassId, ClassInfo> = {
@@ -34,6 +38,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '!!',
     shape: 'hex',
     description: 'Um sacrifício que o motor aprova, em posição que ainda não estava decidida.',
+    seal: SEALS.brilliant,
+    smallSeal: true,
   },
   great: {
     id: 'great',
@@ -41,6 +47,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '!',
     shape: 'triangle',
     description: 'O único lance bom da posição.',
+    seal: null,
+    smallSeal: false,
   },
   best: {
     id: 'best',
@@ -48,6 +56,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '★',
     shape: 'star',
     description: 'O primeiro lance do motor.',
+    seal: SEALS.best,
+    smallSeal: true,
   },
   excellent: {
     id: 'excellent',
@@ -55,6 +65,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '✓',
     shape: 'circle',
     description: 'Quase tão bom quanto o melhor.',
+    seal: SEALS.excellent,
+    smallSeal: true,
   },
   good: {
     id: 'good',
@@ -62,6 +74,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '•',
     shape: 'dot',
     description: 'Uma perda pequena de chance de vitória.',
+    seal: SEALS.good,
+    smallSeal: true,
   },
   inaccuracy: {
     id: 'inaccuracy',
@@ -69,6 +83,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '?!',
     shape: 'ring',
     description: 'Perdeu um pouco de chance de vitória.',
+    seal: SEALS.inaccuracy,
+    smallSeal: false,
   },
   missed_opportunity: {
     id: 'missed_opportunity',
@@ -76,6 +92,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '×',
     shape: 'cross',
     description: 'Deixou passar uma vantagem criada por um erro do adversário.',
+    seal: SEALS.missed_opportunity,
+    smallSeal: true,
   },
   mistake: {
     id: 'mistake',
@@ -83,6 +101,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '?',
     shape: 'diamond',
     description: 'Perdeu bastante chance de vitória.',
+    seal: SEALS.mistake,
+    smallSeal: true,
   },
   blunder: {
     id: 'blunder',
@@ -90,6 +110,8 @@ export const CLASS_INFO: Record<ClassId, ClassInfo> = {
     symbol: '??',
     shape: 'square',
     description: 'Jogou fora a posição.',
+    seal: SEALS.blunder,
+    smallSeal: true,
   },
 }
 
@@ -129,6 +151,8 @@ export const NEUTRAL: ClassInfo = {
   symbol: '·',
   shape: 'dot',
   description: 'Uma classe que esta versão do app ainda não reconhece.',
+  seal: null,
+  smallSeal: false,
 }
 
 /** A classe do lance em toda a revisão: a da etapa 9 (`move_class`) e, sem ela, a de erro (`classification`). */

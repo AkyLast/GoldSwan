@@ -175,6 +175,20 @@ a.button-secondary:hover {
   color: var(--color-on-primary);
 }
 
+.mark-seal {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.move-card-head .mark-seal,
+.class-counts .mark-seal {
+  width: 24px;
+  height: 24px;
+}
+
 /* Classes novas da etapa 9: o desenho da borda e o símbolo as distinguem além da cor. */
 .mark-brilliant,
 .mark-great,
@@ -547,6 +561,20 @@ a.button-secondary:hover {
   pointer-events: none;
 }
 
+.board [data-piece][style*='transition'] {
+  transition-duration: var(--piece-move) !important;
+}
+
+.board-badge-arriving {
+  visibility: hidden;
+}
+
+.board-badge .mark-seal {
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 0 1px var(--color-text));
+}
+
 .board-badge .mark {
   min-width: 20px;
   height: 18px;
@@ -838,7 +866,7 @@ a.button-secondary:hover {
 
 .phase-loss li {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: 96px minmax(48px, 1fr) minmax(0, auto);
   align-items: center;
   gap: 8px;
 }
@@ -858,7 +886,7 @@ a.button-secondary:hover {
 
 .phase-loss-value {
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  text-align: right;
 }
 
 @media (max-width: 480px) {
@@ -873,7 +901,6 @@ a.button-secondary:hover {
 
   .phase-loss-value {
     white-space: normal;
-    text-align: right;
   }
 }
 
@@ -998,3 +1025,66 @@ a.button-secondary:hover {
 .status-line p {
   margin: 0;
 }
+
+.review-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: -12px;
+}
+
+.review-top > .text-link {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.game-accuracy {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  align-content: center;
+  gap: 0 8px;
+  min-height: var(--size-target);
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+  line-height: 14px;
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+.game-accuracy:hover {
+  background: var(--color-primary-soft);
+  box-shadow: 0 0 0 4px var(--color-primary-soft);
+}
+
+.game-accuracy:focus-visible {
+  outline-offset: 4px;
+}
+
+.game-accuracy:hover .game-accuracy-title {
+  text-decoration-thickness: 2px;
+}
+
+.game-accuracy-title {
+  color: var(--color-primary-strong);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.game-accuracy-item strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .game-accuracy {
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+  }
+}
+
