@@ -79,6 +79,70 @@ Debian trixie traz; para ver qual: `docker compose exec api sh -c 'echo quit | s
 [`backend/Dockerfile`](backend/Dockerfile) ou copie o binário oficial do Stockfish para a imagem e aponte
 `STOCKFISH_PATH` (no `docker-compose.yml`, em `environment`).
 
+### Instalar uma versão publicada
+
+Cada versão marcada (`vX.Y.Z`) gera uma [Release](https://github.com/AkyLast/GoldSwan/releases) e duas imagens
+prontas no GitHub Container Registry: `ghcr.io/akylast/goldswan-api` e `ghcr.io/akylast/goldswan-web`, com a tag da
+versão (`1.2.3`, sem o `v`) e `latest`. Elas só são publicadas depois de construídas e testadas no próprio GitHub
+(sobem juntas, `/api/health` responde pelo `web` e o Stockfish analisa dentro da `api`). Nada é instalado em servidor:
+você roda no seu computador. O arquivo [`docker-compose.images.yml`](docker-compose.images.yml) usa essas imagens sem
+construir nada e abre a porta **só em `127.0.0.1`** (para abrir à rede local, use o `docker-compose.yml` e
+[construa](#abrir-para-a-rede-local)).
+
+```bash
+git clone --depth 1 --branch v1.2.3 https://github.com/AkyLast/GoldSwan.git goldfish && cd goldfish
+cp .env.example .env
+```
+
+No `.env`, preencha `CHESSCOM_USERNAME` e acrescente estas duas linhas (a primeira faz `docker compose` e
+`scripts/db-docker.sh` usarem as imagens publicadas; a segunda fixa a versão):
+
+```bash
+COMPOSE_FILE=docker-compose.images.yml
+GOLDFISH_VERSION=1.2.3
+```
+
+```bash
+docker compose pull               # baixa as imagens da versão
+docker compose up -d              # sobe; abra http://127.0.0.1:8080
+```
+
+Sem `GOLDFISH_VERSION`, vale `latest` (a versão mais nova publicada). Prefira fixar: assim você sabe o que roda e
+atualiza quando quiser. O projeto Compose continua `goldfish`: o banco é o mesmo volume `goldfish_data`, com ou sem as
+imagens publicadas.
+
+**Atualizar** (sempre com backup antes, porque o banco migra sozinho ao subir a versão nova e não volta):
+
+```bash
+scripts/db-docker.sh backup backups/antes-da-1.3.0.db
+# no .env: GOLDFISH_VERSION=1.3.0
+docker compose pull
+docker compose up -d
+```
+
+**Voltar para a anterior**: a versão antiga não abre um banco que a nova já migrou. Volte a versão **e** o banco
+do backup feito antes de atualizar (o que foi gravado depois dele se perde):
+
+```bash
+# no .env: GOLDFISH_VERSION=1.2.3
+docker compose pull
+scripts/db-docker.sh restore backups/antes-da-1.3.0.db
+docker compose up -d
+```
+
+As linhas `# no .env:` acima são para editar o arquivo, não para colar no terminal. Para atualizar também
+`docker-compose.images.yml` e `scripts/db-docker.sh`, troque a pasta pela da versão nova (`git fetch --tags` e
+`git checkout v1.3.0`); o seu `.env` não está no git e fica.
+
+**O que vem nas imagens.** Os **ícones saem em branco**: a imagem `web` é construída com ícones neutros (um pixel
+transparente), porque os ícones do app não estão no repositório; para os seus, construa a imagem você mesmo com o
+`docker-compose.yml` ([Início rápido](#início-rápido-com-docker)). A imagem `api` traz o **Stockfish** (o pacote
+`stockfish` do Debian trixie, código em <https://github.com/official-stockfish/Stockfish> e o pacote-fonte em
+<https://packages.debian.org/source/trixie/stockfish>) e o **python-chess** (o pacote `chess`, versão do
+`backend/uv.lock`, código em <https://github.com/niklasf/python-chess>), ambos sob a licença **GPL-3.0**. As duas
+imagens não trazem `.env`, banco, backups nem arquivos internos do projeto; o `.env` entra só em execução pelo
+`env_file`.
+
 ### Abrir para a rede local
 
 **O GoldFish não tem login.** Quem alcançar a porta vê todas as suas partidas, dispara sincronizações e, se o

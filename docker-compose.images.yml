@@ -1,0 +1,54 @@
+name: goldfish
+
+services:
+  api:
+    image: ${GOLDFISH_API_IMAGE:-ghcr.io/akylast/goldswan-api}:${GOLDFISH_VERSION:-latest}
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////data/treinador.db
+      STOCKFISH_PATH: ""
+    volumes:
+      - data:/data
+    expose:
+      - "8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 40s
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  web:
+    image: ${GOLDFISH_WEB_IMAGE:-ghcr.io/akylast/goldswan-web}:${GOLDFISH_VERSION:-latest}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GOLDFISH_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:

@@ -1,0 +1,49 @@
+name: Imagens
+
+on:
+  workflow_call:
+    inputs:
+      versao:
+        type: string
+        required: true
+      salvar:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  imagens:
+    name: Construir e testar as imagens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with:
+          persist-credentials: false
+      - name: Versões do Docker
+        run: |
+          docker version --format 'Docker {{.Server.Version}}'
+          docker compose version
+      - name: Construir, conferir e testar api e web
+        env:
+          VERSAO: ${{ inputs.versao }}
+        run: bash scripts/ci/imagens.sh "$VERSAO"
+      - name: Guardar as imagens testadas
+        if: inputs.salvar
+        env:
+          VERSAO: ${{ inputs.versao }}
+        run: |
+          docker save "ghcr.io/akylast/goldswan-api:$VERSAO" "ghcr.io/akylast/goldswan-web:$VERSAO" | gzip -1 > "$RUNNER_TEMP/imagens.tar.gz"
+          ls -l "$RUNNER_TEMP/imagens.tar.gz"
+      - uses: actions/upload-artifact@v7.0.2
+        if: inputs.salvar
+        with:
+          name: imagens
+          path: ${{ runner.temp }}/imagens.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
