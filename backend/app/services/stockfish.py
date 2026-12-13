@@ -4,6 +4,8 @@ Os testes podem trocar o motor por qualquer objeto com `name`, `new_game()`,
 `evaluate(board)` e `close()`.
 """
 
+import asyncio
+import contextlib
 import logging
 import os
 import shutil
@@ -178,6 +180,15 @@ class IterationBuilder:
         return lines
 
 
+def _on_engine_loop_error(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+    error = context.get("exception")
+    logger.warning("Erro na comunicação com o motor (%s)", type(error).__name__)
+    analysis = getattr(getattr(context.get("protocol"), "command", None), "analysis", None)
+    if analysis is not None:
+        with contextlib.suppress(asyncio.InvalidStateError):
+            analysis.set_exception(chess.engine.EngineError())
+
+
 class StockfishEngine:
     """Um processo do Stockfish. Sempre chame close() ao terminar."""
 
@@ -192,6 +203,8 @@ class StockfishEngine:
             self._engine = chess.engine.SimpleEngine.popen_uci(command, setpgrp=True)
         except (OSError, chess.engine.EngineError, TimeoutError) as error:
             raise EngineNotFound(f"{path}: {error}") from error
+        loop = self._engine.protocol.loop
+        loop.call_soon_threadsafe(loop.set_exception_handler, _on_engine_loop_error)
         try:
             self._engine.configure({"Threads": threads, "Hash": hash_mb})
         except (chess.engine.EngineError, TimeoutError) as error:
