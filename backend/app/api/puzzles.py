@@ -18,9 +18,11 @@ from app.api.errors import ApiError
 from app.db.models import Game, GameAnalysis, Puzzle
 from app.schemas import (
     AttemptRequest,
+    Difficulty,
     Phase,
     PuzzleAttemptResult,
     PuzzleDetail,
+    PuzzleHint,
     PuzzleKind,
     PuzzleList,
     PuzzleState,
@@ -38,6 +40,7 @@ from app.services.treino import (
     load_single,
     parse_move,
     puzzle_game,
+    puzzle_rating,
     register_attempt,
     sort_rows,
 )
@@ -81,12 +84,13 @@ def puzzles(
     kind: PuzzleKind | None = None,
     family: Annotated[str | None, Query(max_length=100)] = None,
     epd: Annotated[str | None, Query(max_length=100)] = None,
+    difficulty: Difficulty | None = None,
     sort: Sort = "loss",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=MAX_ID)] = 0,
 ) -> PuzzleList:
     overview = load_overview(session, username)
-    filters = ListFilters(phase, theme, state, due, locked, game_id, kind, family, epd)
+    filters = ListFilters(phase, theme, state, due, locked, game_id, kind, family, epd, difficulty)
     rows = sort_rows(filter_rows(overview, filters, today), sort)
     return PuzzleList(
         generation=generation,
@@ -120,7 +124,14 @@ def puzzle_detail(
         puzzle=build_items(session, [row], {row.id} if locked else set(), theory)[0],
         game=puzzle_game(game) if game else None,
         engine={"version": puzzle.engine_version, "depth": puzzle.depth} if has_engine else None,
+        rating=puzzle_rating(session, username, row, game, today),
     )
+
+
+@router.get("/{puzzle_id}/hint")
+def puzzle_hint(puzzle_id: PuzzleId, username: UsernameDep, session: SessionDep) -> PuzzleHint:
+    puzzle = find_puzzle(session, puzzle_id, username)
+    return PuzzleHint(puzzle_id=puzzle.id, square=puzzle.solution_uci[:2])
 
 
 @router.post("/{puzzle_id}/attempts")
@@ -147,6 +158,6 @@ def attempt(
         except IllegalMove:
             raise ApiError(422, "illegal_move", "Esse lance é ilegal na posição do puzzle.") from None
 
-    result = register_attempt(session, puzzle, move, today, now.replace(tzinfo=None))
+    result = register_attempt(session, puzzle, move, today, now.replace(tzinfo=None), body.hinted)
     session.commit()
     return result

@@ -43,7 +43,7 @@ def progress(app, puzzle_id):
 
 # ---------------------------------------------------------------- vazio e erros comuns
 
-ROUTES = ["/api/puzzles", "/api/puzzles/1", "/api/training/queue", "/api/training/map", "/api/training/stats"]
+ROUTES = ["/api/puzzles", "/api/puzzles/1", "/api/training/queue", "/api/training/map", "/api/training/stats", "/api/training/themes", "/api/puzzles/1/hint"]
 
 
 def test_banco_vazio_nao_e_erro(tmp_path):
@@ -145,7 +145,7 @@ def test_item_tem_todos_os_campos_e_nunca_a_solucao(tmp_path):
             "eco": "C20", "name": "Kings Pawn Opening", "family": "Kings Pawn Opening",
             "in_theory": True, "line": "e2e4,e7e5,f1c4,b8c6,d1h5",
         },
-        "locked": False, "progress": None,
+        "locked": False, "progress": None, "difficulty": "medium", "rating": 1500,
     }
     assert detail["engine"] == {"version": "FakeLines 1.0", "depth": 18}
     assert detail["game"]["id"] == game_id and detail["game"]["opponent"] == "bob"

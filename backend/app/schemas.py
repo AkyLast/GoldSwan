@@ -794,6 +794,7 @@ class DeviationList(IndexResponse):
 
 Phase = Literal["opening", "middlegame", "endgame"]
 Theme = Literal["mate", "fork", "skewer", "pin", "hanging", "other"]
+Difficulty = Literal["easy", "medium", "hard"]
 PuzzleKind = Literal["own_mistake"]
 Day = date  # apelido: um campo chamado "date" não pode ter o tipo "date" na mesma classe
 PuzzleState = Literal["new", "learning", "reviewing", "mastered"]
@@ -841,6 +842,8 @@ class PuzzleItem(BaseModel):
     opening: PuzzleOpening | None
     locked: bool
     progress: PuzzleProgress | None
+    difficulty: Difficulty
+    rating: int
 
 
 class PuzzleList(BaseModel):
@@ -858,6 +861,20 @@ class PuzzleGame(BaseModel):
     opponent: str
     result: Literal["win", "draw", "loss"]
     time_class: TimeClass
+    user_rating: int | None
+    opponent_rating: int | None
+    time_control: str
+
+
+class PuzzleRating(BaseModel):
+    current: int | None
+    gain: int | None
+    loss: int | None
+
+
+class PuzzleHint(BaseModel):
+    puzzle_id: int
+    square: str
 
 
 class PuzzleDetail(BaseModel):
@@ -867,12 +884,14 @@ class PuzzleDetail(BaseModel):
     puzzle: PuzzleItem
     game: PuzzleGame | None
     engine: EngineUsed | None
+    rating: PuzzleRating
 
 
 class AttemptRequest(BaseModel):
     move: str | None = Field(default=None, max_length=10)
     give_up: StrictBool = False  # só o JSON true/false: "yes", "on", 1 e "true" (texto) são 422
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    hinted: StrictBool = False
 
 
 class PuzzleAttemptResult(BaseModel):
@@ -961,6 +980,56 @@ class ThemeStats(BaseModel):
     accuracy: float | None
 
 
+class RatingPoint(BaseModel):
+    date: Day
+    rating: int | None
+
+
+class TrainingRating(BaseModel):
+    current: int | None
+    delta: int | None
+    weekly: list[RatingPoint]
+
+
+class ThemePhaseStats(BaseModel):
+    theme: Theme
+    phase: Phase
+    reviewed: int
+    correct: int
+    accuracy: float | None
+    rating: int | None
+
+
+class PhaseStats(BaseModel):
+    phase: Phase
+    reviewed: int
+    correct: int
+    accuracy: float | None
+    rating: int | None
+
+
+class BoxStats(BaseModel):
+    box: int
+    reviewed: int
+    correct: int
+    accuracy: float | None
+
+
+class ThemeOverview(BaseModel):
+    theme: Theme
+    total: int
+    solved: int
+    accuracy: float | None
+    rating: int | None
+    missed_recent: int
+    allowed_recent: int
+
+
+class TrainingThemes(BaseModel):
+    recent_games: int
+    themes: list[ThemeOverview]
+
+
 class TrainingStats(BaseModel):
     generation: PuzzleGeneration
     today: date
@@ -971,6 +1040,12 @@ class TrainingStats(BaseModel):
     best_streak_days: int
     by_day: list[DayStats]
     by_theme: list[ThemeStats]
+    solved_total: int
+    previous_accuracy: float | None
+    rating: TrainingRating
+    by_theme_phase: list[ThemePhaseStats]
+    by_phase: list[PhaseStats]
+    by_box: list[BoxStats]
 
 
 # --- etapa 6: dicas com LLM ---

@@ -1632,7 +1632,9 @@ servidor valida o lance, o que mantém o "primeira tentativa" confiável e a reg
     "in_theory": true, "line": "e2e4,e7e5,f1c4,b8c6,d1h5"
   },
   "locked": false,
-  "progress": null
+  "progress": null,
+  "difficulty": "easy",
+  "rating": 1062
 }
 ```
 
@@ -1647,6 +1649,8 @@ servidor valida o lance, o que mantém o "primeira tentativa" confiável e a reg
 | `opening` | ver "Fase, abertura e tema"; `null` fora dos 40 primeiros meios-lances |
 | `locked` | `true` se ainda não está desbloqueado na trilha (não impede tentar) |
 | `progress` | `null` = novo; senão o objeto abaixo |
+| `difficulty` | `easy` (peça pendurada ou mate em 1), `hard` (tema `other` ou mate forçado em 3 ou mais), `medium` (o resto) |
+| `rating` | pontos do puzzle: `user_rating` da partida de origem (1200 se faltar) −150 (`easy`), +0 ou +150 (`hard`) |
 
 `progress`:
 
@@ -1671,6 +1675,7 @@ Lista e filtra puzzles `ready` do usuário (estado `generation` incluso).
 | `game_id` | número | todas |
 | `kind` | `own_mistake` (único por enquanto) | todos |
 | `family` | família da abertura (texto exato) | todas |
+| `difficulty` | `easy`, `medium`, `hard` | todas |
 | `epd` | EPD (4 campos do FEN) da posição | todas |
 | `sort` | `loss` (maior primeiro), `recent` (partida mais nova), `due` (vencimento mais antigo; novos no fim) | `loss` |
 | `limit`, `offset` | 1 a 100; 0 ou mais | 20, 0 |
@@ -1703,16 +1708,35 @@ Um puzzle para resolver. **Sem solução.** Aceita `today`.
   "puzzle": { "id": 17, "...": "item de puzzle" },
   "game": {
     "id": 481, "url": "https://www.chess.com/game/live/123456789",
-    "end_time": "2026-12-02T20:15:00Z", "opponent": "adversario", "result": "loss", "time_class": "rapid"
+    "end_time": "2026-12-02T20:15:00Z", "opponent": "adversario", "result": "loss", "time_class": "rapid",
+    "user_rating": 1212, "opponent_rating": 1230, "time_control": "600"
   },
-  "engine": { "version": "Stockfish 16", "depth": 14 }
+  "engine": { "version": "Stockfish 16", "depth": 14 },
+  "rating": { "current": 1240, "gain": 8, "loss": -8 }
 }
 ```
+
+`rating.current`: o rating de puzzles (`null` sem tentativa contada). `gain`/`loss`: quanto ele muda se este
+puzzle for acertado ou errado agora (`loss` negativo); os dois são `null` se o puzzle já teve tentativa contada hoje.
+
+**Rating de puzzles:** Elo (K = 16) recalculado das tentativas contadas, em ordem, contra o `rating` de cada
+puzzle; começa no `user_rating` da partida do primeiro puzzle tentado (1200 se faltar). Só `correct` vale acerto.
+É um índice interno do app: não é comparável com o rating do Chess.com.
 
 `game` e o `ply` do puzzle permitem abrir a partida no lance do erro (`GET /api/games/{id}`). Puzzle `discarded` **não existe**
 para a API (`404`).
 **Erros:** `404 puzzle_not_found` (inexistente, descartado ou de partida de outro usuário), `409 user_not_configured`,
 `422 invalid_parameter` (`id` que não é número, `today` inválido).
+
+## GET /api/puzzles/{id}/hint
+
+A casa de origem do lance da solução, sem o destino.
+
+```json
+{ "puzzle_id": 17, "square": "g7" }
+```
+
+**Erros:** `404 puzzle_not_found`, `409 user_not_configured`.
 
 ## POST /api/puzzles/{id}/attempts
 
@@ -1728,6 +1752,8 @@ Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opciona
 
 - `move`: lance em UCI (`e2e4`; promoção com a letra, `e7e8q`; roque como `e1g1`; maiúsculas são aceitas). Validado no servidor contra
   o FEN do puzzle. Lance ilegal **não é tentativa**: `422 illegal_move`, nada é gravado.
+- `hinted: true` (opcional, padrão `false`): o lance saiu com dica. Acerto com dica grava o resultado `hinted`:
+  `correct: true` na resposta, mas não conta como acerto, não sobe a caixa (nem a rebaixa) e vale erro no rating.
 - `give_up: true` ("ver solução"): conta como erro (se for a primeira do dia) e devolve a solução.
 - Mandar os dois, nenhum, ou `give_up: false` sem `move`: `422 invalid_parameter`.
 
@@ -1830,9 +1856,22 @@ Estatísticas simples de treino. Query: `days` (1 a 365, padrão 30) e `today`. 
   "streak_days": 4,
   "best_streak_days": 9,
   "by_day": [ { "date": "2026-12-08", "reviewed": 10, "correct": 7 }, { "date": "2026-12-09", "reviewed": 6, "correct": 5 } ],
-  "by_theme": [ { "theme": "hanging", "reviewed": 20, "correct": 11, "accuracy": 0.55 } ]
+  "by_theme": [ { "theme": "hanging", "reviewed": 20, "correct": 11, "accuracy": 0.55 } ],
+  "solved_total": 31,
+  "previous_accuracy": 0.6,
+  "rating": { "current": 1240, "delta": 46, "weekly": [ { "date": "2026-12-09", "rating": 1240 } ] },
+  "by_theme_phase": [ { "theme": "hanging", "phase": "middlegame", "reviewed": 12, "correct": 7, "accuracy": 0.5833, "rating": 1210 } ],
+  "by_phase": [ { "phase": "middlegame", "reviewed": 30, "correct": 20, "accuracy": 0.6667, "rating": 1235 } ],
+  "by_box": [ { "box": 1, "reviewed": 20, "correct": 12, "accuracy": 0.6 } ]
 }
 ```
+
+`solved_total`: puzzles com ao menos um acerto contado, em todo o histórico. `previous_accuracy`: `accuracy` dos
+`days` dias anteriores à janela. `rating.current` é `null` sem tentativa; `delta` é a diferença para o rating no
+começo da janela; `weekly` tem 12 semanas móveis terminando em `today` (`date` é o último dia de cada uma).
+`by_theme_phase`, `by_phase` e `by_box` usam a janela `days`; o `rating` de cada célula ou fase usa todo o
+histórico dela e é `null` com menos de 5 tentativas. `by_box`: sempre as 5 caixas; a caixa é a do puzzle no momento
+da tentativa, refeita pela sequência de tentativas.
 
 `reviewed`/`correct`: tentativas contadas na janela; `accuracy` = `correct / reviewed` (`null` sem
 tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, terminando em `today`
@@ -1840,6 +1879,25 @@ tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, te
 histórico (não depende de `days`). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
+
+## GET /api/training/themes
+
+Um resumo por tema, sempre os seis.
+
+```json
+{
+  "recent_games": 20,
+  "themes": [
+    { "theme": "hanging", "total": 18, "solved": 4, "accuracy": 0.55, "rating": 1210, "missed_recent": 6, "allowed_recent": 2 }
+  ]
+}
+```
+
+`total`: puzzles prontos do tema; `solved`: com acerto contado. `accuracy`: de todas as tentativas contadas
+(`null` sem tentativa). `rating`: `null` com menos de 5 tentativas no tema. `missed_recent`/`allowed_recent`: de
+`missed_themes` em `GET /stats/diagnosis` nas últimas `recent_games` partidas analisadas.
+
+**Erros:** `409 user_not_configured`.
 
 ## Erros novos desta etapa
 
