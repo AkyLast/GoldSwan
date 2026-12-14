@@ -11,7 +11,7 @@ O detalhe de UM puzzle não carrega os 10 mil: `load_single` pergunta ao banco s
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import chess
 from sqlalchemy import and_, case, func, or_, select, update
@@ -36,6 +36,10 @@ from app.schemas import (
     TrainingStats,
     ThemeStats,
     BoxStats,
+    DailyPuzzle,
+    GoalProgress,
+    Journey,
+    JourneyNode,
     PhaseStats,
     ThemeOverview,
     ThemePhaseStats,
@@ -65,6 +69,11 @@ NEW_PER_DAY = 5
 UNLOCK_INITIAL = 5  # puzzles liberados numa trilha nova
 UNLOCK_STEP = 5  # quantos a mais a cada...
 UNLOCK_PER_SOLVED = 3  # ...3 puzzles resolvidos
+
+DAILY_GOAL = 8
+WEEK_CHALLENGE = 20
+NODES_DONE = 5
+NODES_AHEAD = 10
 
 STATE_OF_BOX = {1: "learning", 2: "reviewing", 3: "reviewing", 4: "reviewing", 5: "mastered"}
 
@@ -511,8 +520,16 @@ def build_map(overview: Overview, today: date, coverage: MapCoverage, generation
                 solved=trail.solved,
                 states=TrailStates(**states),
                 due=sum(1 for row in trail.rows if row.is_due(today)),
+                status="done" if trail.solved == len(trail.rows) else "open",
+                order=0,
             )
         )
+    for phase in PHASES:
+        same_phase = sorted(
+            (t for t in trails if t.phase == phase), key=lambda t: (t.theme == "other", -t.total, t.theme)
+        )
+        for position, trail in enumerate(same_phase, start=1):
+            trail.order = position
     trails.sort(key=lambda t: (-t.errors, -(t.avg_loss or 0), t.phase, t.theme))
     return TrainingMap(
         generation=generation,
@@ -550,6 +567,71 @@ def coverage_of(session: Session, username: str, min_loss: float, puzzles: int) 
         )
     )
     return MapCoverage(errors=errors, puzzles=puzzles, discarded=discarded)
+
+
+def journey_order(overview: Overview, today: date) -> list[PuzzleRow]:
+    rank = overview.theme_rank
+    solved = sorted((r for r in overview.rows if r.hits > 0), key=lambda r: (r.first_seen_on or date.max, r.id))
+    pending = [r for r in overview.rows if r.hits == 0]
+
+    def ahead(row: PuzzleRow) -> tuple:
+        if row.id in overview.locked:
+            return (3, rank[row.theme], *trail_order(row))
+        if row.is_due(today):
+            return (0, rank[row.theme], row.due_on, row.box, row.id)
+        return (1 if row.box is None else 2, rank[row.theme], *trail_order(row))
+
+    return solved + sorted(pending, key=ahead)
+
+
+def daily_puzzle(session: Session, username: str, today: date) -> DailyPuzzle:
+    query = ready_rows_query(username).where(Puzzle.generated_at < datetime.combine(today, time.min))
+    rows = [to_row(values) for values in session.connection().execute(query)]
+    if not rows:
+        return DailyPuzzle(puzzle_id=None, theme=None, phase=None, difficulty=None, done=False)
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.theme] = counts.get(row.theme, 0) + 1
+    theme = min(counts, key=lambda name: (name == "other", -counts[name], name))
+    pool = sorted((row for row in rows if row.theme == theme), key=lambda row: row.id)
+    chosen = pool[today.toordinal() % len(pool)]
+    done = session.scalar(
+        select(func.count())
+        .select_from(PuzzleAttempt)
+        .where(
+            PuzzleAttempt.puzzle_id == chosen.id, PuzzleAttempt.attempted_on == today,
+            PuzzleAttempt.result.in_(("correct", "hinted")),
+        )
+    )
+    return DailyPuzzle(
+        puzzle_id=chosen.id, theme=chosen.theme, phase=chosen.phase, difficulty=chosen.difficulty, done=done > 0
+    )
+
+
+def build_journey(session: Session, username: str, today: date) -> Journey:
+    overview = load_overview(session, username)
+    ordered = journey_order(overview, today)
+    solved = sum(1 for row in overview.rows if row.hits > 0)
+    start = max(0, solved - NODES_DONE)
+    nodes = []
+    for index, row in enumerate(ordered[start : solved + 1 + NODES_AHEAD], start=start):
+        if index < solved:
+            state = "done"
+        elif index == solved:
+            state = "current"
+        else:
+            state = "locked" if row.id in overview.locked else "open"
+        nodes.append(JourneyNode(position=index + 1, puzzle_id=row.id, state=state))
+    days = [attempt.day for attempt in load_attempts(session, username)]
+    monday = today - timedelta(days=today.weekday())
+    return Journey(
+        level=solved + 1,
+        total=len(overview.rows),
+        nodes=nodes,
+        daily=daily_puzzle(session, username, today),
+        goal=GoalProgress(done=days.count(today), target=DAILY_GOAL),
+        week_challenge=GoalProgress(done=sum(monday <= day <= today for day in days), target=WEEK_CHALLENGE),
+    )
 
 
 # --- estatísticas ---

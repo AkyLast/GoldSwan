@@ -938,6 +938,8 @@ class Trail(BaseModel):
     solved: int
     states: TrailStates
     due: int
+    status: Literal["done", "open"]
+    order: int
 
 
 class MapTotals(TrailStates):
@@ -965,6 +967,34 @@ class TrainingMap(BaseModel):
     coverage: MapCoverage
     unlock: UnlockRule
     trails: list[Trail]
+
+
+class JourneyNode(BaseModel):
+    position: int
+    puzzle_id: int | None
+    state: Literal["done", "current", "open", "locked"]
+
+
+class DailyPuzzle(BaseModel):
+    puzzle_id: int | None
+    theme: Theme | None
+    phase: Phase | None
+    difficulty: Difficulty | None
+    done: bool
+
+
+class GoalProgress(BaseModel):
+    done: int
+    target: int
+
+
+class Journey(BaseModel):
+    level: int
+    total: int
+    nodes: list[JourneyNode]
+    daily: DailyPuzzle
+    goal: GoalProgress
+    week_challenge: GoalProgress
 
 
 class DayStats(BaseModel):

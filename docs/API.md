@@ -1826,7 +1826,8 @@ Mapa de treino: as trilhas e "onde você mais erra". Query: `today`.
       "errors": 18, "avg_loss": 27.4,
       "total": 18, "unlocked": 10, "solved": 4,
       "states": { "new": 13, "learning": 2, "reviewing": 2, "mastered": 1 },
-      "due": 3
+      "due": 3,
+      "status": "open", "order": 1
     }
   ]
 }
@@ -1840,6 +1841,8 @@ Mapa de treino: as trilhas e "onde você mais erra". Query: `today`.
   (`PUZZLE_MIN_CLASS`; por padrão `mistake` + `blunder`); `puzzles` os que viraram
   puzzle; `discarded` os candidatos descartados (sem lance único etc.). O resto é o que passou do teto por
   partida ou ainda está pendente.
+- `status`: `done` quando todos os puzzles da trilha foram resolvidos, senão `open`. `order`: posição da trilha
+  dentro da fase (mais puzzles primeiro, `other` no fim).
 - Mapa vazio: `trails: []` e zeros. **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
 ## GET /api/training/stats
@@ -1879,6 +1882,30 @@ tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, te
 histórico (não depende de `days`). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
+
+## GET /api/training/journey
+
+A trilha numerada, o puzzle do dia e as metas. Query: `today`.
+
+```json
+{
+  "level": 8, "total": 57,
+  "nodes": [ { "position": 7, "puzzle_id": 31, "state": "done" }, { "position": 8, "puzzle_id": 17, "state": "current" } ],
+  "daily": { "puzzle_id": 12, "theme": "hanging", "phase": "middlegame", "difficulty": "easy", "done": false },
+  "goal": { "done": 5, "target": 8 },
+  "week_challenge": { "done": 12, "target": 20 }
+}
+```
+
+`level` = resolvidos (com acerto contado) + 1; `total`: puzzles prontos. `nodes`: até 5 feitos, o atual e os 10
+seguintes. Ordem: resolvidos pela data do primeiro treino; depois os vencidos, os novos liberados e os demais, por
+tema; por último os trancados. `state` `locked` é só de exibição: não impede tentar.
+
+`daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
+depois de acertá-lo hoje. Sem puzzle anterior a hoje, `puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
+contadas hoje (a meta, 8, é fixa por enquanto); `week_challenge.done`: tentativas contadas desde segunda-feira.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
 ## GET /api/training/themes
 

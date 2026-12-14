@@ -43,7 +43,7 @@ def progress(app, puzzle_id):
 
 # ---------------------------------------------------------------- vazio e erros comuns
 
-ROUTES = ["/api/puzzles", "/api/puzzles/1", "/api/training/queue", "/api/training/map", "/api/training/stats", "/api/training/themes", "/api/puzzles/1/hint"]
+ROUTES = ["/api/puzzles", "/api/puzzles/1", "/api/training/queue", "/api/training/map", "/api/training/stats", "/api/training/themes", "/api/puzzles/1/hint", "/api/training/journey"]
 
 
 def test_banco_vazio_nao_e_erro(tmp_path):

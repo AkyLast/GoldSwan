@@ -3,10 +3,11 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from app.api.deps import GenerationDep, SessionDep, TheoryDep, TodayDep, UsernameDep
-from app.schemas import Queue, QueueCounts, TrainingMap, TrainingStats, TrainingThemes
+from app.schemas import Journey, Queue, QueueCounts, TrainingMap, TrainingStats, TrainingThemes
 from app.services.estatisticas import Filters
 from app.services.treino import (
     build_items,
+    build_journey,
     build_map,
     build_queue,
     build_stats,
@@ -50,6 +51,11 @@ def training_map(
     min_loss = request.app.state.puzzle_params.min_loss
     coverage = coverage_of(session, username, min_loss, len(overview.rows))
     return build_map(overview, today, coverage, generation)
+
+
+@router.get("/journey")
+def journey(username: UsernameDep, session: SessionDep, today: TodayDep) -> Journey:
+    return build_journey(session, username, today)
 
 
 @router.get("/themes")
