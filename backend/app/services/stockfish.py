@@ -283,6 +283,18 @@ class StockfishEngine:
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
             raise EngineCrashed(str(error) or type(error).__name__) from error
 
+    def play_limited(self, board: chess.Board, elo: int, time_limit: float) -> chess.Move:
+        try:
+            result = self._engine.play(
+                board, chess.engine.Limit(time=time_limit), game=object(),
+                options={"UCI_LimitStrength": True, "UCI_Elo": elo},
+            )
+        except (chess.engine.EngineError, TimeoutError) as error:
+            raise EngineCrashed(str(error) or type(error).__name__) from error
+        if result.move is None:
+            raise EngineCrashed("o motor não devolveu lance")
+        return result.move
+
     def search(
         self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
         root_moves: list[chess.Move] | None = None,

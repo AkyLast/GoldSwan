@@ -101,6 +101,7 @@ _GETS_SEM_OBRIGATORIOS = [
     "/api/training/stats",
     "/api/training/themes",
     "/api/training/journey",
+    "/api/bot/move",
     "/api/puzzles/{puzzle_id}/hint",
     "/api/engine/status",
 ]

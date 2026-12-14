@@ -85,7 +85,7 @@ class ForbiddenLLM:
         raise AssertionError("o teste chamou o LLM sem injetar um cliente falso")
 
 
-def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, name="test.db", llm=None, **settings):
+def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, name="test.db", llm=None, bot_engine_factory=None, **settings):
     engine = puzzle_engine if puzzle_engine is not None else FakeLineEngine()
     return create_app(
         Settings(username=username, database_url=f"sqlite:///{tmp_path / name}", **settings),
@@ -96,6 +96,7 @@ def build_app(tmp_path, *, username="alice", puzzle_engine=None, clock=None, nam
         puzzle_engine_factory=lambda: engine,
         llm_client_factory=lambda _config: llm or ForbiddenLLM(),
         interactive_engine_factory=no_engine,
+        bot_engine_factory=bot_engine_factory or no_engine,
     )
 
 

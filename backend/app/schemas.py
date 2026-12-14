@@ -1356,3 +1356,16 @@ class DeepAnalysisActive(DeepAnalysis):
 
 class DeepAnalysisFinished(DeepAnalysis):
     status: Literal["done", "cancelled", "failed"]
+
+
+class BotMoveRequest(BaseModel):
+    start_fen: str | None = Field(default=None, max_length=100)
+    moves: list[Annotated[str, Field(max_length=5)]] = Field(max_length=1000)
+    level: int | str
+    color: Literal["white", "black"]
+    seed: int | None = None
+
+
+class BotMove(BaseModel):
+    uci: str
+    thinking_ms: int

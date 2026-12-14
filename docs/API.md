@@ -1883,6 +1883,30 @@ histórico (não depende de `days`). `by_day`: todos os dias da janela, com zero
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
 
+## POST /api/bot/move
+
+Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada pedido. Nada é gravado no banco.
+
+```json
+{ "start_fen": null, "moves": ["e2e4", "e7e5"], "level": 800, "color": "white", "seed": null }
+```
+
+`start_fen`: posição inicial (padrão a de sempre); `moves`: os lances em UCI desde ela; `level`: inteiro de 400 a
+3190 (rótulo aproximado) ou `"max"`; `color`: a cor que o robô joga. Campos a mais (como `clock`) são ignorados.
+
+```json
+{ "uci": "g1f3", "thinking_ms": 140 }
+```
+
+**Força:** de 1320 para cima, o limite de força do próprio Stockfish; abaixo, sorteio entre os melhores lances, com
+chance de ignorar capturas e peças atacadas (quanto menor o nível, mais); `max`, força total. `seed` repete o lance
+abaixo de 1320 e em `max`; **de 1320 a 3190 o Stockfish sorteia por conta própria e o `seed` não vale.**
+
+O robô usa um processo de motor separado, fechado após 5 minutos parado.
+
+**Erros:** `422 invalid_position` (FEN ou lance ilegal), `422 bot_level_invalid`, `409 not_bot_turn`, `409 game_over`
+(mate, empate, três repetições ou 50 lances), `503 engine_not_found`, `503 engine_failed`, `422 invalid_parameter`.
+
 ## GET /api/training/journey
 
 A trilha numerada, o puzzle do dia e as metas. Query: `today`.
