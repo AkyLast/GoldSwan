@@ -20,7 +20,8 @@ def fingerprint(session: Session, username: str) -> tuple:
         .join(GameAnalysis)
         .where(Game.username == username)
     )
-    return tuple(session.execute(query).one())
+    moves = select(func.count(Move.id), func.total(Move.win_chance_loss), func.total(Move.win_chance_loss * Move.id))
+    return (*session.execute(query).one(), *session.execute(moves).one())
 
 
 def measures_by_game(session: Session, username: str) -> dict[int, dict]:

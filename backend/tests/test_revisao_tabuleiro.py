@@ -383,18 +383,59 @@ def test_toda_mudanca_de_analise_invalida_a_comparacao(tmp_path, change):
         assert fingerprint(session, "alice") != before
 
 
-def test_analise_de_outro_usuario_nao_invalida_nem_entra(tmp_path):
+def losses_of(session, game_id):
+    return session.query(Move).filter(Move.game_id == game_id, Move.color == "white").order_by(Move.ply).all()
+
+
+def rewritten_losses(session, ids):
+    for move in losses_of(session, ids[0]):
+        move.win_chance_loss = 95.0
+
+
+def rewritten_losses_with_old_date(session, ids):
+    rewritten_losses(session, ids)
+    session.get(GameAnalysis, ids[0]).analyzed_at = datetime(2026, 1, 5)
+
+
+def swapped_between_games(session, ids):
+    first, second = losses_of(session, ids[0])[1], losses_of(session, ids[1])[1]
+    first.win_chance_loss, second.win_chance_loss = second.win_chance_loss, first.win_chance_loss
+
+
+def swapped_between_phases(session, ids):
+    moves = losses_of(session, ids[0])
+    moves[0].win_chance_loss, moves[1].win_chance_loss = moves[1].win_chance_loss, moves[0].win_chance_loss
+
+
+@pytest.mark.parametrize(
+    "change", [rewritten_losses, rewritten_losses_with_old_date, swapped_between_games, swapped_between_phases]
+)
+def test_reanalise_de_partida_antiga_invalida_a_comparacao(tmp_path, change):
+    client, app = make_client(tmp_path)
+    ids = [complete(app, losses={3: 8.0}), complete(app, losses={3: 30.0}), complete(app, losses={3: 1.0})]
+    with client:
+        app.state.class_count_manager.wait(timeout=60)
+    cache = StandingCache()
+    with app.state.session_factory() as session:
+        before = fingerprint(session, "alice")
+        cache.others(session, "alice", ids[2])
+        assert fingerprint(session, "alice") == before
+    with app.state.session_factory.begin() as session:
+        change(session, ids)
+    with app.state.session_factory() as session:
+        assert fingerprint(session, "alice") != before
+        assert cache.others(session, "alice", ids[2]) == StandingCache().others(session, "alice", ids[2])
+
+
+def test_analise_de_outro_usuario_nao_entra_na_comparacao(tmp_path):
     client, app = make_client(tmp_path)
     mine = complete(app, losses={3: 8.0})
     with client:
         app.state.class_count_manager.wait(timeout=60)
-        with app.state.session_factory() as session:
-            before = fingerprint(session, "alice")
         complete(app, losses={3: 30.0}, username="outra")
         app.state.class_count_manager.start()
         app.state.class_count_manager.wait(timeout=60)
     with app.state.session_factory() as session:
-        assert fingerprint(session, "alice") == before
         assert StandingCache().others(session, "alice", mine) == []
         assert len(StandingCache().others(session, "outra", mine)) == 1
 
