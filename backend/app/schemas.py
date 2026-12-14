@@ -1369,3 +1369,7 @@ class BotMoveRequest(BaseModel):
 class BotMove(BaseModel):
     uci: str
     thinking_ms: int
+
+
+class EngineCacheRemoved(BaseModel):
+    removed: int

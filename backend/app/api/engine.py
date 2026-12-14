@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query, Request, Response
 
 from app.api.errors import ApiError
 from app.schemas import (
-    EngineBatchStatus, EngineCacheStatus, EngineEvalPending, EngineEvalReady, EngineEvaluation,
+    EngineBatchStatus, EngineCacheRemoved, EngineCacheStatus, EngineEvalPending, EngineEvalReady, EngineEvaluation,
     EngineInteractiveStatus, EngineJobInfo, EngineLastError, EngineLine, EngineMove, EngineStatusResponse,
 )
 from app.services.avaliacoes import EvalLine, EvalResult
@@ -97,6 +97,11 @@ def engine_status(request: Request, response: Response) -> EngineStatusResponse:
         ),
         cpu_count=os.cpu_count() or 1,
     )
+
+
+@router.delete("/cache")
+def clear_cache(request: Request) -> EngineCacheRemoved:
+    return EngineCacheRemoved(removed=request.app.state.eval_cache.clear())
 
 
 @router.get("/eval")

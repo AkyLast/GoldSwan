@@ -158,6 +158,13 @@ class EvalCache:
 
     # --- escrita ---
 
+    def clear(self) -> int:
+        with self._rows_lock:
+            with self._session_factory.begin() as session:
+                removed = session.execute(delete(PositionEval)).rowcount
+            self._rows = 0
+        return removed
+
     def store(self, epd: str, engine_version: str, depth: int, lines: list[NewLine]) -> bool:
         """Grava o conjunto de linhas de `(epd, depth)`. Falso se não gravou (busca com menos linhas)."""
         if not lines:

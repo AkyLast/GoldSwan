@@ -1883,6 +1883,17 @@ histórico (não depende de `days`). `by_day`: todos os dias da janela, com zero
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
 
+## DELETE /api/engine/cache
+
+Limpa o cache de avaliações do motor. Apaga **só** as avaliações guardadas (`position_evals`): partidas, análises,
+puzzles, tentativas, repertório e dicas ficam. Elas voltam a ser calculadas quando forem pedidas.
+
+```json
+{ "removed": 1240 }
+```
+
+Como as outras rotas que alteram dados, recusa origem ou `Host` de fora (`403`).
+
 ## POST /api/bot/move
 
 Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada pedido. Nada é gravado no banco.

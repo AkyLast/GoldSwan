@@ -142,6 +142,7 @@ def create_app(
     app.state.index_manager = index_manager
     app.state.class_count_manager = class_count_manager
     app.state.engine_service = engine_service
+    app.state.eval_cache = eval_cache
     app.state.deep_service = deep_service
     app.state.bot_service = bot_service
     app.state.puzzle_manager = puzzle_manager
