@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from app.db.models import Base, PuzzleAttempt, TrainingProgress
 from app.services.avaliacoes import NewLine
 from app.services.classificador import Evaluation
-from tests.puzzle_support import CHESS, build_app, make_puzzle, seed_game
+from tests.puzzle_support import build_app, make_puzzle, seed_game
+from tests.test_treino import CHESS
 
 
 def counts(app):
