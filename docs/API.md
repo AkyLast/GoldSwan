@@ -3251,6 +3251,11 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
     "counts": {
       "user":     { "brilliant": 0, "great": 3, "best": 14, "excellent": 8, "good": 6, "inaccuracy": 3, "missed_opportunity": 1, "mistake": 1, "blunder": 1 },
       "opponent": { "brilliant": 0, "great": 1, "best": 12, "excellent": 9, "good": 8, "inaccuracy": 4, "missed_opportunity": 0, "mistake": 2, "blunder": 0 }
+    },
+    "book": { "user": 4, "opponent": 4 },
+    "counts_off_book": {
+      "user":     { "brilliant": 0, "great": 3, "best": 10, "excellent": 8, "good": 6, "inaccuracy": 3, "missed_opportunity": 1, "mistake": 1, "blunder": 1 },
+      "opponent": { "brilliant": 0, "great": 1, "best": 8, "excellent": 9, "good": 8, "inaccuracy": 4, "missed_opportunity": 0, "mistake": 2, "blunder": 0 }
     }
   },
   "moves": [

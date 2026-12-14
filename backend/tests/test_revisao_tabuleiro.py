@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import chess
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +8,7 @@ from sqlalchemy import event
 from app.db.models import Game, GameAnalysis, Move
 from app.services.chave_classes import accuracy_key
 from app.services.classificador import Evaluation, game_phase
+from app.services.comparacao import StandingCache, fingerprint
 from app.services.consulta_partidas import build_moves
 from app.services.revisao import (
     annotate,
@@ -344,6 +347,56 @@ def test_comparacao_fica_guardada_ate_a_analise_mudar(tmp_path):
     assert again == first and first["games"] == 10
     assert changed["games"] == 11
     assert changed["items"]["blunders"]["better_than"] < first["items"]["blunders"]["better_than"]
+
+
+def reanalyzed(session, analysis):
+    analysis.analyzed_at = datetime(2026, 12, 13)
+
+
+def failed(session, analysis):
+    analysis.status = "failed"
+
+
+def reclassified(session, analysis):
+    analysis.accuracy_key = None
+
+
+def recounted(session, analysis):
+    analysis.accuracy_user = analysis.accuracy_user - 1
+
+
+def deleted(session, analysis):
+    session.delete(session.get(Game, analysis.game_id))
+
+
+@pytest.mark.parametrize("change", [reanalyzed, failed, reclassified, recounted, deleted])
+def test_toda_mudanca_de_analise_invalida_a_comparacao(tmp_path, change):
+    client, app = make_client(tmp_path)
+    complete(app, losses={3: 8.0})
+    complete(app, losses={3: 30.0})
+    with client:
+        app.state.class_count_manager.wait(timeout=60)
+    with app.state.session_factory.begin() as session:
+        before = fingerprint(session, "alice")
+        change(session, session.query(GameAnalysis).order_by(GameAnalysis.game_id.desc()).first())
+        session.flush()
+        assert fingerprint(session, "alice") != before
+
+
+def test_analise_de_outro_usuario_nao_invalida_nem_entra(tmp_path):
+    client, app = make_client(tmp_path)
+    mine = complete(app, losses={3: 8.0})
+    with client:
+        app.state.class_count_manager.wait(timeout=60)
+        with app.state.session_factory() as session:
+            before = fingerprint(session, "alice")
+        complete(app, losses={3: 30.0}, username="outra")
+        app.state.class_count_manager.start()
+        app.state.class_count_manager.wait(timeout=60)
+    with app.state.session_factory() as session:
+        assert fingerprint(session, "alice") == before
+        assert StandingCache().others(session, "alice", mine) == []
+        assert len(StandingCache().others(session, "outra", mine)) == 1
 
 
 def test_com_menos_de_dez_partidas_nao_compara(tmp_path):

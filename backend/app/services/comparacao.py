@@ -4,14 +4,13 @@ from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Game, GameAnalysis, Move
-from app.services.chave_classes import accuracy_key
 from app.services.classificador import PHASES
 from app.services.estatisticas import has_current_accuracy
 from app.services.estatisticas_erros import loss_condition
 
 
 def fingerprint(session: Session, username: str) -> tuple:
-    current = func.count(case((GameAnalysis.accuracy_key == accuracy_key(), 1)))
+    current = func.count(case((has_current_accuracy(), 1)))
     query = (
         select(
             func.count(), current, func.sum(GameAnalysis.game_id), func.max(GameAnalysis.analyzed_at),
