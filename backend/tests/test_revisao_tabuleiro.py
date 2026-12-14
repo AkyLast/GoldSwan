@@ -1,9 +1,11 @@
 import chess
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.db.models import Game, GameAnalysis, Move
-from app.services.classificador import game_phase
+from app.services.chave_classes import accuracy_key
+from app.services.classificador import Evaluation, game_phase
 from app.services.consulta_partidas import build_moves
 from app.services.revisao import (
     annotate,
@@ -13,6 +15,7 @@ from app.services.revisao import (
     highlights,
     mean_losses,
 )
+from app.services.temas import detect_theme
 from tests.dicas_support import add_game
 from tests.puzzle_support import MutableClock, build_app
 
@@ -39,9 +42,10 @@ def played(fen, ucis, facts=None, color="white"):
             eval_after_cp=0, win_chance_loss=values["loss"], sacrifice_value=values["sacrifice"],
         )
         board.push(move)
-    moves = build_moves(Game(color=color, pgn=pgn), analyzed, 2)
-    annotate(moves, analyzed, 0)
-    return moves, analyzed
+    boards = []
+    moves = build_moves(Game(color=color, pgn=pgn), analyzed, 2, boards=boards)
+    annotate(moves, boards, analyzed, 0)
+    return moves, boards, analyzed
 
 
 def kinds(fen, ucis, facts=None, color="white"):
@@ -85,6 +89,25 @@ def test_recaptura_nao_e_destaque_e_lance_do_adversario_nao_entra():
     assert kinds(QUIET, ["a1a7"], color="black") == []
 
 
+THREAT = "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3"
+MATE_IN_ONE_FOR_BLACK = "6k1/8/8/8/8/8/r4PPP/6K1 b - - 0 1"
+
+
+def test_defender_ameaca_de_mate_nao_e_destaque():
+    assert kinds(THREAT, ["g7g6"], color="black") == []
+
+
+def test_defesa_que_tambem_e_garfo_entra_como_garfo():
+    fen = "6k1/5ppp/8/3Q3n/6B1/8/8/4R1K1 b - - 0 1"
+    assert detect_theme(chess.Board(fen), chess.Move.from_uci("h5f6"), Evaluation(cp=0)) == "mate"
+    assert kinds(fen, ["h5f6"], color="black") == [(1, "fork")]
+
+
+def test_mate_dado_ou_forcado_continua_destaque():
+    assert kinds(MATE_IN_ONE_FOR_BLACK, ["a2a1"], {1: {"mate": -1}}, color="black") == [(1, "mate")]
+    assert kinds(LADDER, ["a2a7"], {1: {"mate": 2}}) == [(1, "mate")]
+
+
 def test_lances_seguidos_do_mesmo_mate_contam_uma_vez():
     assert kinds(LADDER, ["a2a7", "h8g8", "b1b8"], {1: {"mate": 2}, 3: {"mate": 1}}) == [(1, "mate")]
 
@@ -117,8 +140,8 @@ def test_meio_jogo_separa_tatica_de_estrategia():
     fen = "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 20"
     ucis = ["e4d5", "g8f6", "f1b5", "c7c6", "a2a3"]
     facts = {1: {"loss": 4.0}, 3: {"loss": 8.0}, 5: {"loss": 30.0}}
-    moves, analyzed = played(fen, ucis, facts)
-    assert mean_losses(moves, analyzed, by_user=True) == {"tactics": 6.0, "strategy": 30.0}
+    moves, boards, analyzed = played(fen, ucis, facts)
+    assert mean_losses(moves, boards, analyzed, by_user=True) == {"tactics": 6.0, "strategy": 30.0}
 
 
 def comment(fen, ucis, facts, ply=1):
@@ -138,12 +161,12 @@ def test_frase_de_cada_regra():
 
 
 def test_sem_erro_nao_ha_frase_nem_efeito():
-    moves, _ = played(BISHOP, ["e1e2", "d5e4"], {1: {"best": "d1d5", "loss": 4.9}})
+    moves = played(BISHOP, ["e1e2", "d5e4"], {1: {"best": "d1d5", "loss": 4.9}})[0]
     assert moves[0].comment is None and moves[0].effects == []
 
 
 def effects(fen, ucis):
-    moves, _ = played(fen, ucis, {1: {"best": None, "loss": 40}})
+    moves = played(fen, ucis, {1: {"best": None, "loss": 40}})[0]
     return [(effect.kind, effect.from_square, effect.to_square) for effect in moves[0].effects]
 
 
@@ -283,6 +306,44 @@ def test_posicao_entre_as_proprias_partidas(tmp_path):
         "endgame": {"better_than": None},
         "blunders": {"better_than": 75},
     }
+
+
+def test_comparacao_fica_guardada_ate_a_analise_mudar(tmp_path):
+    client, app = make_client(tmp_path)
+    mine = complete(app, losses={3: 8.0})
+    for _ in range(10):
+        complete(app, losses={3: 30.0})
+    statements = []
+    engine = app.state.session_factory.kw["bind"]
+
+    def hook(conn, cursor, statement, *rest):
+        statements.append(statement)
+
+    def standing():
+        statements.clear()
+        event.listen(engine, "before_cursor_execute", hook)
+        try:
+            body = detail(client, mine)["insights"]["standing"]
+        finally:
+            event.remove(engine, "before_cursor_execute", hook)
+        return body, sum("GROUP BY games.id" in statement for statement in statements)
+
+    with client:
+        app.state.class_count_manager.wait(timeout=60)
+        first, first_queries = standing()
+        again, cached_queries = standing()
+        complete(app, losses={})
+        app.state.class_count_manager.start()
+        app.state.class_count_manager.wait(timeout=60)
+        with app.state.session_factory.begin() as session:
+            newest = session.query(GameAnalysis).order_by(GameAnalysis.game_id.desc()).first()
+            newest.accuracy_user, newest.accuracy_key = 100.0, accuracy_key()
+        changed, changed_queries = standing()
+
+    assert (first_queries, cached_queries, changed_queries) == (1, 0, 1)
+    assert again == first and first["games"] == 10
+    assert changed["games"] == 11
+    assert changed["items"]["blunders"]["better_than"] < first["items"]["blunders"]["better_than"]
 
 
 def test_com_menos_de_dez_partidas_nao_compara(tmp_path):

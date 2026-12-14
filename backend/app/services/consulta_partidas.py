@@ -9,7 +9,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
 
-from sqlalchemy import and_, case, func, or_, select
+import chess
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, defer
 
 from app.db.models import Game, GameAnalysis, Move
@@ -43,9 +44,10 @@ from app.services.classes import (
     is_obvious_capture,
     second_margin,
 )
-from app.services.classificador import PHASES, THRESHOLDS, Evaluation, classify, game_phase, win_chance
+from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
 from app.services.chave_classes import accuracy_key, read_accuracy, read_counts, rules_key
-from app.services.estatisticas import Filters, has_current_accuracy
+from app.services.comparacao import StandingCache
+from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
 from app.services.indice import INDEX_VERSION
 from app.services.revisao import annotate, insights
@@ -207,6 +209,7 @@ def list_games(
 def get_game_detail(
     session: Session, game: Game, queue: dict[int, str],
     rules: ClassRules = ClassRules(), completion: dict[int, str] | None = None,
+    standing_cache: StandingCache | None = None,
 ) -> GameDetail:
     analysis = session.get(GameAnalysis, game.id)
     status = analysis_state(game.id, analysis.status if analysis else None, queue)
@@ -220,8 +223,9 @@ def get_game_detail(
         engine = EngineUsed(version=analysis.engine_version, depth=analysis.depth)
         version = analysis.analysis_version
 
-    moves = build_moves(game, analyzed, version or 1, rules)
-    annotate(moves, analyzed, game.theory_plies if game.index_version == INDEX_VERSION else 0)
+    boards: list[chess.Board] = []
+    moves = build_moves(game, analyzed, version or 1, rules, boards)
+    annotate(moves, boards, analyzed, game.theory_plies if game.index_version == INDEX_VERSION else 0)
     review = build_review(moves, available=version is not None and version >= 2)
     classes = ClassCounts(**review.counts.model_dump()) if review.counts else None  # a mesma conta da lista
     item = to_item(
@@ -231,8 +235,8 @@ def get_game_detail(
     accuracy = accuracy_of(game, analyzed) if status == "done" else None
     summary = None
     if review.available:
-        others = other_games_measures(session, game)
-        summary = insights(moves, analyzed, game.color, accuracy.user, others)
+        others = (standing_cache or StandingCache()).others(session, game.username, game.id)
+        summary = insights(moves, boards, analyzed, game.color, accuracy.user, others)
     return GameDetail(
         game=item.model_copy(update={"accuracy": accuracy}),
         engine=engine,
@@ -242,23 +246,6 @@ def get_game_detail(
         moves=moves,
         insights=summary,
     )
-
-
-def other_games_measures(session: Session, game: Game) -> list:
-    phase_losses = [func.avg(case((Move.phase == phase, Move.win_chance_loss))).label(phase) for phase in PHASES]
-    query = (
-        select(
-            GameAnalysis.accuracy_user.label("accuracy"),
-            *phase_losses,
-            func.sum(case((loss_condition("blunder"), 1), else_=0)).label("blunders"),
-        )
-        .select_from(Game)
-        .join(GameAnalysis)
-        .join(Move, and_(Move.game_id == Game.id, Move.color == Game.color))
-        .where(Game.username == game.username, Game.id != game.id, has_current_accuracy())
-        .group_by(Game.id)
-    )
-    return session.execute(query).mappings().all()
 
 
 def accuracy_of(game: Game, analyzed: dict[int, Move]) -> Accuracy:
@@ -289,7 +276,10 @@ def review_counts(moves: list[GameMove]) -> ReviewCounts:
     )
 
 
-def build_moves(game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules()) -> list[GameMove]:
+def build_moves(
+    game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules(),
+    boards: list[chess.Board] | None = None,
+) -> list[GameMove]:
     """Lances e FENs vêm do PGN; avaliações, das linhas já analisadas (se houver)."""
     board, moves, _readable = read_pgn(game.pgn)
     result = []
@@ -304,6 +294,8 @@ def build_moves(game: Game, analyzed: dict[int, Move], version: int = 1, rules: 
             "fen_before": board.fen(),
             "phase": game_phase(board),
         }
+        if boards is not None:
+            boards.append(board.copy(stack=False))
         obvious = is_obvious_capture(board, move, previous_capture)
         previous_capture = move.to_square if board.is_capture(move) else None
         board.push(move)

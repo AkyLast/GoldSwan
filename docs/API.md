@@ -3362,7 +3362,8 @@ dessas peças (diz qual e a casa); senão, "O melhor lance era X.". Sem melhor l
   omitida quando a pior já é `best`.
 - `highlights`: até 8 lances do usuário iguais ao melhor do motor, com perda menor que 2 e que não sejam captura
   óbvia (recaptura, ou captura de dama ou torre). `kind` é o tema tático do lance (`mate`, `fork`, `skewer`, `pin`,
-  `hanging`); sem tema, `queen_sacrifice` (material entregue a partir de 9) ou `rook_seventh` (torre que chega à
+  `hanging`). `mate` só quando o lance dá mate ou começa um mate forçado: defender uma ameaça de mate não é destaque
+  (o lance ainda entra se tiver outro tema). Sem tema, `queen_sacrifice` (material entregue a partir de 9) ou `rook_seventh` (torre que chega à
   7ª fileira); sem nenhum deles, o lance não entra. Lances seguidos do mesmo mate forçado contam uma vez.
 - `phase_grades`: a perda média dos lances de cada lado em cada grupo, virada em classe: menos de 1 `best`, menos de
   2 `excellent`, menos de 5 `good`, menos de 10 `inaccuracy`, menos de 20 `mistake`, senão `blunder`; grupo sem lance,

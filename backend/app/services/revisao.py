@@ -46,19 +46,19 @@ def captured_piece(board: chess.Board, move: chess.Move) -> int | None:
     return chess.PAWN if board.is_en_passant(move) else board.piece_type_at(move.to_square)
 
 
-def best_reply(moves: list[GameMove], index: int) -> tuple[chess.Board, chess.Move] | None:
+def best_reply(moves: list[GameMove], boards: list[chess.Board], index: int) -> tuple[chess.Board, chess.Move] | None:
     if index + 1 >= len(moves) or moves[index + 1].best is None:
         return None
-    board = chess.Board(moves[index + 1].fen_before)
+    board = boards[index + 1]
     reply = chess.Move.from_uci(moves[index + 1].best.uci)
     return (board, reply) if reply in board.legal_moves else None
 
 
-def comment_for(moves: list[GameMove], index: int) -> str | None:
+def comment_for(moves: list[GameMove], boards: list[chess.Board], index: int) -> str | None:
     item = moves[index]
     if item.best is None:
         return None
-    board = chess.Board(item.fen_before)
+    board = boards[index]
     best = chess.Move.from_uci(item.best.uci)
     if mates_for(item.color, item.eval_before.mate):
         if item.best.san.endswith("#"):
@@ -66,7 +66,7 @@ def comment_for(moves: list[GameMove], index: int) -> str | None:
         return f"Havia mate forçado começando por {item.best.san}."
     if victim := PIECE_GIVEN.get(captured_piece(board, best)):
         return f"O melhor lance era {item.best.san}, que capturava {victim}."
-    if reply := best_reply(moves, index):
+    if reply := best_reply(moves, boards, index):
         after, answer = reply
         if victim := PIECE_LOST.get(captured_piece(after, answer)):
             square = chess.square_name(answer.to_square)
@@ -74,8 +74,8 @@ def comment_for(moves: list[GameMove], index: int) -> str | None:
     return f"O melhor lance era {item.best.san}."
 
 
-def effects_for(moves: list[GameMove], index: int) -> list[MoveEffect]:
-    reply = best_reply(moves, index)
+def effects_for(moves: list[GameMove], boards: list[chess.Board], index: int) -> list[MoveEffect]:
+    reply = best_reply(moves, boards, index)
     if reply is None:
         return []
     board, answer = reply
@@ -92,13 +92,15 @@ def effects_for(moves: list[GameMove], index: int) -> list[MoveEffect]:
     return [MoveEffect(kind=kind, from_square=squares[0], to_square=squares[1]) for kind in kinds]
 
 
-def annotate(moves: list[GameMove], analyzed: dict[int, Move], theory_plies: int) -> None:
+def annotate(
+    moves: list[GameMove], boards: list[chess.Board], analyzed: dict[int, Move], theory_plies: int
+) -> None:
     for index, item in enumerate(moves):
         row = analyzed.get(item.ply)
         item.in_book = item.ply <= theory_plies and (row is None or row.win_chance_loss < BOOK_MAX_LOSS)
         if item.classification is not None:
-            item.comment = comment_for(moves, index)
-            item.effects = effects_for(moves, index)
+            item.comment = comment_for(moves, boards, index)
+            item.effects = effects_for(moves, boards, index)
 
 
 def arrives_on_seventh(board: chess.Board, move: chess.Move) -> bool:
@@ -109,7 +111,8 @@ def arrives_on_seventh(board: chess.Board, move: chess.Move) -> bool:
 
 
 def highlight_kind(board: chess.Board, move: chess.Move, row: Move) -> str | None:
-    theme = detect_theme(board, move, Evaluation(row.eval_before_cp, row.eval_before_mate))
+    best = Evaluation(row.eval_before_cp, row.eval_before_mate)
+    theme = detect_theme(board, move, best, threat_defense=False)
     if theme != "other":
         return theme
     if (row.sacrifice_value or 0) >= QUEEN_SACRIFICE_VALUE:
@@ -117,19 +120,21 @@ def highlight_kind(board: chess.Board, move: chess.Move, row: Move) -> str | Non
     return "rook_seventh" if arrives_on_seventh(board, move) else None
 
 
-def user_moves_with_capture(moves: list[GameMove]) -> Iterator[tuple[GameMove, int | None]]:
+def user_moves_with_capture(
+    moves: list[GameMove], boards: list[chess.Board]
+) -> Iterator[tuple[GameMove, chess.Board, int | None]]:
     previous_capture = None
-    for item in moves:
+    for item, board in zip(moves, boards, strict=True):
         if item.by_user:
-            yield item, previous_capture
+            yield item, board, previous_capture
         move = chess.Move.from_uci(item.uci)
-        previous_capture = move.to_square if chess.Board(item.fen_before).is_capture(move) else None
+        previous_capture = move.to_square if board.is_capture(move) else None
 
 
-def highlights(moves: list[GameMove], analyzed: dict[int, Move]) -> list[Highlight]:
+def highlights(moves: list[GameMove], boards: list[chess.Board], analyzed: dict[int, Move]) -> list[Highlight]:
     found = []
     mate_reported = False
-    for item, previous_capture in user_moves_with_capture(moves):
+    for item, board, previous_capture in user_moves_with_capture(moves, boards):
         row = analyzed.get(item.ply)
         if row is None:
             continue
@@ -137,7 +142,6 @@ def highlights(moves: list[GameMove], analyzed: dict[int, Move]) -> list[Highlig
         mate_reported = mate_reported and mating
         if row.uci != row.best_uci or row.win_chance_loss >= HIGHLIGHT_MAX_LOSS:
             continue
-        board = chess.Board(item.fen_before)
         move = chess.Move.from_uci(item.uci)
         if is_obvious_capture(board, move, previous_capture):
             continue
@@ -155,21 +159,22 @@ def grade_of(loss: float) -> str:
     return next((name for limit, name in GRADE_LIMITS if loss < limit), "blunder")
 
 
-def skill_of(item: GameMove) -> str:
+def skill_of(item: GameMove, board: chess.Board) -> str:
     if item.phase != "middlegame":
         return item.phase
     if item.best is None:
         return "strategy"
-    board = chess.Board(item.fen_before)
     best = chess.Move.from_uci(item.best.uci)
     return "tactics" if board.is_capture(best) or board.gives_check(best) else "strategy"
 
 
-def mean_losses(moves: list[GameMove], analyzed: dict[int, Move], by_user: bool) -> dict[str, float]:
+def mean_losses(
+    moves: list[GameMove], boards: list[chess.Board], analyzed: dict[int, Move], by_user: bool
+) -> dict[str, float]:
     losses: dict[str, list[float]] = {skill: [] for skill in PHASE_NAMES}
-    for item in moves:
+    for item, board in zip(moves, boards, strict=True):
         if item.by_user == by_user and item.ply in analyzed:
-            losses[skill_of(item)].append(analyzed[item.ply].win_chance_loss)
+            losses[skill_of(item, board)].append(analyzed[item.ply].win_chance_loss)
     return {skill: sum(values) / len(values) for skill, values in losses.items() if values}
 
 
@@ -233,15 +238,16 @@ def standing(mine: Mapping, others: Sequence[Mapping]) -> Standing:
 
 
 def insights(
-    moves: list[GameMove], analyzed: dict[int, Move], color: str, accuracy: float | None, others: Sequence[Mapping]
+    moves: list[GameMove], boards: list[chess.Board], analyzed: dict[int, Move], color: str,
+    accuracy: float | None, others: Sequence[Mapping],
 ) -> Insights:
     every_accuracy = [row["accuracy"] for row in others] + ([accuracy] if accuracy is not None else [])
     average = round(sum(every_accuracy) / len(every_accuracy), 1) if every_accuracy else None
-    mine = mean_losses(moves, analyzed, by_user=True)
-    theirs = mean_losses(moves, analyzed, by_user=False)
+    mine = mean_losses(moves, boards, analyzed, by_user=True)
+    theirs = mean_losses(moves, boards, analyzed, by_user=False)
     return Insights(
         headline=headline(accuracy, average, mine),
-        highlights=highlights(moves, analyzed),
+        highlights=highlights(moves, boards, analyzed),
         phase_grades=SideGrades(user=grades(mine), opponent=grades(theirs)),
         standing=standing(game_measures([row for row in analyzed.values() if row.color == color], accuracy), others),
     )

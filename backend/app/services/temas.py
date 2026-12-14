@@ -24,13 +24,13 @@ def value(piece: chess.Piece) -> int:
     return KING_VALUE if piece.piece_type == chess.KING else VALUES[piece.piece_type]
 
 
-def detect_theme(before: chess.Board, move: chess.Move, best: Evaluation) -> str:
+def detect_theme(before: chess.Board, move: chess.Move, best: Evaluation, threat_defense: bool = True) -> str:
     """`before`: posição antes do erro; `move`: o melhor lance; `best`: sua avaliação (brancas)."""
     me = before.turn
     after = before.copy(stack=False)
     after.push(move)
 
-    if is_mate_theme(before, after, best, me):
+    if is_mate_theme(before, after, best, me, threat_defense):
         return "mate"
     if is_fork(after, move, not me):
         return "fork"
@@ -54,12 +54,14 @@ def mates_in_one(board: chess.Board) -> bool:
     return False
 
 
-def is_mate_theme(before: chess.Board, after: chess.Board, best: Evaluation, me: chess.Color) -> bool:
+def is_mate_theme(
+    before: chess.Board, after: chess.Board, best: Evaluation, me: chess.Color, threat_defense: bool = True
+) -> bool:
     # (a) a melhor linha é um mate forçado a favor de quem joga.
     if best.mate is not None and best.mate != 0 and (best.mate > 0) == (me == chess.WHITE):
         return True
     # (b) ameaça de mate: se `me` passasse a vez, o adversário daria mate; o lance acaba com isso.
-    if before.is_check():
+    if not threat_defense or before.is_check():
         return False
     waiting = before.copy(stack=False)
     waiting.push(chess.Move.null())

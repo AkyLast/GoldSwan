@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 
 from app.api.analysis import engine_not_found_error, queue_stopping_error
 from app.api.deps import AnalysisManagerDep, ClassCountManagerDep, ClassRulesDep, PeriodDep, SessionDep, UsernameDep
@@ -70,10 +70,13 @@ def games(
 
 @router.get("/{game_id}")
 def game_detail(
-    game_id: GameId, username: UsernameDep, session: SessionDep, manager: AnalysisManagerDep, rules: ClassRulesDep
+    request: Request, game_id: GameId, username: UsernameDep, session: SessionDep, manager: AnalysisManagerDep,
+    rules: ClassRulesDep,
 ) -> GameDetail:
     queue, completion = manager.queue_states(), manager.completion_states()  # antes de ler o banco
-    return get_game_detail(session, find_game(session, game_id, username), queue, rules, completion)
+    return get_game_detail(
+        session, find_game(session, game_id, username), queue, rules, completion, request.app.state.standing_cache
+    )
 
 
 @router.post("/{game_id}/analysis", status_code=202)
