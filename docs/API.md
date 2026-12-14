@@ -310,6 +310,59 @@ Semanas de 7 dias **terminando na data da última partida** (no ritmo pedido), d
 
 ---
 
+## GET /api/stats/diagnosis
+
+O que está ruim nas últimas partidas analisadas. Sem LLM. Query: `games` (5 a 100, padrão 20), `from`, `to`,
+`time_class` e `today` (só para `practice.done`).
+
+```json
+{
+  "based_on": { "games": 22, "analyzed": 20, "from": "2026-11-20", "to": "2026-12-12" },
+  "items": [
+    {
+      "id": "hanging", "category": "middlegame", "priority": "medium", "severity": 0.35,
+      "occurrences": 7, "out_of": 20, "value": 7, "previous": 4, "move_from": 15, "move_to": 30,
+      "opening_family": null, "color": null,
+      "title": "Peças penduradas", "summary": "…", "what": "…", "why": "…", "do": "…",
+      "action": { "type": "puzzles", "target": { "theme": "hanging", "phase": null, "family": null, "color": null, "game_id": null, "ply": null } },
+      "practice": { "label": "Resolver puzzles de peça pendurada", "done": 3, "goal": 10 }
+    }
+  ],
+  "missed_themes": [ { "theme": "fork", "missed": 6, "allowed": 2 } ]
+}
+```
+
+**Janela:** as últimas `games` partidas analisadas; com `from` ou `to`, as analisadas do período (`games` é
+ignorado). `previous` é o `value` da janela anterior, com o mesmo número de partidas analisadas (`null` se não dá
+para calcular; em `hanging`, também quando a anterior é menor). `based_on.games` conta todas as partidas do
+período, `analyzed` as usadas. Sem partida analisada: `analyzed: 0`, listas vazias.
+
+Um item só aparece quando a condição vale. `items` vem por `severity` (maior primeiro); `priority` é `high` a
+partir de 0,66 e `medium` a partir de 0,33.
+
+| `id` | Condição | `severity` | `value` | `occurrences` / `out_of` |
+|---|---|---|---|---|
+| `hanging` | erro (perda ≥ 10) cuja melhor resposta captura peça de valor ≥ 3 | partidas afetadas / analisadas | partidas afetadas | afetadas / analisadas |
+| `missed_fork` | ≥ 3 garfos perdidos | perdidos / (achados + perdidos) | fração achada | perdidos / (achados + perdidos) |
+| `endgame` | ≥ 5 partidas com final e aproveitamento 5 pontos abaixo do geral | 1 − aproveitamento | aproveitamento nos finais | não vencidas / com final |
+| `low_time` | ≥ 20 lances com menos de 30 s e taxa de erro ≥ 1,5 vez a geral (sem `daily`) | (razão − 1) / 2, teto 1 | taxa de erro com pouco tempo | erros / lances |
+| `left_theory` | família com ≥ 3 partidas e saída própria mediana ≤ 8 (uma, a pior) | (10 − lance) / 10 | lance mediano de saída | saídas próprias / partidas da família |
+| `conversion` | ≥ 5 partidas com chance ≥ 80% e vitória em menos de 75% | 1 − taxa | taxa de vitória | não vencidas / com vantagem |
+
+Frações vão de 0 a 1. O tempo restante de um lance é o `%clk` do lance anterior do próprio usuário (partida sem
+relógio fica fora). `move_from`/`move_to`: faixa central dos lances em que aconteceu (`hanging`, `missed_fork`,
+`left_theory`); nos outros, `null`.
+
+`action.target` traz sempre as seis chaves; só as do tipo vêm preenchidas: `theme` ou `phase` (puzzles),
+`family` e `color` (abertura), `game_id` e `ply` (partida). `practice.done`: puzzles do tema resolvidos em tentativa contada (acerto ou erro) nos últimos 7 dias
+(meta 10); em `low_time`, partidas jogadas nos últimos 7 dias (meta 3); em `left_theory` e `conversion`,
+`done` e `goal` são `null`.
+
+`missed_themes`: por tema, `missed` = erros em que o melhor lance tinha o tema; `allowed` = erros cuja melhor
+resposta do adversário tinha o tema. `other` vem por último.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
 ## GET /api/stats/openings
 
 Uma linha por **abertura e cor**, da mais jogada para a menos jogada.

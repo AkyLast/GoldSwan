@@ -22,6 +22,16 @@ ROTAS = {
         "secoes": ["## GET /api/stats/timeline"],
         "anulaveis": {"weeks[].score", "weeks[].accuracy"},
     },
+    "/api/stats/diagnosis": {
+        "secoes": ["## GET /api/stats/diagnosis"],
+        "anulaveis": {
+            "based_on.from", "based_on.to", "items[].value", "items[].previous", "items[].move_from",
+            "items[].move_to", "items[].opening_family", "items[].color", "items[].practice.done",
+            "items[].practice.goal", "items[].action.target.theme", "items[].action.target.phase",
+            "items[].action.target.family", "items[].action.target.color", "items[].action.target.game_id",
+            "items[].action.target.ply",
+        },
+    },
     "/api/stats/errors": {
         "secoes": ["## GET /api/stats/errors"],
         "anulaveis": {

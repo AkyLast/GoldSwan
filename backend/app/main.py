@@ -24,6 +24,7 @@ from app.services.avaliacoes import EvalCache
 from app.services.chesscom import ChessComClient
 from app.services.contagem_classes import ClassCountManager
 from app.services.comparacao import StandingCache
+from app.services.diagnostico import DiagnosisCache
 from app.services.dicas_resumo import SummaryCache
 from app.services.fila_analise import AnalysisManager
 from app.services.geracao_dicas import TipsManager
@@ -139,6 +140,7 @@ def create_app(
     app.state.tips_manager = tips_manager
     app.state.summary_cache = SummaryCache()
     app.state.standing_cache = StandingCache()
+    app.state.diagnosis_cache = DiagnosisCache()
     app.state.puzzle_params = puzzle_params
     app.state.clock = clock
     app.state.settings = settings

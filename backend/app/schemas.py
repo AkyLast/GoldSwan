@@ -93,6 +93,67 @@ class Timeline(BaseModel):
     weeks: list[TimelineWeek]
 
 
+class BasedOn(BaseModel):
+    games: int
+    analyzed: int
+    date_from: date | None = Field(serialization_alias="from")
+    date_to: date | None = Field(serialization_alias="to")
+
+
+class DiagnosisTarget(BaseModel):
+    theme: str | None = None
+    phase: str | None = None
+    family: str | None = None
+    color: str | None = None
+    game_id: int | None = None
+    ply: int | None = None
+
+
+class DiagnosisAction(BaseModel):
+    type: Literal["puzzles", "opening", "game"]
+    target: DiagnosisTarget
+
+
+class DiagnosisPractice(BaseModel):
+    label: str
+    done: int | None
+    goal: int | None
+
+
+class DiagnosisItem(BaseModel):
+    id: Literal["hanging", "missed_fork", "endgame", "low_time", "left_theory", "conversion"]
+    category: Literal["opening", "middlegame", "endgame", "time"]
+    priority: Literal["high", "medium", "low"]
+    severity: float
+    occurrences: int
+    out_of: int
+    value: float | None
+    previous: float | None
+    move_from: int | None
+    move_to: int | None
+    opening_family: str | None
+    color: str | None
+    title: str
+    summary: str
+    what: str
+    why: str
+    do: str
+    action: DiagnosisAction
+    practice: DiagnosisPractice
+
+
+class MissedTheme(BaseModel):
+    theme: str
+    missed: int
+    allowed: int
+
+
+class Diagnosis(BaseModel):
+    based_on: BasedOn
+    items: list[DiagnosisItem]
+    missed_themes: list[MissedTheme]
+
+
 class OpeningRow(BaseModel):
     name: str
     eco: str | None

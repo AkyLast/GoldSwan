@@ -139,6 +139,7 @@ LEITURAS = {
     "resumo": ("/api/stats/summary", {}, lambda c: c["total"] == 1),
     "aberturas": ("/api/stats/openings", {}, lambda c: c["openings"]),
     "serie": ("/api/stats/timeline", {}, lambda c: c["weeks"][-1]["games"] == 1),
+    "diagnostico": ("/api/stats/diagnosis", {}, lambda c: c["based_on"]["analyzed"] == 1),
     "erros": ("/api/stats/errors", {}, lambda c: c["overall"]["blunders"]["count"] == 1),
     "piores": ("/api/stats/worst-moves", {"limit": 5}, lambda c: c["moves"][0]["fen_before"] == MATE_FEN),
     "indice": ("/api/openings/index", {}, lambda c: c),

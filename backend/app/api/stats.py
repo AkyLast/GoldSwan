@@ -1,11 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
-from app.api.deps import PeriodDep, SessionDep, UsernameDep
+from app.api.deps import PeriodDep, SessionDep, TodayDep, UsernameDep
 from app.schemas import (
     Classification,
     Color,
+    Diagnosis,
     ErrorSummary,
     GroupBy,
     OpeningList,
@@ -15,6 +16,7 @@ from app.schemas import (
     Timeline,
     WorstMoveList,
 )
+from app.services.diagnostico import with_practice
 from app.services.estatisticas import Filters, get_openings, get_summary, get_timeline
 from app.services.estatisticas_erros import get_error_summary, get_worst_moves
 
@@ -41,6 +43,21 @@ def timeline(
     time_class: TimeClass | None = None,
 ) -> Timeline:
     return get_timeline(session, Filters(username, time_class=time_class), weeks)
+
+
+@router.get("/diagnosis")
+def diagnosis(
+    request: Request,
+    username: UsernameDep,
+    session: SessionDep,
+    dates: PeriodDep,
+    today: TodayDep,
+    games: Annotated[int, Query(ge=5, le=100)] = 20,
+    time_class: TimeClass | None = None,
+) -> Diagnosis:
+    cache = request.app.state.diagnosis_cache
+    built = cache.get(session, Filters(username, time_class=time_class), games, *dates)
+    return with_practice(session, username, today, built)
 
 
 @router.get("/openings")
