@@ -32,6 +32,16 @@ ROTAS = {
             "items[].action.target.ply",
         },
     },
+    "/api/training/themes": {
+        "secoes": ["## GET /api/training/themes"],
+        "anulaveis": {"themes[].accuracy", "themes[].rating"},
+    },
+    "/api/training/journey": {
+        "secoes": ["## GET /api/training/journey"],
+        "anulaveis": {
+            "nodes[].puzzle_id", "daily.puzzle_id", "daily.theme", "daily.phase", "daily.difficulty",
+        },
+    },
     "/api/stats/errors": {
         "secoes": ["## GET /api/stats/errors"],
         "anulaveis": {

@@ -152,6 +152,8 @@ LEITURAS = {
     "fila": ("/api/training/queue", {}, lambda c: c),
     "mapa": ("/api/training/map", {}, lambda c: c),
     "treino": ("/api/training/stats", {}, lambda c: c),
+    "temas": ("/api/training/themes", {}, lambda c: len(c["themes"]) == 6),
+    "jornada": ("/api/training/journey", {}, lambda c: c["total"] == 1),
     "dicas-estado": ("/api/tips/status", {}, lambda c: c["api_key_set"]),
     "dicas-resumo": ("/api/tips/summary", {}, lambda c: not c["empty"]),
     "dicas": ("/api/tips", {}, lambda c: c["tips"] == []),

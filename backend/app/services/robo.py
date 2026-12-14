@@ -107,7 +107,7 @@ def choose_move(engine, board: chess.Board, level: int | str, seed: int | None) 
         return engine.play_limited(board, level, LIMITED_SECONDS)
     strength = strength_of(level)
     lines = engine.search(board, strength.depth, strength.lines, SEARCH_SECONDS, StopFlag())
-    dice = random.Random(None if seed is None else f"{seed}:{board.ply()}")
+    dice = random.Random(None if seed is None else f"{seed}:{board.ply()}")  # noqa: S311
     return humanized(board, lines, level, strength, dice)
 
 
