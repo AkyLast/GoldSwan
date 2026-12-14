@@ -55,6 +55,26 @@ def test_rota_do_robo_reproduz_com_semente_e_nao_grava(tmp_path):
     assert saved == 0
 
 
+class MuteEngine:
+    def search(self, *args, **kwargs):
+        return []
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("level", ["max", 500])
+def test_motor_sem_linha_vira_503_e_booleano_nao_e_nivel(tmp_path, level):
+    app = build_app(tmp_path, bot_engine_factory=MuteEngine)
+    body = {"moves": [], "level": level, "color": "white"}
+    with TestClient(app) as client:
+        mute = client.post("/api/bot/move", json=body)
+        boolean = client.post("/api/bot/move", json=body | {"level": True})
+
+    assert (mute.status_code, mute.json()["error"]["code"]) == (503, "engine_failed")
+    assert (boolean.status_code, boolean.json()["error"]["code"]) == (422, "invalid_parameter")
+
+
 @pytest.mark.skipif(STOCKFISH_BIN is None, reason="Stockfish não instalado")
 def test_nivel_400_perde_mais_que_a_forca_maxima():
     engine = StockfishEngine(STOCKFISH_BIN, 10)

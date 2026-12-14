@@ -36,6 +36,8 @@ def test_limpar_apaga_so_o_cache_e_recusa_outra_origem(tmp_path):
     app.state.eval_cache.store(chess.Board().epd(), "Falso", 10, [line])
     client = TestClient(app)
     before = counts(app)
+    app.state.eval_cache.counters.hit()
+    app.state.eval_cache.counters.miss()
 
     refused = client.delete("/api/engine/cache", headers={"Origin": "http://exemplo.invalid"})
     after_refusal = counts(app)
@@ -47,4 +49,5 @@ def test_limpar_apaga_so_o_cache_e_recusa_outra_origem(tmp_path):
     assert before["position_evals"] == 1 and removed.json() == {"removed": 1}
     assert after == before | {"position_evals": 0}
     assert app.state.eval_cache.rows_snapshot() == 0
+    assert (app.state.eval_cache.counters.hits, app.state.eval_cache.counters.misses) == (0, 0)
     assert again.json() == {"removed": 0}

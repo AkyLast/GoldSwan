@@ -100,13 +100,20 @@ def humanized(board: chess.Board, lines: list[SearchLine], level: int, strength:
     return dice.choices(candidates, weights)[0].pv[0]
 
 
+def searched(engine, board: chess.Board, depth: int, count: int) -> list[SearchLine]:
+    lines = engine.search(board, depth, count, SEARCH_SECONDS, StopFlag())
+    if not lines:
+        raise EngineCrashed("o motor não devolveu lance")
+    return lines
+
+
 def choose_move(engine, board: chess.Board, level: int | str, seed: int | None) -> chess.Move:
     if level == "max":
-        return engine.search(board, MAX_DEPTH, 1, SEARCH_SECONDS, StopFlag())[0].pv[0]
+        return searched(engine, board, MAX_DEPTH, 1)[0].pv[0]
     if level >= ENGINE_ELO_FROM:
         return engine.play_limited(board, level, LIMITED_SECONDS)
     strength = strength_of(level)
-    lines = engine.search(board, strength.depth, strength.lines, SEARCH_SECONDS, StopFlag())
+    lines = searched(engine, board, strength.depth, strength.lines)
     dice = random.Random(None if seed is None else f"{seed}:{board.ply()}")  # noqa: S311
     return humanized(board, lines, level, strength, dice)
 

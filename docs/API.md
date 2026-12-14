@@ -1892,6 +1892,8 @@ puzzles, tentativas, repertório e dicas ficam. Elas voltam a ser calculadas qua
 { "removed": 1240 }
 ```
 
+Também zera os contadores `hits` e `misses` de `GET /engine/status`.
+
 Como as outras rotas que alteram dados, recusa origem ou `Host` de fora (`403`).
 
 ## POST /api/bot/move
@@ -1910,8 +1912,11 @@ Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada p
 ```
 
 **Força:** de 1320 para cima, o limite de força do próprio Stockfish; abaixo, sorteio entre os melhores lances, com
-chance de ignorar capturas e peças atacadas (quanto menor o nível, mais); `max`, força total. `seed` repete o lance
-abaixo de 1320 e em `max`; **de 1320 a 3190 o Stockfish sorteia por conta própria e o `seed` não vale.**
+chance de ignorar capturas e peças atacadas (quanto menor o nível, mais); `max`, força total.
+
+**`seed` só reproduz o lance abaixo de 1320.** De 1320 a 3190 o limite de força do Stockfish (`UCI_LimitStrength`)
+não é determinístico: o motor sorteia por conta própria e o `seed` não vale. Em `max` não há sorteio e o `seed` é
+ignorado; o lance costuma se repetir, mas pode mudar quando a busca é cortada pelo limite de tempo.
 
 O robô usa um processo de motor separado, fechado após 5 minutos parado.
 

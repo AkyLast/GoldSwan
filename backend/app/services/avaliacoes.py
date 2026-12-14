@@ -84,6 +84,10 @@ class CacheCounters:
         with self._lock:
             self.misses += 1
 
+    def reset(self) -> None:
+        with self._lock:
+            self.hits = self.misses = 0
+
 
 class EvalCache:
     def __init__(
@@ -163,6 +167,7 @@ class EvalCache:
             with self._session_factory.begin() as session:
                 removed = session.execute(delete(PositionEval)).rowcount
             self._rows = 0
+        self.counters.reset()
         return removed
 
     def store(self, epd: str, engine_version: str, depth: int, lines: list[NewLine]) -> bool:

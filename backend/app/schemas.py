@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 Color = Literal["white", "black"]
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
@@ -1361,7 +1361,7 @@ class DeepAnalysisFinished(DeepAnalysis):
 class BotMoveRequest(BaseModel):
     start_fen: str | None = Field(default=None, max_length=100)
     moves: list[Annotated[str, Field(max_length=5)]] = Field(max_length=1000)
-    level: int | str
+    level: StrictInt | str
     color: Literal["white", "black"]
     seed: int | None = None
 
