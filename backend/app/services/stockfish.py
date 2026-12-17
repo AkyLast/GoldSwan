@@ -19,6 +19,7 @@ from typing import Protocol
 import chess
 import chess.engine
 
+from app.logging_setup import _hide
 from app.services.classificador import Evaluation
 
 logger = logging.getLogger(__name__)
@@ -182,7 +183,9 @@ class IterationBuilder:
 
 def _on_engine_loop_error(loop: asyncio.AbstractEventLoop, context: dict) -> None:
     error = context.get("exception")
-    logger.warning("Erro na comunicação com o motor (%s)", type(error).__name__)
+    logger.warning("Erro na comunicação com o motor (%s): %s", type(error).__name__, _hide(str(context.get("message", ""))))
+    if not isinstance(error, chess.engine.EngineError):
+        return
     analysis = getattr(getattr(context.get("protocol"), "command", None), "analysis", None)
     if analysis is not None:
         with contextlib.suppress(asyncio.InvalidStateError):
