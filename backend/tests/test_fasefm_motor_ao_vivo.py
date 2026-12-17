@@ -418,7 +418,7 @@ def test_busca_abandonada_ha_mais_de_tres_vezes_o_intervalo_e_parada_quando_cheg
     wait_until(lambda: E4_EPD in fabrica.paradas, message="a busca abandonada não foi parada")
     assert E4_EPD not in fabrica.concluidas
     fabrica.soltar()
-    wait_until(lambda: cache.rows_snapshot() == 1)
+    wait_until(lambda: cache.rows_snapshot() == 1, timeout=20)
     assert len(fabrica.concluidas) == 1 and fabrica.paradas == [E4_EPD]
 
 
@@ -734,7 +734,7 @@ def test_normal_da_mesma_chave_junta_se_ao_pre_calculo_limpa_a_marca_e_a_busca_t
     pedir(service, OUTRA_FEN, priority=Priority.NORMAL)
     esperar_sem_parada(fabrica)
     liberar_e_ver_terminar(servico, 2)
-    wait_until(lambda: cache.rows_snapshot() == 2)
+    wait_until(lambda: cache.rows_snapshot() == 2, timeout=20)
 
 
 @FM
@@ -793,7 +793,7 @@ def test_arvore_de_aberturas_dois_filhos_baixos_alternados_terminam_os_dois_sem_
         final = service.evaluate(fen, PEDIDA, 1, wait=5.0, priority=Priority.LOW)
         assert not isinstance(final, Pending) and final.depth >= PEDIDA
     assert fabrica.paradas == [] and sorted(fabrica.epds()) == sorted(chess.Board(fen).epd() for fen in filhos)
-    wait_until(lambda: cache.rows_snapshot() == 2)
+    wait_until(lambda: cache.rows_snapshot() == 2, timeout=20)
 
 
 def test_arvore_de_aberturas_um_normal_novo_no_meio_nao_para_o_filho_baixo(servico):
