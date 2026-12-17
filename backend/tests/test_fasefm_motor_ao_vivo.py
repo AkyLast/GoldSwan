@@ -654,15 +654,44 @@ def test_tarefa_de_submit_nunca_e_parada_por_abandono(servico, prazo):
 
 def iniciar_baixa(servico):
     service, fabrica, relogio, cache = servico
-    pendente = pedir(service, E4_FEN, priority=Priority.LOW)
+    pendente = pedir(service, E4_FEN, priority=Priority.LOW, prefetch=True)
     assert isinstance(pendente, Pending)
     fabrica.wait_calls(1)
     return pendente
 
 
+def iniciar_dois(servico2, prefetch):
+    service, fabrica, relogio, _ = servico2
+    normal = pedir(service, E4_FEN)
+    especulativo = pedir(service, OUTRA_FEN, priority=Priority.LOW, prefetch=prefetch)
+    fabrica.wait_calls(2)
+    return normal, especulativo
+
+
+@pytest.fixture
+def servico2(tmp_path):
+    relogio = FakeClock()
+    fabrica = FabricaEmPassos()
+    service, _, cache = make_service(tmp_path, fabrica, clock=relogio, workers=2)
+    try:
+        yield service, fabrica, relogio, cache
+    finally:
+        fabrica.soltar()
+        service.shutdown()
+
+
 @FM
-@pytest.mark.parametrize("prioridade", [Priority.NORMAL, Priority.HIGH, Priority.LOW], ids=["normal", "alta", "outra baixa"])
-def test_pre_calculo_baixo_sem_consulta_e_parado_na_hora_por_pedido_de_outra_chave(servico, prioridade):
+def test_pedido_prefetch_marca_o_trabalho_como_especulativo_e_o_normal_comum_nao(servico):
+    service, fabrica, relogio, _ = servico
+    marcado = pedir(service, E4_FEN, priority=Priority.LOW, prefetch=True)
+    comum = pedir(service, OUTRA_FEN, priority=Priority.LOW)
+    normal = pedir(service, posicao(1))
+    assert marcado.job.speculative is True and comum.job.speculative is False and normal.job.speculative is False
+
+
+@FM
+@pytest.mark.parametrize("prioridade", [Priority.NORMAL, Priority.HIGH], ids=["normal", "alta"])
+def test_pre_calculo_sem_consulta_e_parado_na_hora_quando_um_normal_ou_alto_de_outra_chave_e_criado(servico, prioridade):
     service, fabrica, relogio, _ = servico
     iniciar_baixa(servico)
     pedir(service, OUTRA_FEN, priority=prioridade)
@@ -670,30 +699,124 @@ def test_pre_calculo_baixo_sem_consulta_e_parado_na_hora_por_pedido_de_outra_cha
     assert relogio.now == 1000.0
 
 
-def test_pedido_normal_consultado_nao_e_parado_por_pedido_baixo_de_outra_chave(servico):
-    service, fabrica, relogio, _ = servico
-    iniciar_x(servico)
-    pedir(service, OUTRA_FEN, priority=Priority.LOW)
+@FM
+@pytest.mark.parametrize("prefetch", [True, False], ids=["prefetch", "baixo comum"])
+def test_pre_calculo_nao_e_parado_por_um_baixo_criado_depois_nem_com_o_relogio_andando(servico2, prefetch):
+    service, fabrica, relogio, _ = servico2
+    normal, especulativo = iniciar_dois(servico2, True)
+    relogio.advance(10.0)
+    pedir(service, posicao(1), priority=Priority.LOW, prefetch=prefetch)
     esperar_sem_parada(fabrica)
-    liberar_e_ver_terminar(servico, 2)
+    assert especulativo.job.speculative is True and normal.job.state == "running"
 
 
-def test_pedido_da_mesma_chave_junta_se_ao_pre_calculo_que_vira_normal_e_nao_e_parado(servico):
-    service, fabrica, relogio, _ = servico
+@FM
+def test_pre_calculo_nao_e_parado_por_normal_de_outra_chave_que_apenas_se_junta_a_um_trabalho_existente(servico2):
+    service, fabrica, relogio, _ = servico2
+    normal, especulativo = iniciar_dois(servico2, True)
+    juntou = pedir(service, E4_FEN)
+    assert isinstance(juntou, Pending) and juntou.job is normal.job
+    esperar_sem_parada(fabrica)
+    assert especulativo.job.speculative is True
+    pedir(service, posicao(1))
+    wait_until(lambda: chess.Board(OUTRA_FEN).epd() in fabrica.paradas)
+    assert E4_EPD not in fabrica.paradas
+
+
+@FM
+def test_normal_da_mesma_chave_junta_se_ao_pre_calculo_limpa_a_marca_e_a_busca_termina(servico):
+    service, fabrica, relogio, cache = servico
     pendente = iniciar_baixa(servico)
-    assert pendente.job.priority == Priority.LOW
+    assert pendente.job.priority == Priority.LOW and pendente.job.speculative is True
     juntou = pedir(service, E4_FEN, priority=Priority.NORMAL)
-    assert isinstance(juntou, Pending) and juntou.job is pendente.job and pendente.job.priority == Priority.NORMAL
+    assert isinstance(juntou, Pending) and juntou.job is pendente.job
+    assert pendente.job.priority == Priority.NORMAL and pendente.job.speculative is False
     pedir(service, OUTRA_FEN, priority=Priority.NORMAL)
     esperar_sem_parada(fabrica)
     liberar_e_ver_terminar(servico, 2)
+    wait_until(lambda: cache.rows_snapshot() == 2)
 
 
-def test_pre_calculo_baixo_com_alguem_esperando_dentro_do_wait_nao_e_parado(servico):
+@FM
+def test_baixo_comum_da_mesma_chave_tambem_limpa_a_marca_e_prefetch_nao_marca_trabalho_existente(servico2):
+    service, fabrica, relogio, _ = servico2
+    normal, especulativo = iniciar_dois(servico2, True)
+    pedir(service, OUTRA_FEN, priority=Priority.LOW)
+    assert especulativo.job.speculative is False
+    pedir(service, E4_FEN, priority=Priority.LOW, prefetch=True)
+    assert normal.job.speculative is False
+    pedir(service, posicao(1))
+    esperar_sem_parada(fabrica)
+    liberar_e_ver_terminar(servico2, 3)
+
+
+@FM
+def test_baixo_sem_marca_nunca_e_parado_nem_por_normal_novo_nem_por_abandono(servico):
+    service, fabrica, relogio, _ = servico
+    pendente = pedir(service, E4_FEN, priority=Priority.LOW)
+    fabrica.wait_calls(1)
+    relogio.advance(LIMIAR + 5.0)
+    pedir(service, OUTRA_FEN, priority=Priority.NORMAL)
+    pedir(service, posicao(1), priority=Priority.HIGH)
+    esperar_sem_parada(fabrica)
+    assert pendente.job.speculative is False
+    liberar_e_ver_terminar(servico, 3)
+
+
+@FM
+def test_abandono_so_e_decidido_na_criacao_de_trabalho_novo_nunca_ao_juntar_se_a_um_existente(servico2):
+    service, fabrica, relogio, _ = servico2
+    abandonado = pedir(service, E4_FEN)
+    outro = pedir(service, OUTRA_FEN)
+    fabrica.wait_calls(2)
+    relogio.advance(LIMIAR + 0.5)
+    pedir(service, OUTRA_FEN)
+    pedir(service, OUTRA_FEN, priority=Priority.HIGH)
+    esperar_sem_parada(fabrica)
+    assert abandonado.job.state == "running" and outro.job.state == "running"
+    pedir(service, posicao(1))
+    wait_until(lambda: E4_EPD in fabrica.paradas)
+    assert chess.Board(OUTRA_FEN).epd() not in fabrica.paradas
+
+
+def test_arvore_de_aberturas_dois_filhos_baixos_alternados_terminam_os_dois_sem_recriar(servico):
+    service, fabrica, relogio, cache = servico
+    filhos = [E4_FEN, OUTRA_FEN]
+    for _ in range(6):
+        with service.batch():
+            for fen in filhos:
+                service.evaluate(fen, PEDIDA, 1, wait=0, priority=Priority.LOW)
+        relogio.advance(0.6)
+    assert fabrica.paradas == []
+    fabrica.soltar()
+    for fen in filhos:
+        final = service.evaluate(fen, PEDIDA, 1, wait=5.0, priority=Priority.LOW)
+        assert not isinstance(final, Pending) and final.depth >= PEDIDA
+    assert fabrica.paradas == [] and sorted(fabrica.epds()) == sorted(chess.Board(fen).epd() for fen in filhos)
+    wait_until(lambda: cache.rows_snapshot() == 2)
+
+
+def test_arvore_de_aberturas_um_normal_novo_no_meio_nao_para_o_filho_baixo(servico):
+    service, fabrica, relogio, _ = servico
+    with service.batch():
+        service.evaluate(E4_FEN, PEDIDA, 1, wait=0, priority=Priority.LOW)
+        service.evaluate(OUTRA_FEN, PEDIDA, 1, wait=0, priority=Priority.LOW)
+    fabrica.wait_calls(1)
+    relogio.advance(LIMIAR + 3.0)
+    pedir(service, posicao(1))
+    esperar_sem_parada(fabrica)
+    fabrica.soltar()
+    wait_until(lambda: len(fabrica.concluidas) == 3, timeout=10)
+    assert fabrica.paradas == []
+
+
+@FM
+def test_pre_calculo_com_alguem_esperando_dentro_do_wait_nao_e_parado(servico):
     service, fabrica, relogio, _ = servico
     resultado = {}
     thread = threading.Thread(
-        target=lambda: resultado.setdefault("valor", pedir(service, E4_FEN, priority=Priority.LOW, wait=5.0)), daemon=True,
+        target=lambda: resultado.setdefault("valor", pedir(service, E4_FEN, priority=Priority.LOW, prefetch=True, wait=5.0)),
+        daemon=True,
     )
     thread.start()
     fabrica.wait_calls(1)
@@ -714,6 +837,56 @@ def test_pre_calculo_parado_nao_grava_nada_no_cache_e_a_posicao_pedida_completa(
     fabrica.soltar()
     final = pedir(service, OUTRA_FEN, wait=5.0)
     assert not isinstance(final, Pending) and cache.rows_snapshot() == 1 and fabrica.paradas == [E4_EPD]
+
+
+@FM
+@pytest.mark.parametrize(
+    "parametros", [{"prefetch": "true"}, {"prefetch": "true", "priority": "normal"}, {"prefetch": "talvez"}],
+    ids=["padrão normal", "normal explícito", "valor inválido"],
+)
+def test_prefetch_sem_prioridade_baixa_ou_invalido_da_422_invalid_parameter_sem_tocar_o_motor(api, parametros):
+    client, fabrica = api
+    resposta = client.get("/api/engine/eval", params={"fen": E4_FEN, "depth": PEDIDA, "wait_ms": 0, **parametros})
+    assert resposta.status_code == 422 and resposta.json()["error"]["code"] == "invalid_parameter"
+    assert fabrica.calls == []
+
+
+@pytest.mark.parametrize(
+    "parametros",
+    [{"prefetch": "true", "priority": "low"}, {"prefetch": "false"}, {"prefetch": "false", "priority": "low"}, {"priority": "low"}],
+)
+def test_prefetch_com_prioridade_baixa_ou_desligado_continua_respondendo_pending(api, parametros):
+    client, fabrica = api
+    resposta = client.get("/api/engine/eval", params={"fen": E4_FEN, "depth": PEDIDA, "wait_ms": 0, **parametros})
+    assert resposta.status_code == 200 and resposta.json()["status"] == "pending"
+
+
+@FM
+def test_rota_com_prefetch_marca_e_o_pedido_normal_seguinte_para_a_busca_na_hora(api):
+    client, fabrica = api
+    consultar(client, priority="low", prefetch="true")
+    fabrica.wait_calls(1)
+    consultar(client, fen=OUTRA_FEN)
+    wait_until(lambda: E4_EPD in fabrica.paradas, message="o pré-cálculo deveria parar na hora")
+
+
+def test_rota_baixo_publico_sem_prefetch_nao_e_parado_por_pedido_normal(api):
+    client, fabrica = api
+    consultar(client, priority="low")
+    fabrica.wait_calls(1)
+    consultar(client, fen=OUTRA_FEN)
+    assert fabrica.aguardar_nada_parado() == []
+
+
+@FM
+def test_ready_truncado_traz_a_profundidade_minima_das_linhas_em_cada_linha(api):
+    client, fabrica = api
+    fabrica.soltar()
+    fabrica.finais = [13, 11, 12]
+    pronto = consultar(client, wait_ms=3000, multipv=3)
+    assert pronto["status"] == "ready" and pronto["truncated"] is True and pronto["depth"] == 11
+    assert [linha["depth"] for linha in pronto["lines"]] == [11, 11, 11]
+    assert pronto["complete"] is True
 
 
 def test_motor_antigo_sem_publish_serve_lances_escolhidos_e_tarefas_de_submit(tmp_path):

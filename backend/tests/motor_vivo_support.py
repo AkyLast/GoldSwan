@@ -44,6 +44,8 @@ class PassoABusca:
                 time.sleep(0.005)
         with fabrica.lock:
             fabrica.concluidas.append(epd)
+        if fabrica.finais:
+            linhas = [SearchLine(linha.evaluation, linha.pv, fundo) for linha, fundo in zip(linhas, fabrica.finais, strict=False)]
         return linhas
 
     def linhas(self, board, fundo, multipv, root_moves):
@@ -91,6 +93,7 @@ class FabricaEmPassos(FakeEngines):
         self.publicadores = []
         self.segurar_final = False
         self.pausa = 0.0
+        self.finais = None
         self.liberou_final = threading.Event()
         self.cai_na_tentativa = 0
         self.queda = threading.Event()
