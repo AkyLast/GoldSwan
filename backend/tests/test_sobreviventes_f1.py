@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta
 
+import chess
 import pytest
 
 from app.db.models import TrainingProgress
 from app.services.revisao import better_than
+from app.services.robo import replay_game
 from tests.dicas_support import add_game
 from tests.puzzle_support import TODAY, build_app
 from tests.test_diagnostico import game, scanned
@@ -155,3 +157,10 @@ def test_trilha_de_um_so_puzzle_fecha_no_primeiro_acerto(tmp_path):
         attempt(client, puzzle_id, move=CERTO)
         assert trilha(client)["status"] == "done"
     assert isinstance(progress(app, puzzle_id), TrainingProgress)
+
+
+@pytest.mark.parametrize("lance,rei,torre", [("e1g1", chess.G1, chess.F1), ("e1h1", chess.G1, chess.F1), ("e1c1", chess.C1, chess.D1), ("e1a1", chess.C1, chess.D1)])
+def test_comportamento_atual_do_robo_aceita_o_rei_sobre_a_torre_como_roque(lance, rei, torre):
+    tabuleiro = replay_game(chess.Board("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1"), [lance], "black")
+    assert tabuleiro.king(chess.WHITE) == rei
+    assert tabuleiro.piece_at(torre) == chess.Piece(chess.ROOK, chess.WHITE)
