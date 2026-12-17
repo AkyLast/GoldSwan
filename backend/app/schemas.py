@@ -369,6 +369,17 @@ class EvaluationOut(BaseModel):
     mate: int | None
 
 
+HighlightKind = Literal["mate", "fork", "skewer", "pin", "hanging", "rook_seventh", "queen_sacrifice"]
+BadgeKind = Literal[MoveClass, "book", HighlightKind]
+BadgeFallback = Literal[MoveClass, "book"]
+
+
+class MoveBadge(BaseModel):
+    kind: BadgeKind
+    square: str
+    fallback: BadgeFallback | None
+
+
 class MoveEffect(BaseModel):
     kind: Literal["capture", "mate", "fork"]
     from_square: str = Field(serialization_alias="from")
@@ -403,6 +414,7 @@ class GameMove(BaseModel):
     in_book: bool = False
     comment: str | None = None
     effects: list[MoveEffect] = Field(default_factory=list)
+    badge: MoveBadge | None = None
 
 
 class ClassRulesOut(BaseModel):
@@ -431,9 +443,6 @@ class Review(BaseModel):
     counts: ReviewCounts | None
     book: BookCounts
     counts_off_book: ReviewCounts | None
-
-
-HighlightKind = Literal["mate", "fork", "skewer", "pin", "hanging", "rook_seventh", "queen_sacrifice"]
 
 
 class Highlight(BaseModel):

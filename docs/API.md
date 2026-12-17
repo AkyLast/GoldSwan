@@ -3498,7 +3498,8 @@ Compatibilidade: `classification`, `errors`, `win_chance_*`, `best`, `eval_*` e 
       "ply": 27,
       "in_book": false,
       "comment": "Esse lance permite Nxe5, que captura a dama em e5.",
-      "effects": [ { "kind": "capture", "from": "c6", "to": "e5" } ]
+      "effects": [ { "kind": "capture", "from": "c6", "to": "e5" } ],
+      "badge": { "kind": "fork", "square": "e5", "fallback": "best" }
     }
   ],
   "insights": {
@@ -3538,6 +3539,30 @@ dessas peças (diz qual e a casa); senão, "O melhor lance era X.". Sem melhor l
 **Efeitos (`effects`).** Desenho da melhor resposta ao lance com erro: `capture` (captura, inclusive de peão),
 `mate` (a resposta dá xeque-mate) e `fork` (a peça da resposta passa a atacar dois alvos; não vem junto de `mate`).
 `from` e `to` são as casas da resposta. Lista vazia nos demais lances.
+
+**Selo do lance (`badge`).** O ícone final do lance **jogado**, já escolhido pelo servidor; o front não refaz a regra.
+`null` quando não há o que mostrar (sem classe, fora do livro e sem mate). Não confundir com `effects`, que é o que o
+adversário ganha **depois** de um erro e desenha a seta.
+
+| Campo | Significado |
+|---|---|
+| `kind` | `brilliant`, `great`, `best`, `excellent`, `good`, `inaccuracy`, `missed_opportunity`, `mistake`, `blunder` (as nove classes), `book` ou um especial: `mate`, `fork`, `skewer`, `pin`, `hanging`, `queen_sacrifice`, `rook_seventh` (17 valores) |
+| `square` | casa de destino do lance (`uci[2:4]`): no roque, a casa final do rei; na promoção, a casa da promoção; no en passant, a casa do peão que captura |
+| `fallback` | o selo a desenhar quando o front não tem ícone para `kind`: `book` se o lance é de livro, senão a classe (`move_class`), senão `null`. É `null` quando `kind` já é uma classe ou `book` (o próprio `kind` é o selo final). Valores: as nove classes ou `book` (10) |
+
+Prioridade, aplicada no servidor: (1) especial; (2) `book` (`in_book`); (3) a classe; (4) `null`. Regras do especial:
+
+- `mate`: o lance dá xeque-mate. Vale sempre, também em partida sem análise e em lance ruim.
+- `fork`: a peça movida ataca dois alvos **e** não perde material se capturada (cada captura legal no destino é
+  trocada até o fim sem ganho para o adversário; atacante cravado não conta). Só em lance de classe `brilliant`,
+  `great`, `best`, `excellent` ou `good`: nunca em `inaccuracy`, `missed_opportunity`, `mistake` ou `blunder`, e
+  nunca sem `move_class` (partida sem análise ou de versão 1: só `mate` e `book`).
+- Nos lances que estão em `insights.highlights`, `kind` é o `kind` do destaque (inclusive `skewer`, `pin`, `hanging`,
+  `queen_sacrifice` e `rook_seventh`) e `square` é o destino do lance, para a lista "Desta partida" e o tabuleiro
+  dizerem o mesmo. Fora da lista só `mate` e `fork` têm regra própria, então o tabuleiro pode ter ícone em lance que
+  a lista não traz (a lista tem teto de 8 e pula captura óbvia), o `mate` da lista é o forçado e o de fora é o
+  xeque-mate dado, e o `hanging` da lista inclui salvar a própria peça.
+- O front só tem arquivo de ícone para `mate` e `fork`: nos demais especiais desenha o ícone de `fallback`.
 
 **`insights`** é `null` quando `review.available` é falso.
 

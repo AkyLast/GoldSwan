@@ -462,6 +462,7 @@ def test_detalhe_nao_analisada(tmp_path):
             "in_book": False,
             "comment": None,
             "effects": [],
+            "badge": None,
         }
         assert moves[1]["by_user"] is False
         assert moves[2]["by_user"] is True
@@ -612,7 +613,7 @@ def test_analisar_partida_preenche_cada_linha_da_tabela(tmp_path):
                 "win_chance_before", "win_chance_after", "win_chance_loss",
                 "classification", "user_win_chance_after", "move_class", "is_sacrifice", "sacrifice_value",
                 "eval_second", "second_margin", "only_move",
-                "in_book", "comment", "effects",
+                "in_book", "comment", "effects", "badge",
             }
             assert m["eval_before"] == {"cp": 20, "mate": None}
             assert m["eval_after"] == {"cp": 20, "mate": None}

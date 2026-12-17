@@ -50,7 +50,7 @@ from app.services.comparacao import StandingCache
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
 from app.services.indice import INDEX_VERSION
-from app.services.revisao import annotate, insights
+from app.services.revisao import add_badges, annotate, insights
 
 PGN_TAIL = 400
 PGN_COMMENT = re.compile(r"\{[^}]*\}")
@@ -237,6 +237,7 @@ def get_game_detail(
     if review.available:
         others = (standing_cache or StandingCache()).others(session, game.username, game.id)
         summary = insights(moves, boards, analyzed, game.color, accuracy.user, others)
+    add_badges(moves, boards, summary.highlights if summary else [])
     return GameDetail(
         game=item.model_copy(update={"accuracy": accuracy}),
         engine=engine,

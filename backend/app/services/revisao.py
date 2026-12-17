@@ -7,6 +7,7 @@ from app.schemas import (
     GameMove,
     Highlight,
     Insights,
+    MoveBadge,
     MoveEffect,
     PhaseGrades,
     SideGrades,
@@ -16,12 +17,14 @@ from app.schemas import (
 )
 from app.services.classes import is_obvious_capture
 from app.services.classificador import PHASES, THRESHOLDS, Evaluation
+from app.services.sacrificio import exchange_gain
 from app.services.temas import detect_theme, is_fork
 
 BOOK_MAX_LOSS = THRESHOLDS["mistake"]
 HIGHLIGHT_MAX_LOSS = 2
 MAX_HIGHLIGHTS = 8
 QUEEN_SACRIFICE_VALUE = 9
+SPECIAL_BADGE_CLASSES = ("brilliant", "great", "best", "excellent", "good")
 AVERAGE_BAND = 5
 MIN_COMPARABLE_GAMES = 10
 HIGHER_IS_BETTER = {"accuracy": True, "opening": False, "middlegame": False, "endgame": False, "blunders": False}
@@ -101,6 +104,40 @@ def annotate(
         if item.classification is not None:
             item.comment = comment_for(moves, boards, index)
             item.effects = effects_for(moves, boards, index)
+
+
+def is_safe_fork(after: chess.Board, move: chess.Move) -> bool:
+    opponent = after.turn
+    if not is_fork(after, move, opponent):
+        return False
+    return all(
+        exchange_gain(after, move.to_square, opponent, capture.from_square) == 0
+        for capture in after.legal_moves
+        if capture.to_square == move.to_square
+    )
+
+
+def special_kind(item: GameMove, move: chess.Move, after: chess.Board) -> str | None:
+    if after.is_checkmate():
+        return "mate"
+    if item.move_class in SPECIAL_BADGE_CLASSES and is_safe_fork(after, move):
+        return "fork"
+    return None
+
+
+def add_badges(moves: list[GameMove], boards: list[chess.Board], found: list[Highlight]) -> None:
+    listed = {highlight.ply: highlight.kind for highlight in found}
+    for item, board in zip(moves, boards, strict=True):
+        move = chess.Move.from_uci(item.uci)
+        after = board.copy(stack=False)
+        after.push(move)
+        kind = listed.get(item.ply) or special_kind(item, move, after)
+        base = "book" if item.in_book else item.move_class
+        fallback = base
+        if kind is None:
+            kind, fallback = base, None
+        if kind is not None:
+            item.badge = MoveBadge(kind=kind, square=item.uci[2:4], fallback=fallback)
 
 
 def arrives_on_seventh(board: chess.Board, move: chess.Move) -> bool:
