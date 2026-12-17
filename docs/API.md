@@ -3034,6 +3034,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `multipv` | inteiro de 1 a 5 | 1 |
 | `wait_ms` | inteiro de 0 a 5000: quanto a chamada pode esperar pela busca | 1500 |
 | `priority` | `normal` ou `low` (a barra usa `normal`; avaliar muitos lances filhos de uma vez usa `low`) | `normal` |
+| `prefetch` | booleano; marca o pedido como **pré-cálculo descartável** (a posição que o usuário provavelmente verá a seguir). **Só vale com `priority=low`**: com `normal`, `422 invalid_parameter` | `false` |
 
 `GET /api/engine/eval?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20e3%200%201&depth=14&multipv=3`
 
@@ -3052,9 +3053,11 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
   "source": "engine",
   "engine": "Stockfish 16",
   "terminal": null,
+  "complete": true,
   "lines": [
     {
       "rank": 1,
+      "depth": 14,
       "eval": { "cp": 36, "mate": null },
       "white_win_chance": 53.3,
       "move": { "uci": "e7e5", "san": "e5" },
@@ -3065,6 +3068,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
     },
     {
       "rank": 2,
+      "depth": 14,
       "eval": { "cp": 36, "mate": null },
       "white_win_chance": 53.3,
       "move": { "uci": "c7c5", "san": "c5" },
@@ -3072,6 +3076,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
     },
     {
       "rank": 3,
+      "depth": 14,
       "eval": { "cp": 52, "mate": null },
       "white_win_chance": 54.8,
       "move": { "uci": "d7d6", "san": "d6" },
@@ -3092,6 +3097,8 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `engine` | versão do motor que calculou |
 | `terminal` | `null`, `checkmate` ou `stalemate`; com valor, `lines` é `[]` e `depth` é `0` |
 | `lines` | de 1 a `multipv` linhas, da melhor para a pior (menos se houver poucos lances legais). Lista de variantes distintas: o primeiro lance de cada uma é diferente |
+| `complete` | `true` no `ready`: a busca acabou. **Não quer dizer que chegou à profundidade pedida** (`truncated` diz isso) |
+| `lines[].depth` | profundidade da linha. No `ready` é igual a `depth` (o **mínimo** das linhas quando o limite de tempo truncou a busca); no `pending`, a da lista parcial |
 | `lines[].eval` | `{ cp, mate }` do ponto de vista das **brancas** (mesma regra de `moves`); `mate` positivo: as brancas dão mate em N lances; exatamente um dos dois é nulo |
 | `lines[].white_win_chance` | chance de vitória das **brancas**, de 0 a 100, com 1 casa (mesma fórmula da etapa 2). Em mate: 100 ou 0. Para a cor do usuário: `100 - valor` se ele joga de pretas |
 | `lines[].move` | o primeiro lance da linha (igual a `pv[0]`) |
@@ -3107,8 +3114,36 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
   "turn": "black",
   "requested_depth": 14,
   "requested_multipv": 3,
-  "job": { "state": "queued", "queue_position": 2, "waited_ms": 1500 },
-  "retry_after_ms": 500
+  "job": { "state": "running", "queue_position": null, "waited_ms": 212 },
+  "retry_after_ms": 250,
+  "depth": 12,
+  "complete": false,
+  "lines": [
+    {
+      "rank": 1,
+      "depth": 12,
+      "eval": { "cp": 36, "mate": null },
+      "white_win_chance": 53.3,
+      "move": { "uci": "e7e5", "san": "e5" },
+      "pv": [ { "uci": "e7e5", "san": "e5" }, { "uci": "g1f3", "san": "Nf3" } ]
+    },
+    {
+      "rank": 2,
+      "depth": 12,
+      "eval": { "cp": 36, "mate": null },
+      "white_win_chance": 53.3,
+      "move": { "uci": "c7c5", "san": "c5" },
+      "pv": [ { "uci": "c7c5", "san": "c5" }, { "uci": "g1f3", "san": "Nf3" } ]
+    },
+    {
+      "rank": 3,
+      "depth": 12,
+      "eval": { "cp": 52, "mate": null },
+      "white_win_chance": 54.8,
+      "move": { "uci": "d7d6", "san": "d6" },
+      "pv": [ { "uci": "d7d6", "san": "d6" }, { "uci": "d2d4", "san": "d4" } ]
+    }
+  ]
 }
 ```
 
@@ -3117,7 +3152,14 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `job.state` | `queued` (esperando um motor) ou `running` |
 | `job.queue_position` | 1 = a próxima a rodar; **`null` só quando `running`** (um pedido que não coube na fila cheia vem `queued` com a posição depois do fim) |
 | `job.waited_ms` | quanto esta chamada **realmente** esperou (milissegundos medidos no servidor; com `wait_ms=0` é perto de 0, não o valor pedido) |
-| `retry_after_ms` | quando repetir **a mesma chamada** (sempre 500); o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
+| `retry_after_ms` | quando repetir **a mesma chamada**: 250 quando há `lines`, senão 500; o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
+| `lines` | o **resultado parcial**: as linhas da última iteração **completa** da busca, todas da mesma profundidade (`min(multipv, lances legais)` linhas, nunca uma lista incompleta). `[]` antes da primeira iteração com profundidade 10 ou mais, e enquanto a busca está na fila |
+| `depth` | a profundidade dessa lista; `null` quando `lines` é `[]`. No mesmo trabalho só sobe, e duas respostas seguidas com o mesmo `depth` trazem as mesmas linhas |
+| `complete` | sempre `false` no `pending` |
+
+Só se publica profundidade de 10 até a anterior à pedida: a iteração final sai como `ready`, nunca como `pending`. Se o motor cair e a busca recomeçar, `lines` volta a `[]` e a profundidade recomeça (guarde o que já mostrou até a nova profundidade passar dela). Uma lista rasa pode trocar a ordem das linhas a cada profundidade e **não é a final**: mostre-a como provisória até o `ready`. Acerto no cache vem direto como `ready`, sem `pending`.
+
+**Busca abandonada.** Uma busca `normal` ou `high` que ninguém consulta há mais de 1,5 s (a chamada que ainda está dentro de `wait_ms` conta como consulta) para quando **outra** busca `normal` ou `high` é criada; juntar-se a uma busca que já existe nunca para ninguém. Repita a chamada no ritmo de `retry_after_ms` enquanto a posição estiver na tela. Um pedido com `prefetch=true` é parado **na hora** por qualquer busca `normal` ou `high` nova, e perde a marca se alguém pedir a mesma posição sem `prefetch`. A árvore de aberturas e qualquer pedido `low` sem `prefetch` nunca são parados por isso.
 
 Posição terminal (sem motor, `source: "rules"`):
 
@@ -3125,7 +3167,7 @@ Posição terminal (sem motor, `source: "rules"`):
 {
   "status": "ready", "fen": "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "epd": "7k/5Q2/6K1/8/8/8/8/8 b - -", "turn": "black",
   "requested_depth": 14, "requested_multipv": 1, "depth": 0, "truncated": false,
-  "source": "rules", "engine": null, "terminal": "stalemate", "lines": []
+  "source": "rules", "engine": null, "terminal": "stalemate", "complete": true, "lines": []
 }
 ```
 

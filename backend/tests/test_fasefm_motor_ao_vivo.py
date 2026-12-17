@@ -25,7 +25,6 @@ from tests.motor_support import (
 from tests.motor_vivo_support import FabricaEmPassos, MotorAntigo
 from tests.test_stockfish_real import STOCKFISH_BIN
 
-FM = pytest.mark.xfail(strict=True, reason="FM: painel de melhores lances ao vivo (lines, depth e complete) ainda não existe")
 COM_STOCKFISH = pytest.mark.skipif(STOCKFISH_BIN is None, reason="Stockfish não encontrado no ambiente")
 
 ANTIGOS_PENDING = {"status", "fen", "epd", "turn", "requested_depth", "requested_multipv", "job", "retry_after_ms"}
@@ -96,7 +95,6 @@ def iniciar(client, fabrica, **parametros):
     return corpo
 
 
-@FM
 def test_antes_da_primeira_iteracao_o_pending_traz_lines_vazio_depth_nulo_e_complete_falso(api):
     client, fabrica = api
     corpo = iniciar(client, fabrica)
@@ -106,7 +104,6 @@ def test_antes_da_primeira_iteracao_o_pending_traz_lines_vazio_depth_nulo_e_comp
     assert set(corpo["job"]) == {"state", "queue_position", "waited_ms"}
 
 
-@FM
 def test_iteracao_rasa_abaixo_de_dez_nao_aparece(api):
     client, fabrica = api
     iniciar(client, fabrica)
@@ -117,7 +114,6 @@ def test_iteracao_rasa_abaixo_de_dez_nao_aparece(api):
     assert corpo["retry_after_ms"] == 500
 
 
-@FM
 def test_primeira_lista_de_profundidade_dez_traz_as_linhas_no_formato_do_ready_mais_a_profundidade(api):
     client, fabrica = api
     iniciar(client, fabrica, multipv=3)
@@ -134,7 +130,6 @@ def test_primeira_lista_de_profundidade_dez_traz_as_linhas_no_formato_do_ready_m
     assert len({linha["move"]["uci"] for linha in linhas}) == 3
 
 
-@FM
 def test_as_listas_crescem_em_profundidade_na_ordem_e_duas_leituras_sem_novidade_sao_iguais(api):
     client, fabrica = api
     fabrica.profundidades = [8, 10, 12, 13]
@@ -152,7 +147,6 @@ def test_as_listas_crescem_em_profundidade_na_ordem_e_duas_leituras_sem_novidade
     assert all(linha["depth"] == 13 for linha in corpo["lines"]) and corpo["complete"] is False
 
 
-@FM
 def test_a_iteracao_final_sai_como_ready_e_nunca_como_pending(api):
     client, fabrica = api
     fabrica.segurar_final = True
@@ -173,7 +167,6 @@ def test_a_iteracao_final_sai_como_ready_e_nunca_como_pending(api):
     assert pronto["status"] == "ready" and pronto["depth"] == PEDIDA and pronto["complete"] is True
 
 
-@FM
 def test_ready_traz_complete_verdadeiro_e_a_profundidade_em_cada_linha_e_mantem_os_campos_antigos(api):
     client, fabrica = api
     fabrica.soltar()
@@ -185,7 +178,6 @@ def test_ready_traz_complete_verdadeiro_e_a_profundidade_em_cada_linha_e_mantem_
     assert "retry_after_ms" not in pronto and "partial" not in pronto
 
 
-@FM
 def test_acerto_no_cache_vem_como_ready_direto_com_complete_e_sem_busca_nova(api):
     client, fabrica = api
     fabrica.soltar()
@@ -196,7 +188,6 @@ def test_acerto_no_cache_vem_como_ready_direto_com_complete_e_sem_busca_nova(api
     assert primeiro["status"] == "ready" and len(fabrica.calls) == 1
 
 
-@FM
 def test_posicao_terminal_vem_ready_com_lines_vazio_e_complete_verdadeiro(api):
     client, fabrica = api
     corpo = consultar(client, fen=STALEMATE_FEN)
@@ -204,7 +195,6 @@ def test_posicao_terminal_vem_ready_com_lines_vazio_e_complete_verdadeiro(api):
     assert corpo["lines"] == [] and corpo["complete"] is True and fabrica.calls == []
 
 
-@FM
 def test_trabalho_ainda_na_fila_nao_tem_linhas(api):
     client, fabrica = api
     iniciar(client, fabrica)
@@ -213,7 +203,6 @@ def test_trabalho_ainda_na_fila_nao_tem_linhas(api):
     assert fila["lines"] == [] and fila["depth"] is None and fila["complete"] is False and fila["retry_after_ms"] == 500
 
 
-@FM
 def test_posicao_com_dois_lances_legais_e_multipv_quatro_traz_duas_linhas_completas(api):
     client, fabrica = api
     iniciar(client, fabrica, fen=DOIS_LANCES_FEN, multipv=4)
@@ -223,7 +212,6 @@ def test_posicao_com_dois_lances_legais_e_multipv_quatro_traz_duas_linhas_comple
     assert corpo["requested_multipv"] == 4
 
 
-@FM
 def test_motor_que_cai_no_meio_zera_as_linhas_e_a_busca_recomeca_da_profundidade_dez(api):
     client, fabrica = api
     fabrica.cai_na_tentativa = 1
@@ -240,7 +228,6 @@ def test_motor_que_cai_no_meio_zera_as_linhas_e_a_busca_recomeca_da_profundidade
     assert recomecou["depth"] == 10
 
 
-@FM
 def test_leitura_concorrente_da_rota_nunca_ve_lista_pela_metade(tmp_path):
     fabrica = FabricaEmPassos(profundidades=tuple(range(10, 22)), livre=True)
     fabrica.pausa = 0.01
@@ -302,7 +289,6 @@ def propriedades(openapi, nome):
     return openapi["components"]["schemas"][nome]["properties"]
 
 
-@FM
 def test_contrato_pending_e_ready_declaram_lines_depth_e_complete(openapi):
     pending, ready = propriedades(openapi, "EngineEvalPending"), propriedades(openapi, "EngineEvalReady")
     assert {"lines", "depth", "complete"} <= set(pending) and "complete" in ready
@@ -320,7 +306,6 @@ def test_engine_line_e_deep_line_ficam_como_estao_sem_o_campo_depth(openapi):
     assert set(propriedades(openapi, "DeepLine")) == {"rank", "eval", "white_win_chance", "move", "pv", "loss"}
 
 
-@FM
 def test_exemplos_pending_e_ready_da_documentacao_batem_com_os_esquemas_nos_dois_sentidos(openapi):
     pending = exemplo_de(("### GET /api/engine/eval", 1, None))
     ready = exemplo_de(("### GET /api/engine/eval", 0, None))
@@ -331,7 +316,6 @@ def test_exemplos_pending_e_ready_da_documentacao_batem_com_os_esquemas_nos_dois
     assert not diferencas_de(openapi, {"$ref": "#/components/schemas/EngineEvalReady"}, ready)
 
 
-@FM
 def test_o_parcial_do_trabalho_e_uma_tupla_depth_e_linhas_trocada_e_nunca_alterada_no_lugar(servico):
     service, fabrica, relogio, _ = servico
     pendente = service.evaluate(E4_FEN, PEDIDA, 3)
@@ -349,7 +333,6 @@ def test_o_parcial_do_trabalho_e_uma_tupla_depth_e_linhas_trocada_e_nunca_altera
     assert (lida[0], tuple(lida[1])) == copia and pendente.job.partial[0] == 12
 
 
-@FM
 def test_o_pending_devolvido_carrega_o_parcial_lido_junto_com_o_estado(servico):
     service, fabrica, relogio, _ = servico
     service.evaluate(E4_FEN, PEDIDA, 2)
@@ -365,7 +348,6 @@ def test_o_pending_devolvido_carrega_o_parcial_lido_junto_com_o_estado(servico):
     assert pendente.state == "running" and pendente.partial[0] == 10 and len(pendente.partial[1]) == 2
 
 
-@FM
 def test_leitura_concorrente_do_servico_sempre_ve_uma_lista_da_mesma_profundidade(tmp_path):
     relogio = FakeClock()
     fabrica = FabricaEmPassos(profundidades=tuple(range(10, 30)), livre=True)
@@ -409,7 +391,6 @@ def liberar_e_ver_terminar(servico, esperados):
     assert fabrica.paradas == []
 
 
-@FM
 def test_busca_abandonada_ha_mais_de_tres_vezes_o_intervalo_e_parada_quando_chega_outra_posicao(servico):
     service, fabrica, relogio, cache = servico
     iniciar_x(servico)
@@ -422,7 +403,6 @@ def test_busca_abandonada_ha_mais_de_tres_vezes_o_intervalo_e_parada_quando_cheg
     assert len(fabrica.concluidas) == 1 and fabrica.paradas == [E4_EPD]
 
 
-@FM
 def test_busca_parada_por_abandono_recomeca_do_zero_quando_pedida_de_novo(servico):
     service, fabrica, relogio, _ = servico
     iniciar_x(servico)
@@ -446,7 +426,6 @@ def test_busca_consultada_ha_menos_do_limite_nunca_e_parada(servico, folga):
     liberar_e_ver_terminar(servico, 2)
 
 
-@FM
 def test_o_limite_e_tres_vezes_o_intervalo_de_consulta_e_nao_um_valor_menor(servico):
     service, fabrica, relogio, _ = servico
     iniciar_x(servico)
@@ -473,7 +452,6 @@ def test_pedido_da_mesma_chave_renova_e_nao_conta_como_pedido_novo(servico):
     liberar_e_ver_terminar(servico, 1)
 
 
-@FM
 def test_pedido_novo_de_prioridade_pior_nao_derruba_e_de_prioridade_igual_ou_melhor_derruba(servico):
     service, fabrica, relogio, _ = servico
     iniciar_x(servico)
@@ -572,7 +550,6 @@ def test_polling_real_nao_perde_a_busca_consultada_e_ela_termina(servico, espera
     assert all(isinstance(item, Pending) for item in registros[:4])
 
 
-@FM
 @pytest.mark.parametrize("espera,dentro,fora", RITMOS, ids=IDS_RITMOS)
 def test_quando_o_cliente_deixa_de_consultar_por_mais_de_1_5_s_um_pedido_novo_para_a_busca(servico, espera, dentro, fora):
     service, fabrica, relogio, _ = servico
@@ -600,7 +577,6 @@ def test_duas_posicoes_que_se_alternam_no_ritmo_do_front_terminam_as_duas(servic
     assert fabrica.paradas == [] and cache.rows_snapshot() == 2
 
 
-@FM
 def test_pular_varias_posicoes_e_pedir_a_ultima_nao_espera_as_abandonadas(servico):
     service, fabrica, relogio, _ = servico
     pedir(service, E4_FEN)
@@ -680,7 +656,6 @@ def servico2(tmp_path):
         service.shutdown()
 
 
-@FM
 def test_pedido_prefetch_marca_o_trabalho_como_especulativo_e_o_normal_comum_nao(servico):
     service, fabrica, relogio, _ = servico
     marcado = pedir(service, E4_FEN, priority=Priority.LOW, prefetch=True)
@@ -689,7 +664,6 @@ def test_pedido_prefetch_marca_o_trabalho_como_especulativo_e_o_normal_comum_nao
     assert marcado.job.speculative is True and comum.job.speculative is False and normal.job.speculative is False
 
 
-@FM
 @pytest.mark.parametrize("prioridade", [Priority.NORMAL, Priority.HIGH], ids=["normal", "alta"])
 def test_pre_calculo_sem_consulta_e_parado_na_hora_quando_um_normal_ou_alto_de_outra_chave_e_criado(servico, prioridade):
     service, fabrica, relogio, _ = servico
@@ -699,7 +673,6 @@ def test_pre_calculo_sem_consulta_e_parado_na_hora_quando_um_normal_ou_alto_de_o
     assert relogio.now == 1000.0
 
 
-@FM
 @pytest.mark.parametrize("prefetch", [True, False], ids=["prefetch", "baixo comum"])
 def test_pre_calculo_nao_e_parado_por_um_baixo_criado_depois_nem_com_o_relogio_andando(servico2, prefetch):
     service, fabrica, relogio, _ = servico2
@@ -710,7 +683,6 @@ def test_pre_calculo_nao_e_parado_por_um_baixo_criado_depois_nem_com_o_relogio_a
     assert especulativo.job.speculative is True and normal.job.state == "running"
 
 
-@FM
 def test_pre_calculo_nao_e_parado_por_normal_de_outra_chave_que_apenas_se_junta_a_um_trabalho_existente(servico2):
     service, fabrica, relogio, _ = servico2
     normal, especulativo = iniciar_dois(servico2, True)
@@ -723,7 +695,6 @@ def test_pre_calculo_nao_e_parado_por_normal_de_outra_chave_que_apenas_se_junta_
     assert E4_EPD not in fabrica.paradas
 
 
-@FM
 def test_normal_da_mesma_chave_junta_se_ao_pre_calculo_limpa_a_marca_e_a_busca_termina(servico):
     service, fabrica, relogio, cache = servico
     pendente = iniciar_baixa(servico)
@@ -737,7 +708,6 @@ def test_normal_da_mesma_chave_junta_se_ao_pre_calculo_limpa_a_marca_e_a_busca_t
     wait_until(lambda: cache.rows_snapshot() == 2, timeout=20)
 
 
-@FM
 def test_baixo_comum_da_mesma_chave_tambem_limpa_a_marca_e_prefetch_nao_marca_trabalho_existente(servico2):
     service, fabrica, relogio, _ = servico2
     normal, especulativo = iniciar_dois(servico2, True)
@@ -750,7 +720,6 @@ def test_baixo_comum_da_mesma_chave_tambem_limpa_a_marca_e_prefetch_nao_marca_tr
     liberar_e_ver_terminar(servico2, 3)
 
 
-@FM
 def test_baixo_sem_marca_nunca_e_parado_nem_por_normal_novo_nem_por_abandono(servico):
     service, fabrica, relogio, _ = servico
     pendente = pedir(service, E4_FEN, priority=Priority.LOW)
@@ -763,7 +732,6 @@ def test_baixo_sem_marca_nunca_e_parado_nem_por_normal_novo_nem_por_abandono(ser
     liberar_e_ver_terminar(servico, 3)
 
 
-@FM
 def test_abandono_so_e_decidido_na_criacao_de_trabalho_novo_nunca_ao_juntar_se_a_um_existente(servico2):
     service, fabrica, relogio, _ = servico2
     abandonado = pedir(service, E4_FEN)
@@ -810,7 +778,6 @@ def test_arvore_de_aberturas_um_normal_novo_no_meio_nao_para_o_filho_baixo(servi
     assert fabrica.paradas == []
 
 
-@FM
 def test_pre_calculo_com_alguem_esperando_dentro_do_wait_nao_e_parado(servico):
     service, fabrica, relogio, _ = servico
     resultado = {}
@@ -828,7 +795,6 @@ def test_pre_calculo_com_alguem_esperando_dentro_do_wait_nao_e_parado(servico):
     assert not thread.is_alive() and not isinstance(resultado["valor"], Pending) and fabrica.paradas == []
 
 
-@FM
 def test_pre_calculo_parado_nao_grava_nada_no_cache_e_a_posicao_pedida_completa(servico):
     service, fabrica, relogio, cache = servico
     iniciar_baixa(servico)
@@ -839,7 +805,6 @@ def test_pre_calculo_parado_nao_grava_nada_no_cache_e_a_posicao_pedida_completa(
     assert not isinstance(final, Pending) and cache.rows_snapshot() == 1 and fabrica.paradas == [E4_EPD]
 
 
-@FM
 @pytest.mark.parametrize(
     "parametros", [{"prefetch": "true"}, {"prefetch": "true", "priority": "normal"}, {"prefetch": "talvez"}],
     ids=["padrão normal", "normal explícito", "valor inválido"],
@@ -861,7 +826,6 @@ def test_prefetch_com_prioridade_baixa_ou_desligado_continua_respondendo_pending
     assert resposta.status_code == 200 and resposta.json()["status"] == "pending"
 
 
-@FM
 def test_rota_com_prefetch_marca_e_o_pedido_normal_seguinte_para_a_busca_na_hora(api):
     client, fabrica = api
     consultar(client, priority="low", prefetch="true")
@@ -878,7 +842,6 @@ def test_rota_baixo_publico_sem_prefetch_nao_e_parado_por_pedido_normal(api):
     assert fabrica.aguardar_nada_parado() == []
 
 
-@FM
 def test_ready_truncado_traz_a_profundidade_minima_das_linhas_em_cada_linha(api):
     client, fabrica = api
     fabrica.soltar()
@@ -909,7 +872,6 @@ def test_o_robo_chama_search_sem_publish_e_continua_funcionando():
     assert fabrica.calls[0]["epd"] == START_EPD
 
 
-@FM
 def test_o_search_real_aceita_publish_opcional_e_o_robo_nao_o_usa():
     parametros = inspect.signature(StockfishEngine.search).parameters
     assert "publish" in parametros and parametros["publish"].default is None
@@ -918,7 +880,6 @@ def test_o_search_real_aceita_publish_opcional_e_o_robo_nao_o_usa():
     assert "publish" not in robo
 
 
-@FM
 def test_o_servico_pede_publicacao_so_nas_buscas_de_posicao_e_nunca_nas_de_lances_escolhidos(servico):
     service, fabrica, relogio, _ = servico
     fabrica.soltar()
@@ -945,7 +906,6 @@ def motor_real():
     return StockfishEngine(STOCKFISH_BIN, 12)
 
 
-@FM
 @COM_STOCKFISH
 @pytest.mark.parametrize("fen,multipv,esperadas", [(chess.STARTING_FEN, 3, 3), (DOIS_LANCES_FEN, 4, 2)], ids=["3 linhas", "2 lances legais"])
 def test_motor_real_publica_so_iteracoes_completas_com_profundidade_crescente(fen, multipv, esperadas):
@@ -972,7 +932,6 @@ def test_motor_real_sem_publish_continua_devolvendo_as_linhas_como_o_robo_pede()
     assert len(linhas) == 2 and all(isinstance(linha, SearchLine) for linha in linhas)
 
 
-@FM
 @COM_STOCKFISH
 def test_motor_real_pending_traz_linhas_antes_do_ready_e_a_profundidade_nunca_desce(tmp_path):
     app = create_app(make_settings(tmp_path), interactive_engine_factory=motor_real)
@@ -994,7 +953,6 @@ def test_motor_real_pending_traz_linhas_antes_do_ready_e_a_profundidade_nunca_de
     assert all(corpo["retry_after_ms"] == 250 for corpo in comlinhas)
 
 
-@FM
 @COM_STOCKFISH
 def test_meta_de_aceite_primeira_lista_do_motor_em_ate_400_ms_na_mediana(tmp_path):
     carga = os.getloadavg()[0]

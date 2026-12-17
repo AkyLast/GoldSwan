@@ -10,8 +10,9 @@ from fastapi import APIRouter, Query, Request, Response
 
 from app.api.errors import ApiError
 from app.schemas import (
-    EngineBatchStatus, EngineCacheRemoved, EngineCacheStatus, EngineEvalPending, EngineEvalReady, EngineEvaluation,
-    EngineInteractiveStatus, EngineJobInfo, EngineLastError, EngineLine, EngineMove, EngineStatusResponse,
+    EngineBatchStatus, EngineCacheRemoved, EngineCacheStatus, EngineEvalLine, EngineEvalPending, EngineEvalReady,
+    EngineEvaluation, EngineInteractiveStatus, EngineJobInfo, EngineLastError, EngineLine, EngineMove,
+    EngineStatusResponse,
 )
 from app.services.avaliacoes import EvalLine, EvalResult
 from app.services.classificador import win_chance
@@ -26,6 +27,7 @@ router = APIRouter(prefix="/engine")
 
 NO_STORE = {"Cache-Control": "no-store"}  # nada daqui deve ficar guardado pelo navegador (a posição é privada)
 RETRY_AFTER_MS = 500
+LIVE_RETRY_AFTER_MS = 250
 PRIORITIES = {"normal": Priority.NORMAL, "low": Priority.LOW}
 
 
@@ -54,8 +56,12 @@ def line_json(epd: str, line: EvalLine) -> EngineLine:
     )
 
 
+def eval_line_json(epd: str, line: EvalLine, depth: int | None) -> EngineEvalLine:
+    return EngineEvalLine(**line_json(epd, line).model_dump(), depth=depth)
+
+
 def ready_json(board: chess.Board, result: EvalResult) -> EngineEvalReady:
-    lines = [line_json(result.epd, line) for line in result.lines if line.pv]
+    lines = [eval_line_json(result.epd, line, result.depth) for line in result.lines if line.pv]
     return EngineEvalReady(
         fen=board.fen(), epd=result.epd, turn="white" if board.turn else "black",
         requested_depth=result.requested_depth, requested_multipv=result.requested_multipv,
@@ -113,8 +119,11 @@ def engine_eval(
     multipv: Annotated[int, Query(ge=1, le=5)] = 1,
     wait_ms: Annotated[int, Query(ge=0, le=5000)] = 1500,
     priority: Literal["normal", "low"] = "normal",
+    prefetch: bool = False,
 ) -> EngineEvalReady | EngineEvalPending:
     response.headers.update(NO_STORE)
+    if prefetch and priority != "low":
+        raise ApiError(422, "invalid_parameter", "prefetch só vale com priority=low.")
     service: EngineService = request.app.state.engine_service
     try:
         board = parse_position(fen)
@@ -124,7 +133,7 @@ def engine_eval(
     try:
         outcome = service.evaluate(
             board, depth, multipv, wait=wait_ms / 1000, priority=PRIORITIES[priority],
-            time_limit=None,
+            time_limit=None, prefetch=prefetch,
         )
     except (EngineNotFound, EngineFailed, QueueFull) as error:
         raise failure(error) from None
@@ -135,10 +144,16 @@ def engine_eval(
         depth, multipv, "pending" if isinstance(outcome, Pending) else outcome.source, waited_ms,
     )
     if isinstance(outcome, Pending):
+        partial_depth, partial_lines = outcome.partial or (None, ())
+        lines = [
+            eval_line_json(board.epd(), EvalLine(rank, line.evaluation, line.pv[:16]), line.depth)
+            for rank, line in enumerate(partial_lines, start=1)
+        ]
         return EngineEvalPending(
             fen=board.fen(), epd=board.epd(), turn="white" if board.turn else "black",
             requested_depth=depth, requested_multipv=multipv,
             job=EngineJobInfo(state=outcome.state, queue_position=outcome.queue_position, waited_ms=waited_ms),
-            retry_after_ms=RETRY_AFTER_MS,
+            retry_after_ms=LIVE_RETRY_AFTER_MS if lines else RETRY_AFTER_MS,
+            depth=partial_depth, lines=lines,
         )
     return ready_json(board, outcome)

@@ -111,6 +111,7 @@ class SearchEngine(Protocol):
     def search(
         self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
         root_moves: list[chess.Move] | None = None,
+        publish: Callable[[list[SearchLine]], None] | None = None,
     ) -> list[SearchLine] | None: ...
     def close(self) -> None: ...
 
@@ -301,6 +302,7 @@ class StockfishEngine:
     def search(
         self, board: chess.Board, depth: int, multipv: int, time_limit: float, stop: StopFlag,
         root_moves: list[chess.Move] | None = None,
+        publish: Callable[[list[SearchLine]], None] | None = None,
     ) -> list[SearchLine] | None:
         """Busca do motor interativo: as `multipv` melhores linhas, ou só entre `root_moves`.
 
@@ -309,12 +311,18 @@ class StockfishEngine:
         devolve as linhas que existem, cada uma com a profundidade que alcançou.
         """
         limit = chess.engine.Limit(depth=depth, time=time_limit)
+        count = min(multipv, len(root_moves) if root_moves else board.legal_moves.count())
+        builder = IterationBuilder(count) if publish is not None else None
+        started = time.monotonic()
         try:
             # ucinewgame antes de cada busca: hash limpo, mesma posição dá o mesmo resultado.
             with self._engine.analysis(board, limit, multipv=multipv, root_moves=root_moves, game=object()) as analysis:
                 stop.on_set(analysis.stop)
-                for _ in analysis:  # espera a busca acabar (o `stop` a acorda)
-                    pass
+                for info in analysis:  # espera a busca acabar (o `stop` a acorda)
+                    if builder is None or stop.is_set() or time.monotonic() - started >= time_limit:
+                        continue
+                    if lines := builder.add(info):
+                        publish(lines)
                 # Processo morto no meio da busca: o laço acima só termina, sem erro, com o que já veio (linhas
                 # rasas). `wait()` é quem levanta EngineTerminatedError: sem ele a queda viraria "parou pelo tempo".
                 analysis.wait()

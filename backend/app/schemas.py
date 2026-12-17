@@ -1269,6 +1269,10 @@ class EngineLine(BaseModel):
     pv: list[EngineMove]
 
 
+class EngineEvalLine(EngineLine):
+    depth: int | None
+
+
 class EngineEvalReady(BaseModel):
     status: Literal["ready"] = "ready"
     fen: str
@@ -1281,7 +1285,8 @@ class EngineEvalReady(BaseModel):
     source: Literal["cache", "engine", "rules"]
     engine: str | None
     terminal: Literal["checkmate", "stalemate"] | None
-    lines: list[EngineLine]
+    lines: list[EngineEvalLine]
+    complete: Literal[True] = True
 
 
 class EngineJobInfo(BaseModel):
@@ -1299,6 +1304,9 @@ class EngineEvalPending(BaseModel):
     requested_multipv: int
     job: EngineJobInfo
     retry_after_ms: int = 500
+    depth: int | None = None
+    lines: list[EngineEvalLine] = Field(default_factory=list)
+    complete: Literal[False] = False
 
 
 class EngineLastError(BaseModel):
