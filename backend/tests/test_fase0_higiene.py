@@ -67,7 +67,6 @@ def test_erro_do_motor_continua_encerrando_a_busca():
     assert isinstance(analise.set_exception.call_args.args[0], chess.engine.EngineError)
 
 
-@pytest.mark.xfail(strict=True, reason="F0: o tratador chama set_exception para qualquer exceção, sem isinstance(EngineError)")
 def test_so_o_erro_do_motor_encerra_a_busca():
     laco = MagicMock(spec=asyncio.AbstractEventLoop)
     dados, analise = contexto(ValueError(f"posição {FEN_FICTICIA}"))
@@ -75,7 +74,6 @@ def test_so_o_erro_do_motor_encerra_a_busca():
     analise.set_exception.assert_not_called()
 
 
-@pytest.mark.xfail(strict=True, reason="F0: pyproject.toml ainda declara chess>=1.11 sem teto")
 def test_versao_do_python_chess_fixada_em_2_0():
     dados = tomllib.loads((RAIZ / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
     chess_dep = [item.replace(" ", "") for item in dados["project"]["dependencies"] if item.startswith("chess")]
@@ -86,13 +84,11 @@ def git(*args):
     return subprocess.run(["git", "-C", str(RAIZ), *args], capture_output=True, text=True, check=False)
 
 
-@pytest.mark.xfail(strict=True, reason="F0: o .gitignore não lista *.egg-info/ nem .pytest_tmp/")
 def test_gitignore_cobre_egg_info_e_pasta_temporaria_dos_testes():
     linhas = {linha.strip() for linha in (RAIZ / ".gitignore").read_text(encoding="utf-8").splitlines()}
     assert {"*.egg-info/", ".pytest_tmp/"} <= linhas
 
 
-@pytest.mark.xfail(strict=True, reason="F0: backend/goldfish_backend.egg-info ainda está no índice do git")
 def test_egg_info_fora_do_indice_do_git():
     resposta = git("ls-files")
     assert resposta.returncode == 0

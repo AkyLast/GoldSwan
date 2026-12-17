@@ -41,28 +41,6 @@ def root_log(caplog):
     return caplog
 
 
-def test_excecao_que_nao_e_do_motor_nao_vaza_a_fen_e_nao_encerra_a_busca(loop, root_log):
-    analysis = FakeAnalysis()
-    error = ValueError(f"posição inválida {E4_FEN}")
-
-    _on_engine_loop_error(loop, context_for(error, analysis))
-
-    assert root_log.records
-    assert BOARD_ONLY not in root_log.text
-    assert "ValueError" in root_log.text
-    assert analysis.errors == []
-
-
-def test_excecao_do_motor_encerra_a_busca_sem_vazar_a_fen(loop, root_log):
-    analysis = FakeAnalysis()
-    error = chess.engine.EngineError(f"resposta inválida para {E4_FEN}")
-
-    _on_engine_loop_error(loop, context_for(error, analysis))
-
-    assert BOARD_ONLY not in root_log.text
-    assert len(analysis.errors) == 1 and isinstance(analysis.errors[0], chess.engine.EngineError)
-
-
 def test_excecao_sem_mensagem_nem_busca_em_andamento_so_e_registrada(loop, root_log):
     _on_engine_loop_error(loop, {"exception": chess.engine.EngineError("falha")})
     _on_engine_loop_error(loop, {})
