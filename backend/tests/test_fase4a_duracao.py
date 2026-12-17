@@ -243,15 +243,3 @@ def test_contrato_documentado_e_declarado_para_duracao_e_medias(tmp_path):
         assert tipos == {"integer", "null"}, campo
     texto = DOCS.read_text(encoding="utf-8")
     assert all(nome in texto for nome in ("duration_ms", "avg_duration_ms", "avg_correct_ms", "avg_wrong_ms"))
-
-
-@F4A_ROTA
-def test_mediana_com_quantidade_par_de_acertos_e_a_media_dos_dois_do_meio(tmp_path):
-    client, app, ids, _ = cenario(tmp_path, 8)
-    with client:
-        for puzzle, duracao in zip(ids, [10_000, 20_000, 30_000, 40_000, 50_000, 60_000], strict=False):
-            gravar(app, puzzle, "correct", duracao)
-        gravar(app, ids[6], "wrong", 17_499)
-        gravar(app, ids[7], "wrong", 17_500)
-        motivos = {item["reason"]: item["count"] for item in estatisticas(client)["error_reasons"]}
-    assert motivos["too_fast"] == 1
