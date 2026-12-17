@@ -235,6 +235,7 @@ def test_csv_nao_traz_fen_nem_adversario_nem_usuario(tmp_path):
     partidas_em_desordem(app)
     with client:
         resposta = client.get("/api/export/analyses.csv")
+    assert resposta.status_code == 200
     assert not QUALQUER_FEN.search(resposta.text)
     assert "fen" not in resposta.text.lower().splitlines()[0]
     assert "bob" not in resposta.text.lower() and "alice" not in resposta.text.lower()
@@ -260,7 +261,10 @@ def test_filtros_reduzem_as_linhas_do_csv(tmp_path, consulta, esperado):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
     with client:
-        _, linhas = tabela(client.get("/api/export/analyses.csv", params=consulta))
+        resposta = client.get("/api/export/analyses.csv", params=consulta)
+    assert resposta.status_code == 200
+    cabecalho, linhas = tabela(resposta)
+    assert cabecalho == CABECALHO
     assert len(linhas) == esperado
 
 
