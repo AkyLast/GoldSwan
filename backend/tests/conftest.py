@@ -140,3 +140,7 @@ def run_sync_and_wait(client: TestClient):
     response = client.post("/api/sync")
     assert client.app.state.sync_manager.wait(timeout=120), "a sincronização não terminou"
     return response
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "desempenho: orçamento de tempo medido com banco sintético")
