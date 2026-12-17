@@ -74,6 +74,24 @@ def test_descer_remove_so_o_indice_e_subir_de_novo_devolve_o_mesmo_esquema(tmp_p
     assert esquema_de(engine) == com_indice
 
 
+def estatisticas_do_planejador(engine):
+    with engine.connect() as connection:
+        existe = connection.execute(text("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat1'")).scalar()
+        if not existe:
+            return None
+        return [tuple(linha) for linha in connection.execute(text("SELECT tbl, idx FROM sqlite_stat1"))]
+
+
+def test_subir_analisa_o_banco_inteiro_e_nao_so_a_tabela_dos_lances(tmp_path):
+    engine = banco_na_anterior_com_dados(tmp_path)
+    assert estatisticas_do_planejador(engine) is None
+    subir(engine, REVISAO)
+    estatisticas = estatisticas_do_planejador(engine)
+    assert estatisticas is not None
+    assert {tabela for tabela, _ in estatisticas} >= {"games", "moves"}
+    assert ("moves", INDICE) in estatisticas
+
+
 def test_aplicar_a_cabeca_duas_vezes_e_idempotente(tmp_path):
     _, engine = banco_em_arquivo(tmp_path)
     subir(engine)
