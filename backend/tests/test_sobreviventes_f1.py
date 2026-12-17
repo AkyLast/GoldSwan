@@ -156,6 +156,35 @@ def test_puzzle_do_dia_nao_conta_tentativa_de_outro_dia_nem_de_outro_puzzle(tmp_
         assert diario(client)["done"] is True
 
 
+def test_sem_puzzle_no_dia_o_diario_vem_sem_puzzle_e_nao_feito(tmp_path):
+    client, app, game_id, _ = make_client(tmp_path)
+    with client:
+        sem_nada = diario(client)
+    assert sem_nada["puzzle_id"] is None and sem_nada["done"] is False
+
+
+def test_errou_e_depois_acertou_no_mesmo_dia_fecha_o_puzzle_do_dia(tmp_path):
+    client, app, game_id, _ = make_client(tmp_path)
+    puzzle_id = add(app, game_id)[0]
+    with client:
+        gravar(app, puzzle_id, TODAY, "wrong")
+        assert diario(client)["done"] is False
+        gravar(app, puzzle_id, TODAY, "correct", minute=5)
+        depois = diario(client)
+    assert (depois["puzzle_id"], depois["done"]) == (puzzle_id, True)
+
+
+def test_acerto_nao_contado_tambem_fecha_o_puzzle_do_dia_porque_o_diario_nao_filtra_counted(tmp_path):
+    client, app, game_id, _ = make_client(tmp_path)
+    puzzle_id = add(app, game_id)[0]
+    with client:
+        gravar(app, puzzle_id, TODAY, "wrong")
+        gravar(app, puzzle_id, TODAY, "gave_up", minute=1)
+        assert diario(client)["done"] is False
+        gravar(app, puzzle_id, TODAY, "correct", counted=False, minute=2)
+        assert diario(client)["done"] is True
+
+
 def trilha(client):
     trilhas = client.get("/api/training/map").json()["trails"]
     assert len(trilhas) == 1
