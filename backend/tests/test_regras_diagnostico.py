@@ -9,6 +9,7 @@ from tests.dicas_support import add_game
 from tests.puzzle_support import MutableClock, TODAY, build_app, make_puzzle, seed_game
 from tests.test_diagnostico import KNIGHT_FORK, QUEEN_EN_PRISE, clocked, game, row, scanned
 from tests.test_regras_rating_treino import gravar
+from tests.test_treino import CURRENT
 
 HANGING_PGN = "1. e4 d5 2. Qg4 Bxg4"
 PERDAS = {3: 40.0}
@@ -342,7 +343,7 @@ def test_diagnostico_e_deterministico_e_nao_depende_da_ordem_de_insercao(tmp_pat
 def test_pratica_da_peca_pendurada_so_conta_tentativas_contadas_dos_ultimos_sete_dias(tmp_path):
     app, clock = app_com_clock(tmp_path)
     semear_pendurada(app, 1)
-    jogo = seed_game(app, ["e2e4", "e7e5"], uuid="treino", color="black", puzzle_version="x")
+    jogo = seed_game(app, ["e2e4", "e7e5"], uuid="treino", color="black", puzzle_version=CURRENT)
     with app.state.session_factory.begin() as session:
         pendurada = make_puzzle(session, jogo, ply=10, theme="hanging").id
         garfo = make_puzzle(session, jogo, ply=11, theme="fork").id
@@ -361,7 +362,7 @@ def test_pratica_da_peca_pendurada_so_conta_tentativas_contadas_dos_ultimos_sete
 def test_pratica_nao_conta_tentativa_de_puzzle_de_outro_usuario(tmp_path):
     app, _ = app_com_clock(tmp_path)
     semear_pendurada(app, 1)
-    alheio = seed_game(app, ["e2e4", "e7e5"], uuid="alheio", username="bob", color="black", puzzle_version="x")
+    alheio = seed_game(app, ["e2e4", "e7e5"], uuid="alheio", username="bob", color="black", puzzle_version=CURRENT)
     with app.state.session_factory.begin() as session:
         puzzle = make_puzzle(session, alheio, ply=10, theme="hanging").id
     gravar(app, puzzle, TODAY, "correct")
