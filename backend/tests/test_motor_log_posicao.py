@@ -106,7 +106,7 @@ def test_analise_em_lote(tmp_path, caplog, kind):
         assert progress["games_failed"] == 1 and error == "o motor falhou: EngineError"
     else:
         assert progress["games_done"] == 1 and error is None
-    check(caplog, kind, f"Motor falhou na partida {game_id} (tentativa 2): EngineError")
+    check(caplog, kind, f"Motor falhou na partida {game_id} (tentativa 2), EngineError: EngineError")
 
 
 def test_geracao_de_puzzles(tmp_path, caplog, kind):

@@ -28,6 +28,16 @@ class AnalysisStopped(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class GameWork:
+    state: str
+    completing: bool
+    position: int | None
+    plies_done: int | None
+    plies_total: int | None
+    elapsed: float | None
+
+
 def read_pgn(pgn: str) -> tuple[chess.Board, list[chess.Move], bool]:
     """Posição inicial, lances e se o PGN foi lido sem problema.
 
@@ -109,7 +119,8 @@ def apply_extras(row: Move, extras: MoveExtras) -> None:
 
 
 def complete_game(
-    pgn: str, known: list[KnownMove], engine: ChessEngine, depth: int, should_stop: Callable[[], bool]
+    pgn: str, known: list[KnownMove], engine: ChessEngine, depth: int, should_stop: Callable[[], bool],
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> dict[int, MoveExtras]:
     """O que falta de uma partida já analisada: por lance, a 2ª linha e o sacrifício. Não refaz a análise."""
     board, moves, readable = read_pgn(pgn)
@@ -117,7 +128,9 @@ def complete_game(
         raise InvalidGame("PGN ilegível ou diferente dos lances gravados")
     engine.new_game()
     result = {}
-    for move, saved in zip(moves, known, strict=True):
+    if on_progress:
+        on_progress(0, len(moves))
+    for done, (move, saved) in enumerate(zip(moves, known, strict=True), start=1):
         if should_stop():
             raise AnalysisStopped
         if move.uci() != saved.uci:
@@ -125,12 +138,14 @@ def complete_game(
         best = chess.Move.from_uci(saved.best_uci) if saved.best_uci else None
         result[saved.ply] = extras_for(board, move, best, engine, depth)
         board.push(move)
+        if on_progress:
+            on_progress(done, len(moves))
     return result
 
 
 def analyze_game(
     game_id: int, pgn: str, engine: ChessEngine, should_stop: Callable[[], bool],
-    mode: str = "fast", depth: int = 12,
+    mode: str = "fast", depth: int = 12, on_progress: Callable[[int, int], None] | None = None,
 ) -> list[Move]:
     """Avalia cada posição uma vez: o "depois" de um lance é o "antes" do seguinte."""
     board, moves, readable = read_pgn(pgn)
@@ -147,6 +162,8 @@ def analyze_game(
         return evaluate_position(board, engine)
 
     rows = []
+    if on_progress:
+        on_progress(0, len(moves))
     before = evaluate()
     for ply, move in enumerate(moves, start=1):
         # Tudo que depende da posição antes do lance é lido antes do push.
@@ -176,4 +193,6 @@ def analyze_game(
         )
         rows.append(row)
         before = after
+        if on_progress:
+            on_progress(ply, len(moves))
     return rows

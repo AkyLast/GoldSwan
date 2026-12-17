@@ -14,6 +14,7 @@ sair e um pedido novo entrar na fila nunca acontecem ao mesmo tempo.
 
 import logging
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from datetime import datetime
@@ -23,8 +24,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.clock import utcnow
 from app.db.models import Game, GameAnalysis, Move
+from app.logging_setup import _hide
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
-from app.services.analise import AnalysisStopped, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game
+from app.services.analise import (
+    AnalysisStopped, GameWork, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game,
+)
 from app.services.classes import ClassRules
 from app.services.contagem_classes import analysis_columns, failed_columns
 from app.services.stockfish import ChessEngine, EngineCrashed, EngineNotFound
@@ -94,6 +98,7 @@ class AnalysisManager:
         self._current: set[int] = set()  # partidas que estão em um motor agora
         self._completing: set[int] = set()  # das partidas acima (e da fila), as que só serão completadas
         self._job_modes: dict[int, str] = {}  # modo de cada partida pedida avulsa: o do pedido ou o padrão do .env, nunca o da execução em andamento
+        self._progress: dict[int, tuple[int, int, float]] = {}
         self._active = 0  # threads de análise vivas
         self._slots: set[EngineSlot] = set()
         self._stop = threading.Event()
@@ -171,6 +176,17 @@ class AnalysisManager:
             states.update(dict.fromkeys(self._current, "analyzing"))
             return {game_id: state for game_id, state in states.items() if game_id in self._completing}
 
+    def work_of(self, game_id: int) -> GameWork | None:
+        with self._lock:
+            if game_id in self._current:
+                done, total, started = self._progress.get(game_id, (None, None, None))
+                elapsed = None if started is None else time.monotonic() - started
+                return GameWork("analyzing", game_id in self._completing, None, done, total, elapsed)
+            if game_id in self._pending:
+                position = list(self._pending).index(game_id) + 1
+                return GameWork("queued", game_id in self._completing, position, None, None, None)
+            return None
+
     def stop(self, username: str | None) -> AnalysisStatus:
         self._request_stop()
         return self.status(username)
@@ -230,6 +246,7 @@ class AnalysisManager:
         with self._lock:
             self._pending = deque(game_ids)
             self._current.clear()
+            self._progress.clear()
             self._completing = set(completing or ())
             self._job_modes.clear()
             self._stop.clear()
@@ -408,6 +425,7 @@ class AnalysisManager:
         """
         with self._lock:
             self._current.discard(game_id)
+            self._progress.pop(game_id, None)
             self._completing.discard(game_id)
             self._job_modes.pop(game_id, None)
             if outcome == "done":
@@ -428,13 +446,18 @@ class AnalysisManager:
             return None  # já foi analisada de novo ou completada por outro caminho
         seen_at = analysis.analyzed_at if analysis else None
 
+        def record_progress(done: int, total: int) -> None:
+            with self._lock:
+                started = self._progress[game_id][2] if done and game_id in self._progress else time.monotonic()
+                self._progress[game_id] = (done, total, started)
+
         for attempt in (1, 2):
             try:
                 engine = slot.get()
                 if completing:
-                    extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set)
+                    extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set, record_progress)
                 else:
-                    moves = analyze_game(game_id, pgn, engine, self._stop.is_set, mode, self._depth)
+                    moves = analyze_game(game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress)
             except AnalysisStopped:
                 return None  # a partida em andamento é descartada
             except InvalidGame as error:
@@ -446,7 +469,10 @@ class AnalysisManager:
                 slot.close()  # a próxima tentativa abre um motor novo
                 if self._stop.is_set():
                     return None
-                logger.warning("Motor falhou na partida %s (tentativa %s): %s", game_id, attempt, error)
+                logger.warning(
+                    "Motor falhou na partida %s (tentativa %s), %s: %s",
+                    game_id, attempt, type(error.__cause__ or error).__name__, _hide(str(error)),
+                )
                 if attempt == 2:
                     if not completing:
                         self._save(game_id, engine.name, [], error=f"o motor falhou: {error}")

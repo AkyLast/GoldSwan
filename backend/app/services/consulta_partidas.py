@@ -22,6 +22,9 @@ from app.schemas import (
     ClassRulesOut,
     EngineUsed,
     EvaluationOut,
+    GameAnalysisFailure,
+    GameAnalysisPlies,
+    GameAnalysisState,
     GameDetail,
     GameItem,
     GameList,
@@ -32,7 +35,7 @@ from app.schemas import (
     Thresholds,
     UserErrors,
 )
-from app.services.analise import read_pgn
+from app.services.analise import GameWork, read_pgn
 from app.services.classes import (
     CLASS_ORDER,
     SACRIFICE_MIN_VALUE,
@@ -99,6 +102,46 @@ def last_move_number(tail: str) -> int:
 def analysis_state(game_id: int, db_status: str | None, queue: dict[int, str]) -> str:
     """A fila em memória vale mais que o banco (ex.: partida com falha pedida de novo)."""
     return queue.get(game_id) or db_status or "pending"
+
+
+ETA_MIN_PLIES = 3
+FAILURES = (
+    ("o motor falhou", "engine_failed", "O motor falhou durante a análise."),
+    ("PGN", "invalid_game", "A partida não pôde ser lida para análise."),
+)
+UNKNOWN_FAILURE = ("analysis_failed", "A análise não terminou.")
+
+
+def failure_of(stored: str | None) -> GameAnalysisFailure:
+    for prefix, code, message in FAILURES:
+        if (stored or "").startswith(prefix):
+            return GameAnalysisFailure(code=code, message=message)
+    return GameAnalysisFailure(code=UNKNOWN_FAILURE[0], message=UNKNOWN_FAILURE[1])
+
+
+def eta_of(work: GameWork) -> int | None:
+    if work.plies_done is None or work.elapsed is None or work.plies_done < ETA_MIN_PLIES:
+        return None
+    return round(work.elapsed / work.plies_done * (work.plies_total - work.plies_done) * 1000)
+
+
+def get_game_analysis(session: Session, game_id: int, work: GameWork | None) -> GameAnalysisState:
+    analysis = session.get(GameAnalysis, game_id)
+    stored = analysis.status if analysis else None
+    status = work.state if work and not work.completing else stored or "pending"
+    progress = None
+    if work and work.plies_total is not None:
+        progress = GameAnalysisPlies(plies_done=work.plies_done, plies_total=work.plies_total)
+    return GameAnalysisState(
+        game_id=game_id,
+        analysis_status=status,
+        reanalysis=work.state if work and work.completing else None,
+        review_available=status == "done" and analysis.analysis_version >= 2,
+        queue_position=work.position if work else None,
+        progress=progress,
+        eta_ms=eta_of(work) if work else None,
+        error=failure_of(analysis.error) if status == "failed" else None,
+    )
 
 
 def user_errors(session: Session, game_ids: Iterable[int]) -> dict[int, UserErrors]:

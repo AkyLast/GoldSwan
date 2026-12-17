@@ -878,6 +878,54 @@ a pedido ou após falha fatal; `message`: "A análise está parando; tente de no
 
 ---
 
+## GET /api/games/{id}/analysis
+
+O andamento da análise de **uma** partida, para a caixa de carregamento da Revisão. É leve: não monta a revisão
+inteira e não abre motor. Vem com `Cache-Control: no-store`. Sem parâmetros.
+
+```json
+{
+  "game_id": 7,
+  "analysis_status": "done",
+  "reanalysis": "analyzing",
+  "review_available": false,
+  "queue_position": null,
+  "progress": { "plies_done": 31, "plies_total": 70 },
+  "eta_ms": 2400,
+  "error": null
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `analysis_status` | o mesmo de `GET /api/games/{id}` (`game.analysis_status`): `pending`, `queued`, `analyzing`, `done` ou `failed`. A fila em memória vale mais que o banco |
+| `reanalysis` | `null`, `queued` ou `analyzing`: o **complemento** de uma partida já analisada na versão 1 (pedida com `mode=full`). Nesse caso `analysis_status` **continua `done`** e quem informa o andamento é este campo |
+| `review_available` | `analysis_status = done` **e** análise na versão 2 (a revisão completa existe) |
+| `queue_position` | inteiro a partir de 1 quando a partida espera na fila (análise nova **ou** complemento); `null` fora da fila e quando já está em um motor |
+| `progress` | `{ plies_done, plies_total }` enquanto a partida está em um motor (análise nova **ou** complemento); `null` nos demais casos. `plies_total` é o número de lances do PGN; `plies_done` só cresce |
+| `eta_ms` | tempo estimado que falta, em milissegundos: tempo decorrido ÷ lances feitos × lances restantes; `null` com menos de 3 lances feitos ou sem `progress` |
+| `error` | `{ code, message }` só quando `analysis_status = failed`, senão `null` |
+
+`error.code` é `invalid_game` ("A partida não pôde ser lida para análise."), `engine_failed` ("O motor falhou durante
+a análise.") ou `analysis_failed` ("A análise não terminou."). A `message` vem sempre de uma tabela fixa do servidor:
+o texto guardado da falha (que pode trazer a posição) nunca sai.
+
+**Em andamento**, para o front, é `analysis_status` em `queued` ou `analyzing` **ou** `reanalysis` diferente de `null`.
+
+**Fluxo sugerido:** abra a partida com `GET /api/games/{id}`; faça no máximo **um** `POST /api/games/{id}/analysis?mode=full`
+por abertura da página, quando `analysis_status = pending`, ou `done` com `review.available = false` **e** `reanalysis = null`;
+em andamento, só mostre a caixa e consulte este endpoint a cada 500 a 1000 ms; quando `review_available` for verdadeiro,
+leia `GET /api/games/{id}` de novo. Se o andamento acabar (`done` sem `reanalysis`) e `review_available` seguir falso, ou se vier
+`failed`, mostre "Tentar de novo" e **não** repita o POST sozinho (o back reenfileira uma partida `failed` a cada POST).
+
+Sair da página não cancela a análise: ela termina e fica guardada. Não há rota de cancelamento por partida
+(`POST /api/analysis/stop` continua global). Enquanto uma partida avulsa roda, o `POST /api/analysis` do lote
+responde `409 analysis_in_progress` por alguns segundos.
+
+**Erros:** `404 game_not_found` (inexistente ou de outro usuário, igual), `409 user_not_configured`, `422 invalid_parameter`.
+
+---
+
 ## Card "Posição crítica" do Painel
 
 **Não precisa de endpoint novo:**

@@ -505,6 +505,27 @@ class GameAnalysisRequest(BaseModel):
     analysis: AnalysisStatus
 
 
+class GameAnalysisPlies(BaseModel):
+    plies_done: int
+    plies_total: int
+
+
+class GameAnalysisFailure(BaseModel):
+    code: Literal["invalid_game", "engine_failed", "analysis_failed"]
+    message: str
+
+
+class GameAnalysisState(BaseModel):
+    game_id: int
+    analysis_status: AnalysisState
+    reanalysis: Literal["queued", "analyzing"] | None
+    review_available: bool
+    queue_position: int | None
+    progress: GameAnalysisPlies | None
+    eta_ms: int | None
+    error: GameAnalysisFailure | None
+
+
 # --- Etapa 4: árvore de aberturas e repertório ---
 
 

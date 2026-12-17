@@ -21,8 +21,6 @@ from tests.progresso_support import UCIS, Controle, MotorPassoAPasso
 from tests.puzzle_support import build_app, seed_game
 from tests.test_completar import PUZZLE_VERSION, build, wait_idle
 
-FA = pytest.mark.xfail(strict=True, reason="FA: GET /api/games/{id}/analysis ainda não existe")
-
 CAMPOS = {"game_id", "analysis_status", "reanalysis", "review_available", "queue_position", "progress", "eta_ms", "error"}
 FEN_FICTICIA = "8/8/3k4/8/8/3K4/8/8 w - - 0 1"
 FEN_RE = re.compile(r"[prnbqkPRNBQK1-8]{1,8}(/[prnbqkPRNBQK1-8]{1,8}){7} [wb] ")
@@ -92,7 +90,6 @@ def andar(client, app, controle, game_id):
         controle.liberar(1)
 
 
-@FA
 def test_partida_sem_analise_e_fora_da_fila_vem_pendente_e_sem_nada(tmp_path):
     app = montar(tmp_path, Controle())
     [game_id] = semear(app, analysis=None)
@@ -105,7 +102,6 @@ def test_partida_sem_analise_e_fora_da_fila_vem_pendente_e_sem_nada(tmp_path):
     }
 
 
-@FA
 def test_pedir_e_consultar_ate_terminar_deixa_a_revisao_disponivel(tmp_path):
     app = montar(tmp_path, Controle())
     [game_id] = semear(app, analysis=None)
@@ -121,7 +117,6 @@ def test_pedir_e_consultar_ate_terminar_deixa_a_revisao_disponivel(tmp_path):
     assert detalhe["review"]["available"] is True and detalhe["game"]["analysis_status"] == "done"
 
 
-@FA
 def test_progresso_cresce_sem_regredir_e_bate_com_os_lances_ja_avaliados(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -142,7 +137,6 @@ def test_progresso_cresce_sem_regredir_e_bate_com_os_lances_ja_avaliados(tmp_pat
     assert ultimo["analysis_status"] == "done" and ultimo["progress"] is None and ultimo["review_available"] is True
 
 
-@FA
 def test_estimativa_so_aparece_depois_de_tres_lances_feitos(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -160,7 +154,6 @@ def test_estimativa_so_aparece_depois_de_tres_lances_feitos(tmp_path, passo):
     assert any(corpo["progress"]["plies_done"] < 3 for corpo in vistas)
 
 
-@FA
 def test_parada_global_no_meio_volta_a_pendente_sem_falha_e_pode_ser_pedida_de_novo(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -181,7 +174,6 @@ def test_parada_global_no_meio_volta_a_pendente_sem_falha_e_pode_ser_pedida_de_n
         assert consultar(client, game_id)["analysis_status"] == "done"
 
 
-@FA
 def test_posicao_na_fila_conta_a_partir_de_um_e_a_partida_pedida_vai_para_a_frente(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -228,7 +220,6 @@ def test_pedido_repetido_nao_cria_segunda_execucao_nem_segunda_linha(tmp_path, p
         assert session.scalar(select(func.count()).select_from(GameAnalysis).where(GameAnalysis.game_id == game_id)) == 1
 
 
-@FA
 def test_partida_v1_pedida_com_mode_full_continua_done_e_quem_informa_e_o_reanalysis(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -249,7 +240,6 @@ def test_partida_v1_pedida_com_mode_full_continua_done_e_quem_informa_e_o_reanal
     assert final["progress"] is None and final["queue_position"] is None and final["error"] is None
 
 
-@FA
 def test_complemento_na_fila_mostra_reanalysis_queued_e_posicao(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -284,7 +274,6 @@ def fluxo_do_front(client, game_id):
     raise AssertionError("a caixa nunca fechou")
 
 
-@FA
 def test_fluxo_do_front_com_partida_v1_faz_um_so_post_e_termina_com_a_revisao(tmp_path):
     app = montar(tmp_path, Controle())
     [game_id] = semear_v1(app)
@@ -293,7 +282,6 @@ def test_fluxo_do_front_com_partida_v1_faz_um_so_post_e_termina_com_a_revisao(tm
     assert posts == 1 and corpo["review_available"] is True and corpo["analysis_status"] == "done"
 
 
-@FA
 def test_fluxo_do_front_com_partida_pendente_faz_um_so_post(tmp_path):
     app = montar(tmp_path, Controle())
     [game_id] = semear(app, analysis=None)
@@ -302,7 +290,6 @@ def test_fluxo_do_front_com_partida_pendente_faz_um_so_post(tmp_path):
     assert posts == 1 and corpo["review_available"] is True
 
 
-@FA
 def test_complemento_que_falha_deixa_done_v1_sem_error_e_sem_laco_de_posts(tmp_path):
     app = montar(tmp_path, Controle())
     [game_id] = semear_v1(app)
@@ -320,7 +307,6 @@ def test_complemento_que_falha_deixa_done_v1_sem_error_e_sem_laco_de_posts(tmp_p
         assert session.get(GameAnalysis, game_id).analysis_version == 1
 
 
-@FA
 def test_pgn_ilegivel_vira_failed_com_codigo_e_mensagem_fixos_e_o_get_nao_repete_o_trabalho(tmp_path):
     controle = Controle()
     app = montar(tmp_path, controle)
@@ -353,7 +339,6 @@ def gravar_falha(app, game_id, texto):
         )
 
 
-@FA
 @pytest.mark.parametrize(
     "gravado,codigo",
     [
@@ -392,7 +377,6 @@ def falha_do_motor_de_ponta_a_ponta(tmp_path):
     return app, game_id
 
 
-@FA
 def test_falha_do_motor_de_ponta_a_ponta_nao_vaza_a_fen_da_mensagem_do_motor_na_resposta(tmp_path):
     app, game_id = falha_do_motor_de_ponta_a_ponta(tmp_path)
     with TestClient(app) as client:
@@ -405,12 +389,6 @@ def test_falha_do_motor_de_ponta_a_ponta_nao_vaza_a_fen_da_mensagem_do_motor_na_
     assert FEN_FICTICIA not in resposta.text and not FEN_RE.search(resposta.text)
 
 
-DEFEITO_LOG = pytest.mark.xfail(
-    strict=True, reason="DEFEITO atual: fila_analise registra a mensagem do motor (que pode trazer FEN) no logger app, sem filtro"
-)
-
-
-@DEFEITO_LOG
 def test_log_da_falha_do_motor_na_analise_nao_traz_a_fen_da_mensagem(tmp_path, caplog):
     app, game_id = falha_do_motor_de_ponta_a_ponta(tmp_path)
     with TestClient(app) as client:
@@ -420,7 +398,6 @@ def test_log_da_falha_do_motor_na_analise_nao_traz_a_fen_da_mensagem(tmp_path, c
     assert FEN_FICTICIA not in "\n".join(caplog.messages)
 
 
-@FA
 def test_falha_gravada_nao_e_repetida_pelo_get_e_so_o_post_reenfileira(tmp_path):
     controle = Controle()
     app = montar(tmp_path, controle)
@@ -435,7 +412,6 @@ def test_falha_gravada_nao_e_repetida_pelo_get_e_so_o_post_reenfileira(tmp_path)
         assert consultar(client, game_id)["analysis_status"] == "done" and consultar(client, game_id)["error"] is None
 
 
-@FA
 def test_partida_ja_analisada_na_versao_2_responde_pronta_e_o_post_nao_refaz(tmp_path):
     controle = Controle()
     app = montar(tmp_path, controle)
@@ -448,7 +424,6 @@ def test_partida_ja_analisada_na_versao_2_responde_pronta_e_o_post_nao_refaz(tmp
     assert pedido.status_code == 200 and controle.chamadas == 0
 
 
-@FA
 def test_partida_de_outro_usuario_e_inexistente_respondem_igual_e_id_invalido_da_422(tmp_path):
     app = montar(tmp_path, Controle())
     [alheia] = semear(app, username="carol", analysis=None)
@@ -463,7 +438,6 @@ def test_partida_de_outro_usuario_e_inexistente_respondem_igual_e_id_invalido_da
     assert texto.status_code == 422 and enorme.status_code == 422
 
 
-@FA
 def test_sem_usuario_configurado_da_409(tmp_path):
     app = build_app(tmp_path, username=None)
     with TestClient(app) as client:
@@ -475,7 +449,6 @@ def sem_motor():
     raise EngineNotFound("sem Stockfish")
 
 
-@FA
 def test_sem_motor_o_post_da_503_e_o_get_continua_respondendo_pendente(tmp_path):
     app = build(tmp_path, engine_factory=sem_motor)
     [game_id] = semear(app, analysis=None)
@@ -496,7 +469,6 @@ def test_nao_ha_rota_de_cancelamento_por_partida(tmp_path):
         assert client.put(rota(game_id)).status_code == 405
 
 
-@FA
 def test_enquanto_uma_partida_avulsa_roda_o_lote_global_da_409_e_o_get_responde(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -512,7 +484,6 @@ def test_enquanto_uma_partida_avulsa_roda_o_lote_global_da_409_e_o_get_responde(
         wait_idle(app)
 
 
-@FA
 def test_com_um_lote_rodando_a_partida_pedida_passa_na_frente_e_o_lote_continua_contando(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle, workers=2)
@@ -531,7 +502,6 @@ def test_com_um_lote_rodando_a_partida_pedida_passa_na_frente_e_o_lote_continua_
         assert client.get("/api/analysis").json()["progress"] == {"games_total": 5, "games_done": 5, "games_failed": 0}
 
 
-@FA
 def test_com_a_sincronizacao_rodando_o_get_e_o_post_da_partida_funcionam(tmp_path):
     liberar = threading.Event()
     entrou = threading.Event()
@@ -563,7 +533,6 @@ def test_com_a_sincronizacao_rodando_o_get_e_o_post_da_partida_funcionam(tmp_pat
         liberar.set()
 
 
-@FA
 def test_resposta_so_traz_os_oito_campos_e_nenhuma_fen_usuario_ou_pgn(tmp_path, passo):
     controle = passo
     app = montar(tmp_path, controle)
@@ -584,7 +553,6 @@ def openapi(tmp_path):
     return create_app(Settings(username="alice", database_url=f"sqlite:///{tmp_path / 'c.db'}")).openapi()
 
 
-@FA
 def test_contrato_da_rota_nova_tem_os_oito_campos_os_anulaveis_e_os_enums(openapi):
     esquema = esquema_da_resposta(openapi, "/api/games/{game_id}/analysis")
     assert set(propriedades_de(openapi, esquema)) == CAMPOS
@@ -595,7 +563,6 @@ def test_contrato_da_rota_nova_tem_os_oito_campos_os_anulaveis_e_os_enums(openap
     assert {"invalid_game", "engine_failed", "analysis_failed"} <= set(re.findall(r"'(invalid_game|engine_failed|analysis_failed)'", achados))
 
 
-@FA
 def test_exemplo_documentado_da_rota_nova_bate_com_o_esquema_nos_dois_sentidos(openapi):
     exemplo = exemplo_de(("## GET /api/games/{id}/analysis", 0, None))
     assert set(exemplo) == CAMPOS
