@@ -1754,6 +1754,7 @@ Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opciona
   o FEN do puzzle. Lance ilegal **não é tentativa**: `422 illegal_move`, nada é gravado.
 - `hinted: true` (opcional, padrão `false`): o lance saiu com dica. Acerto com dica grava o resultado `hinted`:
   `correct: true` na resposta, mas não conta como acerto, não sobe a caixa (nem a rebaixa) e vale erro no rating.
+  O servidor não sabe da dica: `hinted` é o que o cliente declara, e um lance errado depois de pedir a dica grava `wrong`, como qualquer erro.
 - `give_up: true` ("ver solução"): conta como erro (se for a primeira do dia) e devolve a solução.
 - Mandar os dois, nenhum, ou `give_up: false` sem `move`: `422 invalid_parameter`.
 
@@ -1987,7 +1988,7 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
 | índices de `puzzles` | `(status, phase, theme)`; `(epd)`; `(game_id)` |
 | tabela `training_progress` | `puzzle_id` (PK e FK, `CASCADE`); `box` (1 a 5); `due_on` (data); `attempts`, `hits` (só contadas); `first_seen_on`, `last_counted_on` (datas); `updated_at` |
 | índice de `training_progress` | `(due_on)` |
-| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`); `counted` (bool) |
+| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`\|`hinted`); `counted` (bool) |
 | índices de `puzzle_attempts` | `(puzzle_id)`; `(attempted_on)` |
 
 - **Colunas de `phase`/`theme`/`status` como texto**, sem enum no banco (mesmo padrão de `moves.phase`);
