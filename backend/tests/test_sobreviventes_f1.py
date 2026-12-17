@@ -100,11 +100,19 @@ def test_comportamento_atual_de_hinted_mantem_a_caixa_no_historico_das_estatisti
     assert por_caixa == {1: (1, 1), 2: (2, 1), 3: (0, 0), 4: (0, 0), 5: (0, 0)}
 
 
+PEN1 = pytest.mark.xfail(strict=True, reason="PEN-1: daily.done ainda conta a tentativa hinted (treino.py in_((correct, hinted)))")
+
+
 @pytest.mark.parametrize(
     "resultado,esperado",
-    [("correct", True), ("hinted", True), ("wrong", False), ("gave_up", False)],
+    [
+        ("correct", True),
+        pytest.param("hinted", False, marks=PEN1),
+        ("wrong", False),
+        ("gave_up", False),
+    ],
 )
-def test_comportamento_atual_de_hinted_o_puzzle_do_dia_conta_como_feito_so_com_acerto_ou_dica(tmp_path, resultado, esperado):
+def test_puzzle_do_dia_conta_como_feito_so_com_acerto_sem_dica(tmp_path, resultado, esperado):
     client, app, game_id, _ = make_client(tmp_path)
     puzzle_id = add(app, game_id)[0]
     with client:
@@ -113,6 +121,26 @@ def test_comportamento_atual_de_hinted_o_puzzle_do_dia_conta_como_feito_so_com_a
         gravar(app, puzzle_id, TODAY, resultado)
         depois = diario(client)
     assert (depois["puzzle_id"], depois["done"]) == (puzzle_id, esperado)
+
+
+@PEN1
+def test_acerto_com_dica_pela_rota_nao_fecha_o_puzzle_do_dia_e_o_acerto_sem_dica_depois_fecha(tmp_path):
+    client, app, game_id, _ = make_client(tmp_path)
+    puzzle_id = add(app, game_id)[0]
+    with client:
+        assert attempt(client, puzzle_id, move=CERTO, hinted=True).status_code == 200
+        assert diario(client)["done"] is False
+        gravar(app, puzzle_id, TODAY, "correct", minute=5)
+        assert diario(client)["done"] is True
+
+
+def test_acerto_com_dica_continua_nao_subindo_a_caixa_nem_resolvendo_a_trilha_na_mesma_rota(tmp_path):
+    client, app, game_id, _ = make_client(tmp_path)
+    puzzle_id = add(app, game_id)[0]
+    with client:
+        assert attempt(client, puzzle_id, move=CERTO, hinted=True).json()["correct"] is True
+        assert (progress(app, puzzle_id).box, progress(app, puzzle_id).hits) == (1, 0)
+        assert client.get("/api/training/map").json()["trails"][0]["solved"] == 0
 
 
 def test_puzzle_do_dia_nao_conta_tentativa_de_outro_dia_nem_de_outro_puzzle(tmp_path):
