@@ -24,6 +24,10 @@ TODOS_OS_VALORES = {
     "brilliant", "great", "best", "excellent", "good", "inaccuracy", "missed_opportunity", "mistake", "blunder",
     "book", "mate", "fork", "skewer", "pin", "hanging", "queen_sacrifice", "rook_seventh",
 }
+ESPECIAIS = {"mate", "fork", "skewer", "pin", "hanging", "queen_sacrifice", "rook_seventh"}
+VALORES_DO_RECUO = {
+    "brilliant", "great", "best", "excellent", "good", "inaccuracy", "missed_opportunity", "mistake", "blunder", "book",
+}
 DESTAQUES = [
     ("mate", BACK_RANK, "a1a8", {"mate": 1}),
     ("fork", "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5c7", {}),
@@ -47,8 +51,12 @@ def selo_unico(mundo, fen, uci, fato=None, **opcoes):
     return selos(client, semear(app, fen, [uci], {1: fato or {}}, **opcoes))[0]
 
 
-def selo(kind, square):
-    return {"kind": kind, "square": square}
+def selo(kind, square, fallback=None):
+    return {"kind": kind, "square": square, "fallback": fallback}
+
+
+def sem_recuo(emblema):
+    return {chave: emblema[chave] for chave in ("kind", "square")}
 
 
 def destaques(mundo, game_id):
@@ -116,13 +124,13 @@ def test_lance_sem_classe_sem_livro_e_sem_mate_fica_sem_selo(mundo):
 
 @FB
 def test_mate_dado_e_selo_especial_com_a_casa_do_xeque_mate(mundo):
-    assert selo_unico(mundo, BACK_RANK, "a1a8", {"loss": 1.0, "best": "outro"}) == selo("mate", "a8")
+    assert selo_unico(mundo, BACK_RANK, "a1a8", {"loss": 1.0, "best": "outro"}) == selo("mate", "a8", "excellent")
 
 
 @FB
 def test_mate_vale_sempre_mesmo_em_lance_ruim_em_livro_sem_analise_e_na_analise_rapida(mundo):
-    assert selo_unico(mundo, BACK_RANK, "a1a8", {"loss": 25.0, "best": "outro"}) == selo("mate", "a8")
-    assert selo_unico(mundo, BACK_RANK, "a1a8", {"loss": 1.0, "best": "outro"}, teoria=1) == selo("mate", "a8")
+    assert selo_unico(mundo, BACK_RANK, "a1a8", {"loss": 25.0, "best": "outro"}) == selo("mate", "a8", "blunder")
+    assert selo_unico(mundo, BACK_RANK, "a1a8", {"loss": 1.0, "best": "outro"}, teoria=1) == selo("mate", "a8", "book")
     assert selo_unico(mundo, BACK_RANK, "a1a8", analise=False) == selo("mate", "a8")
     assert selo_unico(mundo, BACK_RANK, "a1a8", versao=1) == selo("mate", "a8")
 
@@ -134,7 +142,7 @@ def test_mate_na_partida_do_mate_do_pastor_so_no_ultimo_lance(mundo):
     for analise in (True, False):
         game_id = semear(app, None, ucis, {7: {"loss": 1.0, "best": "outro"}}, analise=analise)
         lista = selos(client, game_id)
-        assert lista[-1] == selo("mate", "f7")
+        assert sem_recuo(lista[-1]) == sem_recuo(selo("mate", "f7"))
         assert all(item is None or item["kind"] != "mate" for item in lista[:-1])
 
 
@@ -142,7 +150,7 @@ def test_mate_na_partida_do_mate_do_pastor_so_no_ultimo_lance(mundo):
 def test_garfo_seguro_e_selo_especial_mesmo_fora_da_lista_de_destaques(mundo):
     client, app = mundo
     game_id = semear(app, GARFO_SEGURO, ["d4e6"], {1: {"loss": 1.0, "best": "outro"}})
-    assert selos(client, game_id) == [selo("fork", "e6")]
+    assert [sem_recuo(emblema) for emblema in selos(client, game_id)] == [sem_recuo(selo("fork", "e6"))]
     assert destaques(mundo, game_id) == []
 
 
@@ -153,20 +161,20 @@ def test_garfo_furado_pela_captura_de_um_peao_nao_e_especial(mundo):
 
 @FB
 def test_garfo_com_o_unico_atacante_cravado_continua_seguro(mundo):
-    assert selo_unico(mundo, GARFO_CRAVADO, "g5e6", {"loss": 1.0, "best": "outro"}) == selo("fork", "e6")
+    assert selo_unico(mundo, GARFO_CRAVADO, "g5e6", {"loss": 1.0, "best": "outro"}) == selo("fork", "e6", "excellent")
 
 
 @FB
 @pytest.mark.parametrize("cor", ["white", "black"])
 def test_garfo_vale_para_os_dois_lados_da_partida(mundo, cor):
-    assert selo_unico(mundo, GARFO_SEGURO, "d4e6", {"loss": 1.0, "best": "outro"}, cor=cor) == selo("fork", "e6")
-    assert selo_unico(mundo, GARFO_SEGURO_ESPELHO, "d5e3", {"loss": 1.0, "best": "outro"}, cor=cor) == selo("fork", "e3")
+    assert selo_unico(mundo, GARFO_SEGURO, "d4e6", {"loss": 1.0, "best": "outro"}, cor=cor) == selo("fork", "e6", "excellent")
+    assert selo_unico(mundo, GARFO_SEGURO_ESPELHO, "d5e3", {"loss": 1.0, "best": "outro"}, cor=cor) == selo("fork", "e3", "excellent")
 
 
 @FB
-@pytest.mark.parametrize("perda", [1.0, 3.0], ids=["excelente", "bom"])
-def test_especial_vale_em_lance_bom(mundo, perda):
-    assert selo_unico(mundo, GARFO_SEGURO, "d4e6", {"loss": perda, "best": "outro"}) == selo("fork", "e6")
+@pytest.mark.parametrize("perda,classe", [(1.0, "excellent"), (3.0, "good")], ids=["excelente", "bom"])
+def test_especial_vale_em_lance_bom(mundo, perda, classe):
+    assert selo_unico(mundo, GARFO_SEGURO, "d4e6", {"loss": perda, "best": "outro"}) == selo("fork", "e6", classe)
 
 
 @FB
@@ -193,7 +201,7 @@ def test_sem_classe_garfo_seguro_nao_vira_especial(mundo):
 
 @FB
 def test_garfo_vence_o_livro_e_o_livro_vence_a_classe(mundo):
-    assert selo_unico(mundo, GARFO_SEGURO, "d4e6", {"loss": 1.0, "best": "outro"}, teoria=1) == selo("fork", "e6")
+    assert selo_unico(mundo, GARFO_SEGURO, "d4e6", {"loss": 1.0, "best": "outro"}, teoria=1) == selo("fork", "e6", "book")
     assert selo_unico(mundo, QUIET, "a1a2", {"loss": 1.0, "best": "outro"}, teoria=1) == selo("book", "a2")
 
 
@@ -233,7 +241,7 @@ def test_coerencia_cada_destaque_tem_o_mesmo_selo_na_casa_de_destino(mundo, kind
     game_id = semear(app, fen, [uci], {1: fato})
     lista = destaques(mundo, game_id)
     assert [item["kind"] for item in lista] == [kind]
-    assert selos(client, game_id)[lista[0]["ply"] - 1] == selo(kind, uci[2:4])
+    assert sem_recuo(selos(client, game_id)[lista[0]["ply"] - 1]) == sem_recuo(selo(kind, uci[2:4]))
 
 
 @FB
@@ -241,7 +249,7 @@ def test_coerencia_mate_forcado_no_primeiro_lance_da_linha_vira_selo_de_mate(mun
     client, app = mundo
     game_id = semear(app, LADDER, ["a2a7"], {1: {"mate": 2}})
     assert [item["kind"] for item in destaques(mundo, game_id)] == ["mate"]
-    assert selos(client, game_id) == [selo("mate", "a7")]
+    assert [sem_recuo(emblema) for emblema in selos(client, game_id)] == [sem_recuo(selo("mate", "a7"))]
 
 
 @FB
@@ -249,7 +257,7 @@ def test_coerencia_peca_solta_do_caso_b_salvar_a_propria_peca(mundo):
     client, app = mundo
     game_id = semear(app, "4k3/8/8/8/3p4/4B3/8/4K3 w - - 0 1", ["e3g5"])
     assert [item["kind"] for item in destaques(mundo, game_id)] == ["hanging"]
-    assert selos(client, game_id) == [selo("hanging", "g5")]
+    assert [sem_recuo(emblema) for emblema in selos(client, game_id)] == [sem_recuo(selo("hanging", "g5"))]
 
 
 @FB
@@ -257,7 +265,7 @@ def test_coerencia_destaque_em_lance_de_livro_mantem_o_tipo_do_destaque(mundo):
     client, app = mundo
     game_id = semear(app, QUIET, ["a1a7"], teoria=1)
     assert [item["kind"] for item in destaques(mundo, game_id)] == ["rook_seventh"]
-    assert selos(client, game_id) == [selo("rook_seventh", "a7")]
+    assert [sem_recuo(emblema) for emblema in selos(client, game_id)] == [sem_recuo(selo("rook_seventh", "a7"))]
 
 
 @FB
@@ -268,7 +276,7 @@ def test_coerencia_vale_para_todo_destaque_de_uma_partida_com_varios(mundo):
     corpo = detalhe(client, game_id)
     assert len(corpo["insights"]["highlights"]) >= 3
     for item in corpo["insights"]["highlights"]:
-        assert corpo["moves"][item["ply"] - 1]["badge"] == selo(item["kind"], item["uci"][2:4])
+        assert sem_recuo(corpo["moves"][item["ply"] - 1]["badge"]) == sem_recuo(selo(item["kind"], item["uci"][2:4]))
 
 
 @FB
@@ -287,12 +295,12 @@ def test_efeitos_e_destaques_continuam_como_eram_e_o_selo_e_outro_campo(mundo):
 
 
 @FB
-def test_so_kind_e_square_no_selo_e_nenhuma_fen_a_mais(mundo):
+def test_so_kind_square_e_fallback_no_selo_e_nenhuma_fen_a_mais(mundo):
     client, app = mundo
     corpo = detalhe(client, semear(app, GARFO_SEGURO, ["d4e6"], {1: {"loss": 1.0, "best": "outro"}}))
     emblema = corpo["moves"][0]["badge"]
-    assert set(emblema) == {"kind", "square"} and SQUARE.match(emblema["square"])
-    assert not FEN_RE.search(emblema["kind"] + emblema["square"])
+    assert set(emblema) == {"kind", "square", "fallback"} and SQUARE.match(emblema["square"])
+    assert not FEN_RE.search(emblema["kind"] + emblema["square"] + str(emblema["fallback"]))
     campos_antigos = {
         "ply", "move_number", "color", "by_user", "san", "uci", "fen_before", "fen_after", "phase", "eval_before",
         "eval_after", "best", "win_chance_before", "win_chance_after", "win_chance_loss", "classification",
@@ -386,17 +394,112 @@ def test_contrato_do_detalhe_documenta_o_selo_nos_dois_sentidos_e_ele_e_anulavel
     assert exemplo["moves"][0]["badge"]["kind"] in TODOS_OS_VALORES
     esquema = esquema_da_resposta(openapi, "/api/games/{game_id}")
     assert not diferencas_de(openapi, esquema, exemplo)
-    assert "moves[].badge" in anulaveis_de(openapi, esquema)
-    assert anulaveis_de(openapi, esquema) == ROTAS[chave]["anulaveis"] | {"moves[].badge"}
+    assert {"moves[].badge", "moves[].badge.fallback"} <= anulaveis_de(openapi, esquema)
+    assert anulaveis_de(openapi, esquema) == ROTAS[chave]["anulaveis"] | {"moves[].badge", "moves[].badge.fallback"}
 
 
 @FB
-def test_contrato_do_selo_tem_so_kind_e_square_e_o_enum_de_dezessete_valores(openapi):
+def test_contrato_do_selo_tem_kind_square_e_fallback_com_os_enums_de_dezessete_e_de_dez_valores(openapi):
     movimento = openapi["components"]["schemas"]["GameMove"]["properties"]["badge"]
     assert TODOS_OS_VALORES in enums_de(openapi, movimento)
+    assert VALORES_DO_RECUO in enums_de(openapi, movimento)
     selo_schema = next(
         openapi["components"]["schemas"][opcao["$ref"].rsplit("/", 1)[1]]
         for opcao in movimento["anyOf"] if "$ref" in opcao
     )
-    assert set(selo_schema["properties"]) == {"kind", "square"}
-    assert set(selo_schema["required"]) == {"kind", "square"}
+    assert set(selo_schema["properties"]) == {"kind", "square", "fallback"}
+    assert {"kind", "square"} <= set(selo_schema["required"])
+
+
+@FB
+def test_recuo_de_destaque_de_livro_com_cravada_e_o_proprio_livro(mundo):
+    client, app = mundo
+    fen, uci = "4k3/3n4/8/8/8/8/8/3BK3 w - - 0 1", "d1a4"
+    game_id = semear(app, fen, [uci], {1: {}}, teoria=1)
+    assert [item["kind"] for item in destaques(mundo, game_id)] == ["pin"]
+    lance = detalhe(client, game_id)["moves"][0]
+    assert lance["in_book"] is True and lance["badge"] == selo("pin", "a4", "book")
+
+
+@FB
+def test_recuo_de_destaque_fora_do_livro_e_a_classe_do_lance(mundo):
+    client, app = mundo
+    game_id = semear(app, BISHOP, ["d1d5"])
+    lance = detalhe(client, game_id)["moves"][0]
+    assert lance["move_class"] == "best" and lance["in_book"] is False
+    assert lance["badge"] == selo("hanging", "d5", "best")
+
+
+@FB
+def test_garfo_de_livro_fora_da_lista_tem_kind_fork_e_recuo_livro(mundo):
+    client, app = mundo
+    game_id = semear(app, GARFO_SEGURO, ["d4e6"], {1: {"loss": 1.0, "best": "outro"}}, teoria=1)
+    assert destaques(mundo, game_id) == []
+    lance = detalhe(client, game_id)["moves"][0]
+    assert lance["in_book"] is True and lance["move_class"] == "excellent"
+    assert lance["badge"] == selo("fork", "e6", "book")
+
+
+@FB
+def test_garfo_fora_do_livro_e_da_lista_recua_para_a_classe(mundo):
+    client, app = mundo
+    game_id = semear(app, GARFO_SEGURO, ["d4e6"], {1: {"loss": 1.0, "best": "outro"}})
+    assert detalhe(client, game_id)["moves"][0]["badge"] == selo("fork", "e6", "excellent")
+
+
+@FB
+def test_mate_sem_analise_e_fora_do_livro_nao_tem_recuo(mundo):
+    client, app = mundo
+    game_id = semear(app, BACK_RANK, ["a1a8"], analise=False)
+    lance = detalhe(client, game_id)["moves"][0]
+    assert lance["move_class"] is None and lance["in_book"] is False
+    assert lance["badge"] == selo("mate", "a8", None)
+
+
+@FB
+def test_mate_sem_analise_dentro_do_livro_recua_para_o_livro(mundo):
+    client, app = mundo
+    game_id = semear(app, BACK_RANK, ["a1a8"], analise=False, teoria=1)
+    assert detalhe(client, game_id)["moves"][0]["badge"] == selo("mate", "a8", "book")
+
+
+@FB
+def test_selo_que_ja_e_classe_ou_livro_nunca_tem_recuo(mundo):
+    client, app = mundo
+    casos = casos_por_tipo()
+    finais = VALORES_DO_RECUO
+    assert set(casos) - ESPECIAIS == finais
+    for kind in sorted(finais):
+        fen, ucis, fatos, opcoes, indice = casos[kind]
+        resposta = client.get(f"/api/games/{semear(app, fen, ucis, fatos, **opcoes)}")
+        assert resposta.status_code == 200, kind
+        emblema = resposta.json()["moves"][indice]["badge"]
+        assert emblema["kind"] == kind and emblema["fallback"] is None, kind
+
+
+@FB
+def test_todo_especial_recua_para_o_livro_ou_para_a_classe_e_a_rota_responde_200(mundo):
+    client, app = mundo
+    casos = casos_por_tipo()
+    for kind in sorted(ESPECIAIS):
+        fen, ucis, fatos, opcoes, indice = casos[kind]
+        resposta = client.get(f"/api/games/{semear(app, fen, ucis, fatos, **opcoes)}")
+        assert resposta.status_code == 200, kind
+        lance = resposta.json()["moves"][indice]
+        esperado = "book" if lance["in_book"] else lance["move_class"]
+        assert lance["badge"]["kind"] == kind and lance["badge"]["fallback"] == esperado, kind
+        assert lance["badge"]["fallback"] in VALORES_DO_RECUO | {None}
+
+
+@FB
+def test_badgefallback_e_composto_de_moveclass_e_livro_com_dez_valores_e_recusa_especial():
+    from pydantic import TypeAdapter, ValidationError
+
+    from app.schemas import BadgeFallback, MoveClass
+
+    valores = set(get_args(BadgeFallback))
+    assert valores == set(get_args(MoveClass)) | {"book"} == VALORES_DO_RECUO and len(get_args(BadgeFallback)) == 10
+    leitor = TypeAdapter(BadgeFallback)
+    for especial in ESPECIAIS | {"capture", ""}:
+        with pytest.raises(ValidationError):
+            leitor.validate_python(especial)
