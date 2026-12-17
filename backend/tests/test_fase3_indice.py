@@ -1,0 +1,191 @@
+import os
+import sqlite3
+import statistics
+import time
+
+import pytest
+from sqlalchemy import create_engine, event, text
+
+from app.config import Settings
+from app.db.models import Game, Move
+from app.main import create_app
+from app.services.classes import ClassRules
+from app.services.comparacao import StandingCache, measures_by_game
+from app.services.consulta_partidas import get_game_detail
+from tests.medida_support import banco_de_medida, copiar_pela_api_de_backup
+from tests.migracao_ciclo_support import (
+    banco_em_arquivo, cabecas, conferir_modelos, contar_linhas, descer, esquema_de, revisao_atual, subir,
+)
+from tests.test_migracao_0005 import config_for
+from tests.test_migracao_0007 import seed_previous
+
+REVISAO = "0010"
+ANTERIOR = "0009"
+INDICE = "ix_moves_game_id_color_phase_win_chance_loss"
+COLUNAS = ("game_id", "color", "phase", "win_chance_loss")
+META_MS = 250
+EXECUCOES = 11
+F3 = pytest.mark.xfail(strict=True, reason="F3: a migração 0010 e o índice dos lances ainda não existem")
+
+
+def indices_dos_lances(engine):
+    with engine.connect() as connection:
+        return {
+            linha[1]: [coluna[2] for coluna in connection.execute(text(f"PRAGMA index_info({linha[1]})"))]
+            for linha in connection.execute(text("PRAGMA index_list(moves)"))
+        }
+
+
+def banco_na_anterior_com_dados(tmp_path):
+    _, engine = seed_previous(tmp_path)
+    subir(engine, ANTERIOR)
+    return engine
+
+
+@F3
+def test_cabeca_das_migracoes_e_a_0010():
+    assert cabecas() == [REVISAO]
+
+
+@F3
+def test_modelo_declara_o_indice_composto_dos_lances():
+    nomes = {indice.name: [coluna.name for coluna in indice.columns] for indice in Move.__table__.indexes}
+    assert nomes.get(INDICE) == list(COLUNAS)
+
+
+@F3
+def test_subir_cria_o_indice_preserva_as_linhas_e_bate_com_os_modelos(tmp_path):
+    engine = banco_na_anterior_com_dados(tmp_path)
+    assert INDICE not in indices_dos_lances(engine)
+    antes = contar_linhas(engine, ("games", "game_analyses", "moves"))
+    subir(engine, REVISAO)
+    assert revisao_atual(engine) == REVISAO
+    assert indices_dos_lances(engine)[INDICE] == list(COLUNAS)
+    assert contar_linhas(engine, ("games", "game_analyses", "moves")) == antes
+    conferir_modelos(engine)
+
+
+@F3
+def test_descer_remove_so_o_indice_e_subir_de_novo_devolve_o_mesmo_esquema(tmp_path):
+    engine = banco_na_anterior_com_dados(tmp_path)
+    subir(engine, REVISAO)
+    com_indice = esquema_de(engine)
+    antes = contar_linhas(engine, ("games", "game_analyses", "moves"))
+    descer(engine, ANTERIOR)
+    assert revisao_atual(engine) == ANTERIOR
+    assert INDICE not in indices_dos_lances(engine)
+    assert "ix_moves_win_chance_loss" in indices_dos_lances(engine)
+    assert contar_linhas(engine, ("games", "game_analyses", "moves")) == antes
+    subir(engine, REVISAO)
+    assert esquema_de(engine) == com_indice
+
+
+@F3
+def test_aplicar_a_cabeca_duas_vezes_e_idempotente(tmp_path):
+    _, engine = banco_em_arquivo(tmp_path)
+    subir(engine)
+    primeiro = esquema_de(engine)
+    subir(engine)
+    assert esquema_de(engine) == primeiro
+    assert revisao_atual(engine) == REVISAO
+
+
+@F3
+def test_o_app_sobe_um_banco_da_anterior_e_cria_o_indice(tmp_path):
+    engine = banco_na_anterior_com_dados(tmp_path)
+    create_app(Settings(username="alice", database_url=str(engine.url)))
+    assert indices_dos_lances(engine)[INDICE] == list(COLUNAS)
+
+
+def planos_da_comparacao(app):
+    consultas = []
+
+    def capturar(connection, cursor, statement, parameters, context, executemany):
+        if " FROM games" in statement and " moves" in statement and "GROUP BY" in statement:
+            consultas.append((statement, parameters))
+
+    with app.state.session_factory() as session:
+        event.listen(session.get_bind(), "before_cursor_execute", capturar)
+        try:
+            measures_by_game(session, "alice")
+        finally:
+            event.remove(session.get_bind(), "before_cursor_execute", capturar)
+        assert consultas
+        return [
+            " | ".join(linha[3] for linha in session.connection().exec_driver_sql("EXPLAIN QUERY PLAN " + statement, parametros).all())
+            for statement, parametros in consultas
+        ]
+
+
+@F3
+def test_consulta_da_comparacao_usa_o_indice_composto(tmp_path):
+    engine = banco_na_anterior_com_dados(tmp_path)
+    app = create_app(Settings(username="alice", database_url=str(engine.url)))
+    planos = planos_da_comparacao(app)
+    assert any(INDICE in plano for plano in planos), planos
+
+
+def preparar_copia(nome, destino, com_indice):
+    origem = banco_de_medida(nome)
+    if origem is None:
+        pytest.skip("banco sintético de medida ausente")
+    copia = copiar_pela_api_de_backup(origem, destino)
+    app = create_app(Settings(username="alice", database_url=f"sqlite:///{copia}"))
+    if com_indice:
+        assert INDICE in indices_dos_lances(create_engine(f"sqlite:///{copia}"))
+    if not com_indice:
+        conexao = sqlite3.connect(copia)
+        conexao.execute(f"DROP INDEX IF EXISTS {INDICE}")
+        conexao.commit()
+        conexao.close()
+    return app
+
+
+def detalhe_a_frio(app, game_id):
+    regras = ClassRules()
+    with app.state.session_factory() as session:
+        game = session.get(Game, game_id)
+        inicio = time.process_time()
+        get_game_detail(session, game, {}, regras, {}, StandingCache())
+        return (time.process_time() - inicio) * 1000
+
+
+def primeira_partida_analisada(app):
+    with app.state.session_factory() as session:
+        return session.execute(text(
+            "SELECT g.id FROM games g JOIN game_analyses a ON a.game_id = g.id WHERE a.status = 'done' ORDER BY g.id LIMIT 1 OFFSET 400"
+        )).scalar_one()
+
+
+@F3
+@pytest.mark.desempenho
+@pytest.mark.parametrize("nome", ["m900", "m3000"])
+def test_detalhe_a_frio_cabe_na_meta_de_250_ms_com_o_indice(tmp_path, nome):
+    com = preparar_copia(nome, tmp_path / "com.db", True)
+    sem = preparar_copia(nome, tmp_path / "sem.db", False)
+    jogo = primeira_partida_analisada(com)
+    detalhe_a_frio(com, jogo), detalhe_a_frio(sem, jogo)
+    medianas = []
+    for _ in range(3):
+        carga = os.getloadavg()[0]
+        tempos = {"com": [], "sem": []}
+        for _ in range(EXECUCOES):
+            tempos["com"].append(detalhe_a_frio(com, jogo))
+            tempos["sem"].append(detalhe_a_frio(sem, jogo))
+        medianas.append((statistics.median(tempos["com"]), statistics.median(tempos["sem"]), carga))
+        if carga <= 4:
+            break
+    com_indice = min(item[0] for item in medianas)
+    assert com_indice <= META_MS, f"{nome}: mediana com índice {com_indice:.1f} ms (meta {META_MS} ms); rodadas (com, sem, carga) {medianas}"
+
+
+def test_copia_de_medida_nao_altera_o_banco_de_origem_da_medida(tmp_path):
+    origem = banco_de_medida("m900")
+    if origem is None:
+        pytest.skip("banco sintético de medida ausente")
+    antes = (origem.stat().st_size, origem.stat().st_mtime_ns)
+    preparar_copia("m900", tmp_path / "copia.db", False)
+    assert (origem.stat().st_size, origem.stat().st_mtime_ns) == antes
+    conexao = sqlite3.connect(f"file:{origem}?mode=ro", uri=True)
+    assert INDICE not in {linha[1] for linha in conexao.execute("PRAGMA index_list(moves)")}
+    conexao.close()
