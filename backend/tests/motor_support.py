@@ -36,7 +36,7 @@ class FakeSearchEngine:
         self.closed = False
         self.killed = False
 
-    def search(self, board, depth, multipv, time_limit, stop: StopFlag, root_moves=None):
+    def search(self, board, depth, multipv, time_limit, stop: StopFlag, root_moves=None, publish=None):
         owner = self.owner
         with owner.lock:
             owner.calls.append({"epd": board.epd(), "depth": depth, "multipv": multipv, "root_moves": root_moves, "time_limit": time_limit})
