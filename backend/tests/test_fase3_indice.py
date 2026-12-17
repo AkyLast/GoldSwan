@@ -16,7 +16,6 @@ from tests.medida_support import banco_de_medida, copiar_pela_api_de_backup
 from tests.migracao_ciclo_support import (
     banco_em_arquivo, cabecas, conferir_modelos, contar_linhas, descer, esquema_de, revisao_atual, subir,
 )
-from tests.test_migracao_0005 import config_for
 from tests.test_migracao_0007 import seed_previous
 
 REVISAO = "0010"
@@ -101,7 +100,8 @@ def planos_da_comparacao(app):
     consultas = []
 
     def capturar(connection, cursor, statement, parameters, context, executemany):
-        if " FROM games" in statement and " moves" in statement and "GROUP BY" in statement:
+        texto = " ".join(statement.split())
+        if " FROM games" in texto and " JOIN moves" in texto and "GROUP BY" in texto:
             consultas.append((statement, parameters))
 
     with app.state.session_factory() as session:
@@ -157,7 +157,10 @@ def primeira_partida_analisada(app):
         )).scalar_one()
 
 
-@F3
+@pytest.mark.xfail(
+    strict=True,
+    reason="F3: a migração 0010 não existe; medido com o índice criado só pela migração (sem ANALYZE) a mediana em 3000 partidas fica em 258-262 ms, acima de 250",
+)
 @pytest.mark.desempenho
 @pytest.mark.parametrize("nome", ["m900", "m3000"])
 def test_detalhe_a_frio_cabe_na_meta_de_250_ms_com_o_indice(tmp_path, nome):
