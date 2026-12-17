@@ -32,7 +32,7 @@
   "test_dicas_validacao.py": 0.2,
   "test_docker_estatico.py": 5.4,
   "test_fase0_higiene.py": 0.2,
-  "test_fase3_indice.py": 10.1,
+  "test_fase3_indice.py": 90.0,
   "test_fase4a_duracao.py": 51.1,
   "test_fase4b_motivos.py": 60.0,
   "test_fase5_recordes.py": 56.2,

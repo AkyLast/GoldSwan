@@ -151,6 +151,7 @@ class Move(Base):
     __table_args__ = (
         UniqueConstraint("game_id", "ply"),
         Index("ix_moves_win_chance_loss", "win_chance_loss"),
+        Index("ix_moves_game_id_color_phase_win_chance_loss", "game_id", "color", "phase", "win_chance_loss"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -24,7 +24,6 @@ INDICE = "ix_moves_game_id_color_phase_win_chance_loss"
 COLUNAS = ("game_id", "color", "phase", "win_chance_loss")
 META_MS = 250
 EXECUCOES = 11
-F3 = pytest.mark.xfail(strict=True, reason="F3: a migração 0010 e o índice dos lances ainda não existem")
 
 
 def indices_dos_lances(engine):
@@ -41,18 +40,15 @@ def banco_na_anterior_com_dados(tmp_path):
     return engine
 
 
-@F3
 def test_cabeca_das_migracoes_e_a_0010():
     assert cabecas() == [REVISAO]
 
 
-@F3
 def test_modelo_declara_o_indice_composto_dos_lances():
     nomes = {indice.name: [coluna.name for coluna in indice.columns] for indice in Move.__table__.indexes}
     assert nomes.get(INDICE) == list(COLUNAS)
 
 
-@F3
 def test_subir_cria_o_indice_preserva_as_linhas_e_bate_com_os_modelos(tmp_path):
     engine = banco_na_anterior_com_dados(tmp_path)
     assert INDICE not in indices_dos_lances(engine)
@@ -64,7 +60,6 @@ def test_subir_cria_o_indice_preserva_as_linhas_e_bate_com_os_modelos(tmp_path):
     conferir_modelos(engine)
 
 
-@F3
 def test_descer_remove_so_o_indice_e_subir_de_novo_devolve_o_mesmo_esquema(tmp_path):
     engine = banco_na_anterior_com_dados(tmp_path)
     subir(engine, REVISAO)
@@ -79,7 +74,6 @@ def test_descer_remove_so_o_indice_e_subir_de_novo_devolve_o_mesmo_esquema(tmp_p
     assert esquema_de(engine) == com_indice
 
 
-@F3
 def test_aplicar_a_cabeca_duas_vezes_e_idempotente(tmp_path):
     _, engine = banco_em_arquivo(tmp_path)
     subir(engine)
@@ -89,7 +83,6 @@ def test_aplicar_a_cabeca_duas_vezes_e_idempotente(tmp_path):
     assert revisao_atual(engine) == REVISAO
 
 
-@F3
 def test_o_app_sobe_um_banco_da_anterior_e_cria_o_indice(tmp_path):
     engine = banco_na_anterior_com_dados(tmp_path)
     create_app(Settings(username="alice", database_url=str(engine.url)))
@@ -117,7 +110,6 @@ def planos_da_comparacao(app):
         ]
 
 
-@F3
 def test_consulta_da_comparacao_usa_o_indice_composto(tmp_path):
     engine = banco_na_anterior_com_dados(tmp_path)
     app = create_app(Settings(username="alice", database_url=str(engine.url)))
@@ -157,10 +149,6 @@ def primeira_partida_analisada(app):
         )).scalar_one()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="F3: a migração 0010 não existe; medido com o índice criado só pela migração (sem ANALYZE) a mediana em 3000 partidas fica em 258-262 ms, acima de 250",
-)
 @pytest.mark.desempenho
 @pytest.mark.parametrize("nome", ["m900", "m3000"])
 def test_detalhe_a_frio_cabe_na_meta_de_250_ms_com_o_indice(tmp_path, nome):
