@@ -6,7 +6,7 @@ from app.services.avaliacoes import NewLine
 from app.services.classificador import Evaluation
 from tests.motor_support import FakeEngines
 from tests.test_privacidade_rotas import (
-    FEN, FEN_INVALIDA, QUALQUER_FEN, USUARIO, cliente, conferir_logs, conferir_resposta, montar, sem_rede, semear,
+    FEN, FEN_INVALIDA, QUALQUER_FEN, USUARIO, cliente, conferir_resposta, montar, sem_rede, semear,
 )
 
 __all__ = ["sem_rede"]

@@ -254,7 +254,7 @@ def test_mesmo_dia_com_puzzles_de_pontos_diferentes_nao_depende_da_ordem_de_inse
 def test_dica_e_tentativa_com_dica_pela_rota(tmp_path):
     client, app, ids = cenario(tmp_path)
     with client:
-        for papel, puzzle in ids.items():
+        for puzzle in ids.values():
             dica = client.get(f"/api/puzzles/{puzzle}/hint").json()
             assert dica == {"puzzle_id": puzzle, "square": "g7"}
         resposta = attempt(client, ids["fork"], move="g7g6", hinted=True).json()
