@@ -20,6 +20,8 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+.pytest_tmp/
+*.egg-info/
 .ruff_cache/
 .coverage
 htmlcov/
