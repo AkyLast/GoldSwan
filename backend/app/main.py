@@ -10,7 +10,7 @@ from datetime import datetime
 from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
-from app.api import analysis, analysis_deep, bot, games, health, openings, puzzles, repertoire, stats, sync, tips, training
+from app.api import analysis, analysis_deep, app_settings, bot, games, health, openings, puzzles, repertoire, stats, sync, tips, training
 from app.api import engine as engine_api  # `engine` aqui dentro já é o do banco
 from app.api.errors import register_error_handlers
 from app.clock import utcnow
@@ -159,6 +159,6 @@ def create_app(
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, extra_hosts=settings.api_allowed_hosts)  # CSRF e DNS rebinding (app/security.py)
     register_error_handlers(app)
-    for module in (health, sync, analysis, analysis_deep, bot, engine_api, stats, games, openings, repertoire, puzzles, training, tips):
+    for module in (health, sync, analysis, analysis_deep, bot, engine_api, stats, games, openings, repertoire, puzzles, training, tips, app_settings):
         app.include_router(module.router, prefix="/api")
     return app

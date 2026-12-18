@@ -1504,3 +1504,28 @@ class RunPuzzle(BaseModel):
 class RunPuzzles(BaseModel):
     mode: RunMode
     puzzles: list[RunPuzzle]
+
+
+class SettingsAccount(BaseModel):
+    configured: bool
+    source: Literal["env"] = "env"
+
+
+class SettingsEngine(BaseModel):
+    version: str | None
+    analysis_depth: int
+    analysis_workers: int
+    analysis_mode: AnalysisMode
+    deep_depth: int
+    interactive_threads: int
+    interactive_hash_mb: int
+
+
+class SettingsData(BaseModel):
+    db_size_bytes: int | None
+
+
+class AppSettings(BaseModel):
+    account: SettingsAccount
+    engine: SettingsEngine
+    data: SettingsData

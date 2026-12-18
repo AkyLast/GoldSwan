@@ -2287,6 +2287,28 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
 
 ---
 
+## GET /api/settings
+
+Só leitura, para a tela de Configurações. Responde `200` sempre, também sem usuário configurado (a tela precisa
+abrir para explicar o `.env`). Não há `PUT`: tudo aqui vem do `.env` e vale depois de reiniciar o back.
+
+```json
+{
+  "account": { "configured": true, "source": "env" },
+  "engine": {
+    "version": "Stockfish 16", "analysis_depth": 12, "analysis_workers": 2, "analysis_mode": "full",
+    "deep_depth": 20, "interactive_threads": 1, "interactive_hash_mb": 128
+  },
+  "data": { "db_size_bytes": 52428800 }
+}
+```
+
+- `engine.version`: a linha `id name` do motor, a mesma de `GET /api/engine/status`; `null` se o motor não está
+  disponível. O caminho do binário não é enviado.
+- `data.db_size_bytes`: arquivo do banco mais o `-wal`, se existir; `null` se o banco não é um arquivo.
+- Sem dados da conta (o nome está em `GET /api/health`) e sem provedor, modelo ou chave do LLM (estão em
+  `GET /api/tips/status`: a tela faz as duas chamadas).
+
 # Etapa 6 — Dicas com LLM
 
 **Status: aprovada e implementada em `backend/`** (ajustes feitos na implementação estão nas seções "Verificado na documentação dos provedores" e "Cache de leitura"). Só acrescenta rotas, uma tabela
