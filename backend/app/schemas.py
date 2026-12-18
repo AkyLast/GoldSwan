@@ -933,6 +933,7 @@ class PuzzleDetail(BaseModel):
 
 class AttemptRequest(BaseModel):
     move: str | None = Field(default=None, max_length=10)
+    moves: list[Annotated[str, Field(max_length=10)]] | None = Field(default=None, min_length=1, max_length=20)
     give_up: StrictBool = False  # só o JSON true/false: "yes", "on", 1 e "true" (texto) são 422
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     hinted: StrictBool = False
@@ -950,6 +951,8 @@ class PuzzleAttemptResult(BaseModel):
     mistake: MoveRef | None
     progress: PuzzleProgress | None
     today: date
+    finished: bool
+    reply: MoveRef | None
 
 
 class QueueCounts(BaseModel):

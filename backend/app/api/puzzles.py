@@ -1,7 +1,6 @@
 from datetime import date
 from typing import Annotated
 
-import chess
 from fastapi import APIRouter, Path, Query
 from sqlalchemy import select
 
@@ -40,9 +39,9 @@ from app.services.treino import (
     MalformedMove,
     build_items,
     filter_rows,
+    judge,
     load_overview,
     load_single,
-    parse_move,
     puzzle_game,
     puzzle_rating,
     register_attempt,
@@ -157,9 +156,17 @@ def detail_of(
 
 
 @router.get("/{puzzle_id}/hint")
-def puzzle_hint(puzzle_id: PuzzleId, username: UsernameDep, session: SessionDep) -> PuzzleHint:
+def puzzle_hint(
+    puzzle_id: PuzzleId,
+    username: UsernameDep,
+    session: SessionDep,
+    done: Annotated[int, Query(ge=0, le=20)] = 0,
+) -> PuzzleHint:
     puzzle = find_puzzle(session, puzzle_id, username)
-    return PuzzleHint(puzzle_id=puzzle.id, square=puzzle.solution_uci[:2])
+    steps = puzzle.line_uci.split()[::2] if puzzle.kind == CATALOG_KIND else [puzzle.solution_uci]
+    if done >= len(steps):
+        raise invalid_parameter("done passa dos lances da solução")
+    return PuzzleHint(puzzle_id=puzzle.id, square=steps[done][:2])
 
 
 @router.post("/{puzzle_id}/attempts")
@@ -170,24 +177,26 @@ def attempt(
     session: SessionDep,
     clock: ClockDep,
 ) -> PuzzleAttemptResult:
-    # Exatamente um dos dois: um lance, ou "ver solução".
-    if (body.move is None) == (not body.give_up):
-        raise invalid_parameter("envie move ou give_up: true, só um dos dois")
+    # Exatamente um dos três: um lance, a lista de lances (catálogo), ou "ver solução".
+    if (body.move is not None) + (body.moves is not None) + body.give_up != 1:
+        raise invalid_parameter("envie move, moves ou give_up: true, só um deles")
     now = clock()
     today = resolve_today(now, body.today)
     puzzle = find_puzzle(session, puzzle_id, username)
+    if body.moves is not None and puzzle.kind != CATALOG_KIND:
+        raise invalid_parameter("moves só vale para puzzle do catálogo; envie move")
 
-    move: chess.Move | None = None
-    if body.move is not None:
+    judged = None
+    if not body.give_up:
         try:
-            _, move = parse_move(puzzle, body.move)
+            judged = judge(puzzle, body.moves if body.moves is not None else [body.move])
         except MalformedMove:
-            raise invalid_parameter("move deve ser um lance em UCI, como e2e4") from None
+            raise invalid_parameter("lance em UCI, como e2e4, e sem passar da solução") from None
         except IllegalMove:
             raise ApiError(422, "illegal_move", "Esse lance é ilegal na posição do puzzle.") from None
 
     result = register_attempt(
-        session, puzzle, move, today, now.replace(tzinfo=None), body.hinted, body.duration_ms
+        session, puzzle, judged, today, now.replace(tzinfo=None), body.hinted, body.duration_ms
     )
     session.commit()
     return result

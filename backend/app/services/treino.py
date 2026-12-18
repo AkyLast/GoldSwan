@@ -391,16 +391,44 @@ def puzzle_rating(session: Session, username: str, row: PuzzleRow, game: Game | 
 # --- tentativas ---
 
 
-def parse_move(puzzle: Puzzle, text: str) -> tuple[chess.Board, chess.Move]:
-    """Lance em UCI validado contra a posição do puzzle."""
-    try:
-        move = chess.Move.from_uci(text.strip().lower())
-    except ValueError:
-        raise MalformedMove(text) from None
+@dataclass(frozen=True)
+class Judged:
+    board: chess.Board
+    move: chess.Move
+    correct: bool
+    finished: bool
+    reply: str | None = None
+
+
+def read_moves(texts: list[str]) -> list[chess.Move]:
+    moves = []
+    for text in texts:
+        try:
+            moves.append(chess.Move.from_uci(text.strip().lower()))
+        except ValueError:
+            raise MalformedMove(text) from None
+    return moves
+
+
+def judge(puzzle: Puzzle, texts: list[str]) -> Judged:
+    moves = read_moves(texts)
     board = chess.Board(puzzle.fen)
-    if move not in board.legal_moves:
-        raise IllegalMove(text)
-    return board, move
+    line = puzzle.line_uci.split() if puzzle.kind == "lichess" else [puzzle.solution_uci]
+    expected = line[::2]
+    for step, move in enumerate(moves):
+        if move not in board.legal_moves:
+            raise IllegalMove(move.uci())
+        if not accepts(puzzle, board, move, expected[step]):
+            return Judged(board, move, correct=False, finished=True)
+        if step == len(expected) - 1:
+            if step < len(moves) - 1:
+                raise MalformedMove("lances além da solução")
+            return Judged(board, move, correct=True, finished=True)
+        if step == len(moves) - 1:
+            return Judged(board, move, correct=True, finished=False, reply=line[2 * step + 1])
+        board.push(move)
+        board.push(chess.Move.from_uci(line[2 * step + 1]))
+    raise MalformedMove("sem lances")
 
 
 def gives_mate(board: chess.Board, move: chess.Move) -> bool:
@@ -409,13 +437,13 @@ def gives_mate(board: chess.Board, move: chess.Move) -> bool:
     return after.is_checkmate()
 
 
-def accepts(puzzle: Puzzle, board: chess.Board, move: chess.Move) -> bool:
-    if move.uci() == puzzle.solution_uci:
+def accepts(puzzle: Puzzle, board: chess.Board, move: chess.Move, expected: str) -> bool:
+    if move.uci() == expected:
         return True
     return (
         puzzle.kind == "lichess"
         and gives_mate(board, move)
-        and gives_mate(board, chess.Move.from_uci(puzzle.solution_uci))
+        and gives_mate(board, chess.Move.from_uci(expected))
     )
 
 
@@ -432,7 +460,7 @@ def san_line(fen: str, ucis: list[str]) -> list[MoveRef]:
 def register_attempt(
     session: Session,
     puzzle: Puzzle,
-    move: chess.Move | None,
+    judged: Judged | None,
     today: date,
     now: datetime,
     hinted: bool = False,
@@ -440,10 +468,13 @@ def register_attempt(
 ) -> PuzzleAttemptResult:
     """Grava a tentativa e, se for a primeira do dia deste puzzle, move a caixa.
 
-    `move` None = "ver solução" (conta como erro). Quem chama faz o commit.
+    `judged` None = "ver solução" (conta como erro). Acerto parcial não grava nada. Quem chama faz o commit.
     """
-    board = chess.Board(puzzle.fen)
-    correct = move is not None and accepts(puzzle, board, move)
+    board = chess.Board(puzzle.fen) if judged is None else judged.board
+    move = None if judged is None else judged.move
+    correct = judged is not None and judged.correct
+    if judged is not None and not judged.finished:
+        return partial_result(session, puzzle, judged, today)
     result = "gave_up" if move is None else "wrong" if not correct else "hinted" if hinted else "correct"
     hit = result == "correct"
 
@@ -492,12 +523,7 @@ def register_attempt(
             duration_ms=duration_ms, threat_ignored=threat_ignored,
         )
     )
-    progress = session.execute(
-        select(
-            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
-            TrainingProgress.hits, TrainingProgress.last_counted_on,
-        ).where(TrainingProgress.puzzle_id == puzzle.id)
-    ).first()
+    progress = current_progress(session, puzzle.id)
 
     reveal = correct or move is None  # errar não revela: dá para tentar de novo
     return PuzzleAttemptResult(
@@ -513,19 +539,48 @@ def register_attempt(
             if reveal and puzzle.mistake_uci
             else None
         ),
-        progress=(
-            PuzzleProgress(
-                state=STATE_OF_BOX[progress.box],
-                box=progress.box,
-                due_on=progress.due_on,
-                attempts=progress.attempts,
-                hits=progress.hits,
-                last_on=progress.last_counted_on,
-            )
-            if progress is not None
-            else None
-        ),
+        progress=progress,
         today=today,
+        finished=True,
+        reply=None,
+    )
+
+
+def current_progress(session: Session, puzzle_id: int) -> PuzzleProgress | None:
+    progress = session.execute(
+        select(
+            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
+            TrainingProgress.hits, TrainingProgress.last_counted_on,
+        ).where(TrainingProgress.puzzle_id == puzzle_id)
+    ).first()
+    if progress is None:
+        return None
+    return PuzzleProgress(
+        state=STATE_OF_BOX[progress.box],
+        box=progress.box,
+        due_on=progress.due_on,
+        attempts=progress.attempts,
+        hits=progress.hits,
+        last_on=progress.last_counted_on,
+    )
+
+
+def partial_result(session: Session, puzzle: Puzzle, judged: Judged, today: date) -> PuzzleAttemptResult:
+    after = judged.board.copy(stack=False)
+    after.push(judged.move)
+    return PuzzleAttemptResult(
+        puzzle_id=puzzle.id,
+        correct=True,
+        gave_up=False,
+        counted=False,
+        move=MoveRef(san=judged.board.san(judged.move), uci=judged.move.uci()),
+        solution=None,
+        line=None,
+        mistake=None,
+        progress=current_progress(session, puzzle.id),
+        today=today,
+        finished=False,
+        reply=MoveRef(san=after.san(chess.Move.from_uci(judged.reply)), uci=judged.reply),
     )
 
 

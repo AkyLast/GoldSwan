@@ -1830,7 +1830,9 @@ para a API (`404`).
 
 ## GET /api/puzzles/{id}/hint
 
-A casa de origem do lance da solução, sem o destino.
+A casa de origem do lance da solução, sem o destino. No puzzle do catálogo, `done` (0 a 20, padrão 0) é quantos
+lances seus já foram acertados, para a dica ser do passo atual; nos seus puzzles só vale `done=0`.
+`done` além dos lances da solução: `422 invalid_parameter`.
 
 ```json
 { "puzzle_id": 17, "square": "g7" }
@@ -1840,7 +1842,8 @@ A casa de origem do lance da solução, sem o destino.
 
 ## POST /api/puzzles/{id}/attempts
 
-Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`; `today`, `hinted` e `duration_ms` são opcionais.
+Registra uma tentativa. Corpo: **ou** `move` **ou** `moves` **ou** `give_up`; `today`, `hinted` e `duration_ms` são
+opcionais. `moves` só vale para puzzle do catálogo (ver "Catálogo do Lichess"); nos seus, `422 invalid_parameter`.
 
 ```json
 { "move": "g7g6", "today": "2026-12-09" }
@@ -1874,7 +1877,9 @@ Resposta, **acerto** (`correct: true`):
   "line": [ { "uci": "g7g6", "san": "g6" }, { "uci": "h5f3", "san": "Qf3" }, { "uci": "g8f6", "san": "Nf6" } ],
   "mistake": { "uci": "g8f6", "san": "Nf6" },
   "progress": { "state": "reviewing", "box": 2, "due_on": "2026-12-12", "attempts": 1, "hits": 1, "last_on": "2026-12-09" },
-  "today": "2026-12-09"
+  "today": "2026-12-09",
+  "finished": true,
+  "reply": null
 }
 ```
 
@@ -1889,6 +1894,8 @@ Quem desiste (`give_up`) recebe a solução, `correct: false`, `gave_up: true`, 
 | `solution`, `line` | só em acerto ou `give_up`; `line` começa pela solução (variação principal do motor) |
 | `mistake` | o lance que o usuário jogou na partida (só junto da solução) |
 | `progress` | estado **depois** desta tentativa (o novo, se contou) |
+| `finished` | `false` só no acerto parcial de um puzzle do catálogo; nos seus puzzles, sempre `true` |
+| `reply` | lance do adversário (`{uci, san}`) depois de um acerto parcial; senão `null` |
 
 **Erros:** `404 puzzle_not_found`, `409 user_not_configured`, `422 illegal_move` (lance ilegal na posição),
 `422 invalid_parameter` (UCI malformado, corpo errado, `today` inválido).
@@ -1906,12 +1913,21 @@ adversário e `last_move` é esse lance; `rating` é o rating do puzzle no Liche
 de 1200, `hard` de 1800 para cima, `medium` no meio); `locked` é sempre `false`. No detalhe, `game` e `engine`
 são `null`. Lista (`GET /api/puzzles`), mapa e trilhas continuam só com os seus erros.
 
-**Tentativa em vários lances (fase LI-3, ainda não implementada).** Hoje o `POST .../attempts` julga só o 1º
-lance da solução. A LI-3 acrescenta, sem tirar nada: para `kind: "lichess"`, o corpo leva `moves` (lista UCI
-com os lances do usuário até agora, no máximo 20) no lugar de `move`; a resposta ganha `finished` (acabou) e
-`reply` (lance do adversário a tocar, `{uci, san}` ou `null`). Acerto parcial não grava; uma tentativa é gravada
-quando o puzzle termina ou no primeiro erro. `GET .../hint?done=N` (lances já acertados) dá a dica do passo.
-Nos seus puzzles nada muda.
+### Resolver um puzzle do catálogo (vários lances)
+
+A solução pode ter vários lances seus, alternados com os do adversário. A cada lance, o front chama
+`POST /api/puzzles/{id}/attempts` com `moves`: **os seus lances desde o começo do puzzle**, em UCI (até 20).
+
+| Situação | Resposta | Grava tentativa? |
+|---|---|---|
+| lance certo e ainda há lances | `correct: true`, `finished: false`, `reply` = lance do adversário a tocar, `counted: false` | não |
+| lance certo e era o último | `correct: true`, `finished: true`, `reply: null`, `solution` e `line` | sim |
+| lance errado (em qualquer passo) | `correct: false`, `finished: true`, `solution` e `line` `null` | sim |
+| `give_up: true` | a solução, `gave_up: true`, `finished: true` | sim |
+
+Depois de um erro, para tentar de novo, mande os lances certos que já tinha e o novo lance. `hinted` e
+`duration_ms` vão na chamada que encerra (`hinted: true` se usou dica em qualquer passo; duração do puzzle
+inteiro). Mandar `move` num puzzle do catálogo é o mesmo que `moves` com um lance só.
 
 ## GET /api/training/catalog
 

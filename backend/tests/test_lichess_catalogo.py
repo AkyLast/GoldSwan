@@ -16,7 +16,7 @@ AFTER_KING_MOVE = "7k/5ppp/8/8/8/8/5PPP/RR4K1 w - - 1 2"
 CATALOG = "/api/training/catalog"
 
 
-def source(lichess_id, theme="fork", rating=1200, fen=START, moves="e2e4 e7e5 g1f3 b8c6", tags=None):
+def source(lichess_id, theme="fork", rating=1200, fen=START, moves="e2e4 e7e5", tags=None):
     return LichessPuzzle(
         lichess_id=lichess_id, fen=fen, moves=moves, rating=rating, popularity=95, nb_plays=5000,
         tags=tags or f"{theme} middlegame", opening=None, catalog_theme=theme,
@@ -81,7 +81,7 @@ def test_puzzle_servido_e_a_posicao_depois_do_lance_do_adversario_sem_solucao(tm
     assert item["tags"] == ["fork", "opening", "short"]
     assert [item[name] for name in ("game_id", "ply", "loss", "classification", "opening", "progress")] == [None] * 6
     assert item["locked"] is False and detail["game"] is None and detail["engine"] is None
-    assert "g1f3" not in str(detail) and "e7e5" not in str(detail)
+    assert "e7e5" not in str(detail)
     assert client.get(f"/api/puzzles/{item['id']}").json()["puzzle"] == item
     assert client.get(f"/api/puzzles/{item['id']}/hint").json()["square"] == "e7"
     assert serve(client)["puzzle"]["id"] == item["id"] and count(app, Puzzle) == 1
@@ -92,7 +92,7 @@ def test_tentativa_certa_revela_a_linha_e_conta_no_tema(tmp_path):
     puzzle_id = serve(client)["puzzle"]["id"]
     result = attempt(client, puzzle_id, move="e7e5")
     assert result["correct"] and result["counted"] and result["mistake"] is None
-    assert [move["uci"] for move in result["line"]] == ["e7e5", "g1f3", "b8c6"]
+    assert [move["uci"] for move in result["line"]] == ["e7e5"]
     body = client.get(CATALOG).json()
     assert theme_of(body, "fork")["solved"] == 1
     assert body["stats"]["attempts"] == 1 and body["stats"]["solved"] == 1 and body["stats"]["accuracy"] == 1.0
@@ -254,3 +254,129 @@ def test_erros_recentes_das_partidas_aparecem_nos_temas(tmp_path):
         body = catalogo.build_catalog(session, "alice", recent).model_dump()
     assert theme_of(body, "mateIn3")["missed_recent"] == 3 and theme_of(body, "backRankMate")["missed_recent"] == 3
     assert theme_of(body, "hangingPiece")["missed_recent"] == 2 and theme_of(body, "sacrifice")["missed_recent"] == 0
+
+
+LONG = dict(fen=START, moves="e2e4 e7e5 g1f3 b8c6 f1b5 a7a6")
+
+
+def played(client, puzzle_id, *moves, **body):
+    return attempt(client, puzzle_id, moves=list(moves), **body)
+
+
+def test_acerto_parcial_devolve_a_resposta_do_adversario_e_nao_grava(tmp_path):
+    client, app = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    first = played(client, puzzle_id, "e7e5")
+    assert first["correct"] and not first["finished"] and not first["counted"] and not first["gave_up"]
+    assert first["move"] == {"uci": "e7e5", "san": "e5"} and first["reply"] == {"uci": "g1f3", "san": "Nf3"}
+    assert first["solution"] is None and first["line"] is None and first["progress"] is None
+    second = played(client, puzzle_id, "e7e5", "b8c6")
+    assert not second["finished"] and second["reply"] == {"uci": "f1b5", "san": "Bb5"}
+    assert count(app, PuzzleAttempt) == 0 and count(app, TrainingProgress) == 0
+    last = played(client, puzzle_id, "e7e5", "b8c6", "a7a6", duration_ms=900)
+    assert last["correct"] and last["finished"] and last["counted"] and last["reply"] is None
+    assert [move["uci"] for move in last["line"]] == ["e7e5", "g1f3", "b8c6", "f1b5", "a7a6"]
+    with app.state.session_factory() as session:
+        row = session.scalars(select(PuzzleAttempt)).one()
+        assert (row.move_uci, row.result, row.duration_ms) == ("a7a6", "correct", 900)
+
+
+def test_erro_no_segundo_passo_grava_wrong_e_da_para_tentar_de_novo(tmp_path):
+    client, app = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    wrong = played(client, puzzle_id, "e7e5", "g8f6")
+    assert not wrong["correct"] and wrong["finished"] and wrong["counted"]
+    assert wrong["solution"] is None and wrong["line"] is None and wrong["reply"] is None
+    assert wrong["move"] == {"uci": "g8f6", "san": "Nf6"} and wrong["progress"]["box"] == 1
+    again = played(client, puzzle_id, "e7e5", "b8c6", "a7a6")
+    assert again["correct"] and not again["counted"]
+    with app.state.session_factory() as session:
+        rows = session.scalars(select(PuzzleAttempt).order_by(PuzzleAttempt.id)).all()
+        assert [(row.move_uci, row.result, row.counted) for row in rows] == [("g8f6", "wrong", True), ("a7a6", "correct", False)]
+
+
+def test_o_primeiro_lance_errado_vale_mesmo_com_outros_depois(tmp_path):
+    client, _ = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    result = played(client, puzzle_id, "d7d5", "b8c6", "a7a6")
+    assert not result["correct"] and result["move"]["uci"] == "d7d5"
+
+
+def test_move_sozinho_no_catalogo_vale_como_um_lance(tmp_path):
+    client, app = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    result = attempt(client, puzzle_id, move="e7e5")
+    assert result["correct"] and not result["finished"] and count(app, PuzzleAttempt) == 0
+
+
+def test_desistir_no_meio_mostra_a_linha_inteira(tmp_path):
+    client, _ = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    result = attempt(client, puzzle_id, give_up=True)
+    assert result["gave_up"] and result["finished"] and len(result["line"]) == 5
+
+
+def test_mate_alternativo_so_no_ultimo_passo(tmp_path):
+    fen = "6k1/5ppp/8/8/8/8/5PPP/RR4K1 b - - 0 1"
+    client, _ = setup(tmp_path, source("m", "mateIn2", fen=fen, moves="g8h8 a1a7 h8g8 b1b8", tags="mate mateIn2"))
+    puzzle_id = serve(client, "mateIn2")["puzzle"]["id"]
+    assert played(client, puzzle_id, "b1b8")["correct"] is False
+    assert played(client, puzzle_id, "a1a7")["reply"]["uci"] == "h8g8"
+    assert played(client, puzzle_id, "a1a7", "a7a8")["correct"] is True
+
+
+def test_promocao_e_roque_na_sequencia(tmp_path):
+    fen = "4k3/1P6/8/8/8/8/8/4K2R b K - 0 1"
+    client, _ = setup(tmp_path, source("p", fen=fen, moves="e8e7 e1g1 e7e6 b7b8q"))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    assert played(client, puzzle_id, "e1g1")["reply"]["uci"] == "e7e6"
+    assert played(client, puzzle_id, "e1g1", "b7b8n")["correct"] is False
+    result = played(client, puzzle_id, "e1g1", "b7b8q")
+    assert result["finished"] and result["correct"] and result["move"]["san"].startswith("b8=Q")
+
+
+@pytest.mark.parametrize("body, code", [
+    ({"moves": ["e2e4"]}, "illegal_move"),
+    ({"moves": ["e7e5", "e7e5"]}, "illegal_move"),
+    ({"moves": ["zz"]}, "invalid_parameter"),
+    ({"moves": []}, "invalid_parameter"),
+    ({"moves": ["e7e5"] * 21}, "invalid_parameter"),
+    ({"moves": ["e7e5", "b8c6", "a7a6", "a6a5"]}, "invalid_parameter"),
+    ({"moves": ["e7e5"], "move": "e7e5"}, "invalid_parameter"),
+    ({"moves": ["e7e5"], "give_up": True}, "invalid_parameter"),
+    ({}, "invalid_parameter"),
+])
+def test_tentativas_recusadas_nao_gravam(tmp_path, body, code):
+    client, app = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    response = client.post(f"/api/puzzles/{puzzle_id}/attempts", json=body)
+    assert response.status_code == 422 and response.json()["error"]["code"] == code
+    assert count(app, PuzzleAttempt) == 0
+
+
+def test_dica_por_passo(tmp_path):
+    client, _ = setup(tmp_path, source("a", **LONG))
+    puzzle_id = serve(client)["puzzle"]["id"]
+    hint = f"/api/puzzles/{puzzle_id}/hint"
+    assert [client.get(hint, params={"done": done}).json()["square"] for done in (0, 1, 2)] == ["e7", "b8", "a7"]
+    assert client.get(hint).json()["square"] == "e7"
+    for done in (3, -1, 21):
+        assert client.get(hint, params={"done": done}).status_code == 422
+
+
+def test_seus_puzzles_recusam_moves_e_done(tmp_path):
+    client, app = setup(tmp_path)
+    game_id = seed_game(app, [])
+    with app.state.session_factory.begin() as session:
+        session.add(Puzzle(
+            game_id=game_id, ply=7, status="ready", fen=AFTER_KING_MOVE, epd="e", color="white", phase="endgame",
+            theme="mate", loss=20.0, solution_uci="a1a8", line_uci="a1a8 h8g8 b1b8", generation="g",
+            generated_at=MutableClock()().replace(tzinfo=None),
+        ))
+    with app.state.session_factory() as session:
+        puzzle_id = session.scalar(select(Puzzle.id))
+    response = client.post(f"/api/puzzles/{puzzle_id}/attempts", json={"moves": ["a1a8"]})
+    assert response.status_code == 422 and response.json()["error"]["code"] == "invalid_parameter"
+    assert client.get(f"/api/puzzles/{puzzle_id}/hint", params={"done": 1}).status_code == 422
+    result = attempt(client, puzzle_id, move="a1a8")
+    assert result["correct"] and result["finished"] and result["reply"] is None

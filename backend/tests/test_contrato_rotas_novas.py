@@ -52,7 +52,7 @@ ROTAS = {
     },
     ("post", "/api/puzzles/{puzzle_id}/attempts"): {
         "blocos": [("## POST /api/puzzles/{id}/attempts", 2, None)],
-        "anulaveis": {"line", "mistake", "move", "progress", "solution"},
+        "anulaveis": {"line", "mistake", "move", "progress", "reply", "solution"},
     },
     ("get", "/api/training/stats"): {
         "blocos": [("## GET /api/training/stats", 0, None)],
@@ -141,7 +141,7 @@ def test_corpo_do_robo_documentado_e_aceito(openapi):
 
 def test_corpo_da_tentativa_aceita_so_os_campos_documentados(openapi):
     esquema = esquema_do_corpo(openapi, "/api/puzzles/{puzzle_id}/attempts")
-    assert set(propriedades_de(openapi, esquema)) == {"move", "give_up", "today", "hinted", "duration_ms"}
+    assert set(propriedades_de(openapi, esquema)) == {"move", "moves", "give_up", "today", "hinted", "duration_ms"}
 
 
 def parametros(openapi, rota):
