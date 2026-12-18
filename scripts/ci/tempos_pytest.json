@@ -45,7 +45,7 @@
   "test_faseft_timeline.py": 60.0,
   "test_games_etapa3.py": 48.4,
   "test_jornada.py": 3.1,
-  "test_lichess_catalogo.py": 60.0,
+  "test_lichess_catalogo.py": 130.0,
   "test_lichess_importacao.py": 40.0,
   "test_limpar_cache.py": 2.6,
   "test_llm_clientes.py": 0.1,

@@ -1955,6 +1955,10 @@ Os 42 temas com a contagem do catálogo e o seu desempenho nele.
 
 **Erros:** `409 user_not_configured`.
 
+O treino do catálogo conta na meta diária, na sequência de dias e no desafio da semana; um puzzle que você errou
+volta pela fila de revisão (`GET /api/training/queue`), com as mesmas caixas dos seus puzzles. Rating por tema,
+trilhas, mapa e radar continuam só com os seus erros.
+
 ## POST /api/training/catalog/{theme}/puzzle
 
 Escolhe o próximo puzzle do tema e devolve o detalhe dele (mesma resposta de `GET /api/puzzles/{id}`, sem a
@@ -1983,6 +1987,8 @@ A fila "devidos hoje". Query: `limit` (1 a 100, padrão 20) e `today`.
 `counts.due`: vencidos no total (não só os da página). `new_available`: novos que ainda cabem hoje
 (`min(cota restante, desbloqueados sem progresso)`). `new_today`: novos já iniciados hoje.
 `items`: vencidos primeiro, depois novos, na ordem das regras; no máximo `limit`.
+Entre os vencidos entram os puzzles do catálogo do Lichess (`kind: "lichess"`) que você já errou, pediu a solução
+ou acertou com dica, e eles contam em `due`; os **novos** são só os dos seus erros.
 **Fila vazia** (`items: []`, tudo zero) com `generation.total: 0` = sem partida analisada; com
 `total > 0` e `pending: 0` = nada para hoje (volte amanhã ou abra as trilhas). **Erros:** `409 user_not_configured`,
 `422 invalid_parameter`.
@@ -2091,6 +2097,9 @@ tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, te
 histórico (não depende de `days`). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
+`streak_days` e `best_streak_days` contam também os dias em que você só treinou puzzles do catálogo do Lichess.
+Os demais números (`reviewed`, `accuracy`, `by_day`, temas, fases, caixas e `rating`) são só dos seus erros; o
+desempenho no catálogo está em `GET /api/training/catalog`.
 
 ## DELETE /api/engine/cache
 
@@ -2153,6 +2162,7 @@ tema; por último os trancados. `state` `locked` é só de exibição: não impe
 `daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
 depois de acertá-lo hoje. Sem puzzle anterior a hoje, `puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
 contadas hoje (a meta, 8, é fixa por enquanto); `week_challenge.done`: tentativas contadas desde segunda-feira.
+Os dois contam também as tentativas do catálogo do Lichess; nós, nível e puzzle do dia são só dos seus erros.
 
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 

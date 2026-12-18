@@ -380,3 +380,70 @@ def test_seus_puzzles_recusam_moves_e_done(tmp_path):
     assert client.get(f"/api/puzzles/{puzzle_id}/hint", params={"done": 1}).status_code == 422
     result = attempt(client, puzzle_id, move="a1a8")
     assert result["correct"] and result["finished"] and result["reply"] is None
+
+
+def queue(client, day=TODAY):
+    return client.get("/api/training/queue", params={"today": day.isoformat()}).json()
+
+
+def test_errado_volta_na_fila_quando_vence_e_certo_de_primeira_nao(tmp_path):
+    client, _ = setup(tmp_path, source("a"), source("b", "pin"))
+    missed = serve(client)["puzzle"]["id"]
+    attempt(client, missed, give_up=True)
+    attempt(client, serve(client, "pin")["puzzle"]["id"], move="e7e5")
+    assert queue(client)["counts"]["due"] == 0
+    later = MutableClock()() + timedelta(days=40)
+    client.app.state.clock.now = later
+    body = queue(client, later.date())
+    assert body["counts"]["due"] == 1 and [item["id"] for item in body["items"]] == [missed]
+    assert body["items"][0]["kind"] == "lichess" and body["counts"]["new_today"] == 0
+
+
+def test_fila_ordena_catalogo_e_proprios_sem_tema_proprio(tmp_path):
+    client, app = setup(tmp_path, source("a", tags="pin middlegame"))
+    game_id = seed_game(app, [])
+    puzzle_id = serve(client)["puzzle"]["id"]
+    attempt(client, puzzle_id, give_up=True)
+    with app.state.session_factory.begin() as session:
+        session.add(Puzzle(
+            game_id=game_id, ply=7, status="ready", fen=AFTER_KING_MOVE, epd="e", color="white", phase="endgame",
+            theme="mate", loss=20.0, solution_uci="a1a8", line_uci="a1a8", generation="g",
+            generated_at=MutableClock()().replace(tzinfo=None),
+        ))
+    client.app.state.clock.now = MutableClock()() + timedelta(days=1)
+    body = queue(client, TODAY + timedelta(days=1))
+    assert body["counts"]["due"] == 1 and body["counts"]["new_available"] == 1
+    assert [item["kind"] for item in body["items"]] == ["lichess", "own_mistake"]
+
+
+def test_fila_nao_mostra_o_catalogo_de_outro_dono(tmp_path):
+    client, _ = setup(tmp_path, source("a"))
+    attempt(client, serve(client)["puzzle"]["id"], give_up=True)
+    other = TestClient(build_app(tmp_path, username="bruno", clock=MutableClock()))
+    later = MutableClock()() + timedelta(days=40)
+    other.app.state.clock.now = later
+    assert queue(other, later.date())["counts"]["due"] == 0
+
+
+def test_catalogo_conta_na_atividade_mas_nao_no_rating_nem_no_mapa(tmp_path):
+    client, _ = setup(tmp_path, source("a"), source("b"))
+    before = client.get("/api/training/stats").json()
+    for _ in range(2):
+        attempt(client, serve(client)["puzzle"]["id"], move="e7e5")
+    journey = client.get("/api/training/journey").json()
+    assert journey["goal"]["done"] == 2 and journey["week_challenge"]["done"] == 2
+    assert journey["total"] == 0 and journey["level"] == 1
+    stats = client.get("/api/training/stats").json()
+    assert stats["streak_days"] == 1 and stats["best_streak_days"] == 1
+    for name in ("reviewed", "correct", "accuracy", "by_day", "by_theme", "by_phase", "rating", "solved_total"):
+        assert stats[name] == before[name], name
+    themes = client.get("/api/training/themes").json()["themes"]
+    assert all(item["rating"] is None and item["total"] == 0 and item["accuracy"] is None for item in themes)
+
+
+def test_outro_dono_nao_herda_a_atividade(tmp_path):
+    client, _ = setup(tmp_path, source("a"))
+    attempt(client, serve(client)["puzzle"]["id"], move="e7e5")
+    other = TestClient(build_app(tmp_path, username="bruno", clock=MutableClock()))
+    assert other.get("/api/training/journey").json()["goal"]["done"] == 0
+    assert other.get("/api/training/stats").json()["streak_days"] == 0

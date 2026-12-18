@@ -6,15 +6,20 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from app.db.models import LichessImport, LichessPuzzle, Puzzle, PuzzleAttempt, TrainingProgress
+from app.db.models import LichessImport, LichessPuzzle, Puzzle, TrainingProgress
 from app.schemas import Catalog, CatalogStats, CatalogThemeItem, MissedTheme, PuzzleRating
 from app.services.classificador import game_phase
 from app.services.lichess_importacao import is_mate_tag
 from app.services.lichess_temas import CATALOG_THEMES, GROUP_OF
-from app.services.rating import BASE_RATING, Attempt, current_rating, preview
+from app.services.rating import (
+    BASE_RATING,
+    CATALOG_KIND as KIND,
+    current_rating,
+    load_catalog_attempts,
+    preview,
+)
 from app.services.treino import PuzzleRow
 
-KIND = "lichess"
 RATING_WINDOWS = (100, 200, 400, None)
 EASY_BELOW = 1200
 HARD_FROM = 1800
@@ -40,22 +45,6 @@ def has_catalog(session: Session) -> bool:
     return session.scalar(select(LichessPuzzle.id).limit(1)) is not None
 
 
-def catalog_attempts(session: Session, username: str) -> list[Attempt]:
-    query = (
-        select(
-            PuzzleAttempt.puzzle_id, PuzzleAttempt.attempted_on, PuzzleAttempt.result, Puzzle.theme, Puzzle.phase,
-            Puzzle.source_rating,
-        )
-        .join(Puzzle, Puzzle.id == PuzzleAttempt.puzzle_id)
-        .where(Puzzle.kind == KIND, Puzzle.owner == username.lower(), PuzzleAttempt.counted.is_(True))
-        .order_by(PuzzleAttempt.attempted_at, PuzzleAttempt.id)
-    )
-    return [
-        Attempt(puzzle_id, day, result, theme, phase, points=rating, start=BASE_RATING, box=1)
-        for puzzle_id, day, result, theme, phase, rating in session.execute(query)
-    ]
-
-
 def copies_of(username: str, *conditions):
     return (
         select(Puzzle.lichess_id)
@@ -65,7 +54,7 @@ def copies_of(username: str, *conditions):
 
 
 def build_catalog(session: Session, username: str, recent: list[MissedTheme]) -> Catalog:
-    attempts = catalog_attempts(session, username)
+    attempts = load_catalog_attempts(session, username)
     solved_ids = copies_of(username, TrainingProgress.hits > 0)
     stats = CatalogStats(
         rating=current_rating(attempts),
@@ -95,7 +84,7 @@ def build_catalog(session: Session, username: str, recent: list[MissedTheme]) ->
 
 
 def choose_puzzle(session: Session, username: str, theme: str) -> LichessPuzzle | None:
-    rating = current_rating(catalog_attempts(session, username)) or BASE_RATING
+    rating = current_rating(load_catalog_attempts(session, username)) or BASE_RATING
     for skipped in (copies_of(username), copies_of(username, TrainingProgress.hits > 0)):
         fresh = select(LichessPuzzle).where(
             LichessPuzzle.catalog_theme == theme, LichessPuzzle.lichess_id.not_in(skipped)
@@ -131,22 +120,35 @@ def copy_puzzle(session: Session, username: str, source: LichessPuzzle, now: dat
     ).one()
 
 
-def catalog_row(session: Session, puzzle: Puzzle) -> PuzzleRow:
-    progress = session.execute(
+def catalog_rows(session: Session, *conditions) -> list[PuzzleRow]:
+    query = (
         select(
-            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts, TrainingProgress.hits,
+            Puzzle.id, Puzzle.phase, Puzzle.theme, Puzzle.epd, Puzzle.source_rating, TrainingProgress.box,
+            TrainingProgress.due_on, TrainingProgress.attempts, TrainingProgress.hits,
             TrainingProgress.first_seen_on, TrainingProgress.last_counted_on,
-        ).where(TrainingProgress.puzzle_id == puzzle.id)
-    ).first()
-    box, due_on, attempts, hits, first_seen_on, last_on = progress or (None, None, 0, 0, None, None)
-    return PuzzleRow(
-        puzzle.id, puzzle.kind, None, puzzle.phase, puzzle.theme, None, puzzle.epd, None, None, box, due_on,
-        attempts, hits, first_seen_on, last_on, difficulty_by_rating(puzzle.source_rating), puzzle.source_rating,
+        )
+        .outerjoin(TrainingProgress, TrainingProgress.puzzle_id == Puzzle.id)
+        .where(Puzzle.kind == KIND, Puzzle.status == "ready", *conditions)
+        .order_by(Puzzle.id)
+    )
+    return [
+        PuzzleRow(
+            puzzle_id, KIND, None, phase, theme, None, epd, None, None, box, due_on, attempts or 0, hits or 0,
+            first_seen_on, last_on, difficulty_by_rating(rating), rating,
+        )
+        for puzzle_id, phase, theme, epd, rating, box, due_on, attempts, hits, first_seen_on, last_on
+        in session.execute(query)
+    ]
+
+
+def review_rows(session: Session, username: str) -> list[PuzzleRow]:
+    return catalog_rows(
+        session, Puzzle.owner == username.lower(), TrainingProgress.attempts > TrainingProgress.hits
     )
 
 
 def catalog_rating(session: Session, username: str, row: PuzzleRow, today) -> PuzzleRating:
-    attempts = catalog_attempts(session, username)
+    attempts = load_catalog_attempts(session, username)
     if row.last_on is not None and row.last_on >= today:
         return PuzzleRating(current=current_rating(attempts), gain=None, loss=None)
     gain, loss = preview(attempts, row.rating, BASE_RATING)

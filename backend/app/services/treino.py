@@ -55,11 +55,13 @@ from app.services.ameaca import ignores_threat
 from app.services.classificador import PHASES, classify
 from app.services.rating import (
     BASE_RATING,
+    CATALOG_KIND,
     MAX_BOX,
     Attempt,
     current_rating,
     difficulty_of,
     load_attempts,
+    load_catalog_attempts,
     points_of,
     preview,
     rating_summary,
@@ -272,12 +274,14 @@ def sort_rows(rows: list[PuzzleRow], sort: str) -> list[PuzzleRow]:
     return sorted(rows, key=trail_order)  # "loss": maior perda primeiro
 
 
-def build_queue(overview: Overview, today: date, limit: int) -> tuple[dict, list[PuzzleRow]]:
+def build_queue(
+    overview: Overview, today: date, limit: int, reviews: list[PuzzleRow]
+) -> tuple[dict, list[PuzzleRow]]:
     """Vencidos primeiro, depois novos desbloqueados até a cota do dia."""
     rank = overview.theme_rank
     due = sorted(
-        (row for row in overview.rows if row.is_due(today)),
-        key=lambda row: (rank[row.theme], row.due_on, row.box, row.id),
+        (row for row in [*overview.rows, *reviews] if row.is_due(today)),
+        key=lambda row: (rank.get(row.theme, len(rank)), row.due_on, row.box, row.id),
     )
     new_today = sum(1 for row in overview.rows if row.first_seen_on == today)
     new = sorted(
@@ -413,7 +417,7 @@ def read_moves(texts: list[str]) -> list[chess.Move]:
 def judge(puzzle: Puzzle, texts: list[str]) -> Judged:
     moves = read_moves(texts)
     board = chess.Board(puzzle.fen)
-    line = puzzle.line_uci.split() if puzzle.kind == "lichess" else [puzzle.solution_uci]
+    line = puzzle.line_uci.split() if puzzle.kind == CATALOG_KIND else [puzzle.solution_uci]
     expected = line[::2]
     for step, move in enumerate(moves):
         if move not in board.legal_moves:
@@ -441,7 +445,7 @@ def accepts(puzzle: Puzzle, board: chess.Board, move: chess.Move, expected: str)
     if move.uci() == expected:
         return True
     return (
-        puzzle.kind == "lichess"
+        puzzle.kind == CATALOG_KIND
         and gives_mate(board, move)
         and gives_mate(board, chess.Move.from_uci(expected))
     )
@@ -709,7 +713,7 @@ def build_journey(session: Session, username: str, today: date) -> Journey:
         else:
             state = "locked" if row.id in overview.locked else "open"
         nodes.append(JourneyNode(position=index + 1, puzzle_id=row.id, state=state))
-    days = [attempt.day for attempt in load_attempts(session, username)]
+    days = [a.day for a in load_attempts(session, username) + load_catalog_attempts(session, username)]
     monday = today - timedelta(days=today.weekday())
     return Journey(
         level=solved + 1,
@@ -750,6 +754,8 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
 
     reviewed = sum(day[0] for day in per_day.values())
     correct = sum(day[1] for day in per_day.values())
+
+    practiced.update(attempt.day for attempt in load_catalog_attempts(session, username))
 
     # Sequência: dias seguidos com treino, terminando hoje (ou ontem, se hoje ainda não treinou).
     cursor = today if today in practiced else today - timedelta(days=1)

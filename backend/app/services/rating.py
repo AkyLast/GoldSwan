@@ -14,6 +14,7 @@ DIFFICULTY_OFFSET = {"easy": -150, "medium": 0, "hard": 150}
 HARD_MATE_MOVES = 3
 MIN_ATTEMPTS = 5
 MAX_BOX = 5
+CATALOG_KIND = "lichess"
 
 
 def difficulty_of(theme: str, color: str, best_mate: int | None) -> str:
@@ -78,6 +79,22 @@ def load_attempts(session: Session, username: str) -> list[Attempt]:
         elif result != "hinted":
             boxes[puzzle_id] = 1
     return attempts
+
+
+def load_catalog_attempts(session: Session, username: str) -> list[Attempt]:
+    query = (
+        select(
+            PuzzleAttempt.puzzle_id, PuzzleAttempt.attempted_on, PuzzleAttempt.result, Puzzle.theme, Puzzle.phase,
+            Puzzle.source_rating,
+        )
+        .join(Puzzle, Puzzle.id == PuzzleAttempt.puzzle_id)
+        .where(Puzzle.kind == CATALOG_KIND, Puzzle.owner == username.lower(), PuzzleAttempt.counted.is_(True))
+        .order_by(PuzzleAttempt.attempted_at, PuzzleAttempt.id)
+    )
+    return [
+        Attempt(puzzle_id, day, result, theme, phase, points=rating, start=BASE_RATING, box=1)
+        for puzzle_id, day, result, theme, phase, rating in session.execute(query)
+    ]
 
 
 def history(attempts: list[Attempt]) -> list[tuple[date, float]]:

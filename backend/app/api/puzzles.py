@@ -30,9 +30,10 @@ from app.schemas import (
     Theme,
     Thresholds,
 )
-from app.services.catalogo import KIND as CATALOG_KIND, catalog_rating, catalog_row
+from app.services.catalogo import catalog_rating, catalog_rows
 from app.services.aberturas import Theory
 from app.services.classificador import THRESHOLDS
+from app.services.rating import CATALOG_KIND
 from app.services.treino import (
     IllegalMove,
     ListFilters,
@@ -134,7 +135,7 @@ def detail_of(
     today: date,
 ) -> PuzzleDetail:
     if puzzle.kind == CATALOG_KIND:
-        row, locked, game = catalog_row(session, puzzle), False, None
+        row, locked, game = catalog_rows(session, Puzzle.id == puzzle.id)[0], False, None
         rating = catalog_rating(session, username, row, today)
     else:
         single = load_single(session, username, puzzle.id)  # sem carregar os outros puzzles

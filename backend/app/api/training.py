@@ -17,7 +17,7 @@ from app.schemas import (
     TrainingStats,
     TrainingThemes,
 )
-from app.services.catalogo import build_catalog, choose_puzzle, copy_puzzle, has_catalog
+from app.services.catalogo import build_catalog, choose_puzzle, copy_puzzle, has_catalog, review_rows
 from app.services.estatisticas import Filters
 from app.services.treino import (
     build_items,
@@ -44,7 +44,7 @@ def queue(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> Queue:
     overview = load_overview(session, username)
-    counts, rows = build_queue(overview, today, limit)
+    counts, rows = build_queue(overview, today, limit, review_rows(session, username))
     return Queue(
         generation=generation,
         today=today,
