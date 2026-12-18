@@ -6,7 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from app.db.models import ArchiveMonth, Base, Game, GameAnalysis, Move, PuzzleAttempt, SyncInfo, Tip, TrainingProgress
+from app.db.models import (
+    ArchiveMonth, Base, Game, GameAnalysis, LichessImport, LichessPuzzle, Move, PuzzleAttempt, SyncInfo, Tip,
+    TrainingProgress,
+)
 from app.services import diagnostico
 from app.services.avaliacoes import NewLine
 from app.services.classificador import Evaluation
@@ -46,6 +49,11 @@ def popular_todas_as_tabelas(app, client):
         ))
         session.add(ArchiveMonth(username="alice", month="2026-12", complete=False, fetched_at=datetime(2026, 12, 9)))
         session.add(SyncInfo(username="alice", last_success_at=datetime(2026, 12, 9)))
+        session.add(LichessPuzzle(
+            lichess_id="a", fen=chess.STARTING_FEN, moves="e2e4 e7e5", rating=1200, popularity=95, nb_plays=5000,
+            tags="fork", opening=None, catalog_theme="fork",
+        ))
+        session.add(LichessImport(imported_at=datetime(2026, 12, 9), source_sha256="0" * 64, puzzles=1, params="{}"))
     assert client.put("/api/repertoire", json={"color": "white", "line": [], "move": "e2e4"}).status_code == 200
     for lance in ("e2e4", "d2d4", "g1f3"):
         tabuleiro = chess.Board()
