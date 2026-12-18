@@ -22,7 +22,7 @@ class PassoABusca:
             fabrica.publicadores.append(publish is not None)
             numero = len(fabrica.calls)
         fabrica.started.set()
-        if fabrica.crash_always:
+        if fabrica.crash_always or epd in fabrica.cair_em:
             raise EngineCrashed(fabrica.mensagem_queda)
         etapas = [fundo for fundo in fabrica.profundidades if fundo < depth] + [depth]
         linhas = []
@@ -30,6 +30,8 @@ class PassoABusca:
             if not fabrica.passar(stop):
                 with fabrica.lock:
                     fabrica.paradas.append(epd)
+                if fabrica.segurar_parada:
+                    fabrica.largar.wait(10)
                 return None
             if fabrica.pausa:
                 time.sleep(fabrica.pausa)
@@ -94,6 +96,9 @@ class FabricaEmPassos(FakeEngines):
         self.segurar_final = False
         self.pausa = 0.0
         self.finais = None
+        self.cair_em = set()
+        self.segurar_parada = False
+        self.largar = threading.Event()
         self.liberou_final = threading.Event()
         self.cai_na_tentativa = 0
         self.queda = threading.Event()
@@ -116,6 +121,7 @@ class FabricaEmPassos(FakeEngines):
             self.cond.notify_all()
         self.liberou_final.set()
         self.queda.set()
+        self.largar.set()
 
     def passar(self, stop):
         with self.cond:
