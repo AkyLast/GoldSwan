@@ -37,7 +37,7 @@ def test_um_unico_puzzle_e_o_atual(tmp_path):
     ids = add(app, game_id, count=1)
     with client:
         corpo = jornada(client)
-    assert corpo["nodes"] == [{"position": 1, "puzzle_id": ids[0], "state": "current"}]
+    assert corpo["nodes"] == [{"position": 1, "puzzle_id": ids[0], "state": "current", "theme": None}]
     assert (corpo["level"], corpo["total"]) == (1, 1)
 
 

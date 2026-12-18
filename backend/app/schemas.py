@@ -1021,6 +1021,7 @@ class JourneyNode(BaseModel):
     position: int
     puzzle_id: int | None
     state: Literal["done", "current", "open", "locked"]
+    theme: Theme | None
 
 
 class DailyPuzzle(BaseModel):

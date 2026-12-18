@@ -713,7 +713,8 @@ def build_journey(session: Session, username: str, today: date) -> Journey:
             state = "current"
         else:
             state = "locked" if row.id in overview.locked else "open"
-        nodes.append(JourneyNode(position=index + 1, puzzle_id=row.id, state=state))
+        theme = None if state == "current" else row.theme
+        nodes.append(JourneyNode(position=index + 1, puzzle_id=row.id, state=state, theme=theme))
     days = [a.day for a in load_attempts(session, username) + load_catalog_attempts(session, username)]
     monday = today - timedelta(days=today.weekday())
     return Journey(

@@ -31,7 +31,7 @@ def test_nos_feitos_mantem_o_numero_e_o_puzzle_do_dia_nao_muda(tmp_path):
         trail = client.get("/api/training/map").json()["trails"][0]
 
     assert [node["state"] for node in first["nodes"]] == ["current"] + ["open"] * 4 + ["locked"] * 3
-    assert (second["level"], second["nodes"][0]) == (2, {"position": 1, "puzzle_id": current, "state": "done"})
+    assert (second["level"], second["nodes"][0]) == (2, {"position": 1, "puzzle_id": current, "state": "done", "theme": "mate"})
     assert second["daily"]["puzzle_id"] == first["daily"]["puzzle_id"]
     assert third["daily"]["done"] is True and third["daily"]["puzzle_id"] == first["daily"]["puzzle_id"]
     assert third["nodes"][0] == second["nodes"][0]

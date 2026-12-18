@@ -41,7 +41,7 @@ ROTAS = {
     "/api/training/journey": {
         "secoes": ["## GET /api/training/journey"],
         "anulaveis": {
-            "nodes[].puzzle_id", "daily.puzzle_id", "daily.theme", "daily.phase", "daily.difficulty",
+            "nodes[].puzzle_id", "nodes[].theme", "daily.puzzle_id", "daily.theme", "daily.phase", "daily.difficulty",
             "records.storm", "records.streak",
         },
     },

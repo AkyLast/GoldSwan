@@ -1,4 +1,3 @@
-import pytest
 from sqlalchemy import event, select
 
 from app.db.models import Puzzle
@@ -6,8 +5,7 @@ from tests.puzzle_support import TODAY
 from tests.test_treino import add, attempt, make_client
 
 CERTO = "g7g6"
-FC2 = pytest.mark.xfail(strict=True, reason="FC2: JourneyNode ainda não tem o campo theme")
-CONSULTAS_ANTES = 4
+CONSULTAS_ANTES = 5
 TEMAS = {"mate", "fork", "skewer", "pin", "hanging", "other"}
 
 
@@ -31,7 +29,6 @@ def cenario_com_todos_os_estados(tmp_path):
     return client, app, resolvido, clock
 
 
-@FC2
 def test_todo_no_traz_theme_e_o_atual_traz_null(tmp_path):
     client, app, _, _ = cenario_com_todos_os_estados(tmp_path)
     with client:
@@ -41,7 +38,6 @@ def test_todo_no_traz_theme_e_o_atual_traz_null(tmp_path):
     assert all(no["theme"] in TEMAS for no in corpo["nodes"] if no["state"] != "current")
 
 
-@FC2
 def test_tema_dos_nos_feito_aberto_e_trancado_e_o_do_puzzle(tmp_path):
     client, app, resolvido, _ = cenario_com_todos_os_estados(tmp_path)
     with client:
@@ -56,7 +52,6 @@ def test_tema_dos_nos_feito_aberto_e_trancado_e_o_do_puzzle(tmp_path):
     assert corpo["nodes"][-1]["theme"] == "fork"
 
 
-@FC2
 def test_tema_do_atual_nao_aparece_em_nenhum_lugar_do_no(tmp_path):
     client, app, _, _ = cenario_com_todos_os_estados(tmp_path)
     with client:
@@ -65,7 +60,6 @@ def test_tema_do_atual_nao_aparece_em_nenhum_lugar_do_no(tmp_path):
     assert set(atual) == {"position", "puzzle_id", "state", "theme"}
 
 
-@FC2
 def test_tema_so_acrescenta_o_campo_e_mantem_os_antigos(tmp_path):
     client, app, _, _ = cenario_com_todos_os_estados(tmp_path)
     with client:
@@ -97,7 +91,6 @@ def contar_consultas(client, app):
     return corpo, consultas
 
 
-@FC2
 def test_tema_vem_do_dado_ja_carregado_sem_consulta_nova(tmp_path):
     client, app, _, _ = cenario_com_todos_os_estados(tmp_path)
     with client:

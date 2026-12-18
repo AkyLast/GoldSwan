@@ -2148,7 +2148,7 @@ A trilha numerada, o puzzle do dia e as metas. Query: `today`.
 ```json
 {
   "level": 8, "total": 57,
-  "nodes": [ { "position": 7, "puzzle_id": 31, "state": "done" }, { "position": 8, "puzzle_id": 17, "state": "current" } ],
+  "nodes": [ { "position": 7, "puzzle_id": 31, "state": "done", "theme": "fork" }, { "position": 8, "puzzle_id": 17, "state": "current", "theme": null } ],
   "daily": { "puzzle_id": 12, "theme": "hanging", "phase": "middlegame", "difficulty": "easy", "done": false },
   "goal": { "done": 5, "target": 8 },
   "week_challenge": { "done": 12, "target": 20 },
@@ -2158,7 +2158,9 @@ A trilha numerada, o puzzle do dia e as metas. Query: `today`.
 
 `level` = resolvidos (com acerto contado) + 1; `total`: puzzles prontos. `nodes`: até 5 feitos, o atual e os 10
 seguintes. Ordem: resolvidos pela data do primeiro treino; depois os vencidos, os novos liberados e os demais, por
-tema; por último os trancados. `state` `locked` é só de exibição: não impede tentar.
+tema; por último os trancados. `state` `locked` é só de exibição: não impede tentar. `nodes[].theme` é o tema do puzzle
+(`mate`, `fork`, `skewer`, `pin`, `hanging` ou `other`, o mesmo de `GET /api/puzzles/{id}`); é `null` no nó
+`current` (o tema fica escondido) e quando `puzzle_id` é `null`.
 
 `daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
 depois de acertá-lo hoje. Sem puzzle anterior a hoje, `puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
