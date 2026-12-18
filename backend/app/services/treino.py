@@ -692,7 +692,7 @@ def daily_puzzle(session: Session, username: str, today: date) -> DailyPuzzle:
         .select_from(PuzzleAttempt)
         .where(
             PuzzleAttempt.puzzle_id == chosen.id, PuzzleAttempt.attempted_on == today,
-            PuzzleAttempt.result.in_(("correct", "hinted")),
+            PuzzleAttempt.result == "correct",
         )
     )
     return DailyPuzzle(

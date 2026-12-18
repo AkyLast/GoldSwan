@@ -1741,12 +1741,13 @@ servidor valida o lance, o que mantém o "primeira tentativa" confiável e a reg
 |---|---|
 | `kind` | `own_mistake` (seu erro) ou `lichess` (catálogo, ver "Catálogo do Lichess") |
 | `tags` | só no `lichess`: tags do arquivo do Lichess; `null` nos seus puzzles |
+| `game_id`, `ply` | partida e meio-lance de origem; `null` quando o puzzle não nasce de uma partida (`lichess`) |
 | `fen`, `color` | posição antes do erro; `color` é quem joga (o usuário): orienta o tabuleiro |
-| `last_move` | lance do adversário que levou à posição, para destacar; `null` se não houver (usuário de brancas no lance 1) |
+| `last_move` | lance do adversário que levou à posição, para destacar; `null` quando o puzzle não guarda o lance anterior (usuário de brancas no lance 1) |
 | `phase` | `opening`, `middlegame` ou `endgame` |
 | `theme` | `mate`, `fork`, `skewer`, `pin`, `hanging` ou `other` |
-| `loss`, `classification` | perda do erro original, em pontos, e a classe **calculada na consulta** (pode ser `null` se os limites mudaram depois) |
-| `opening` | ver "Fase, abertura e tema"; `null` fora dos 40 primeiros meios-lances |
+| `loss`, `classification` | perda do erro original, em pontos, e a classe **calculada na consulta**; os dois são `null` quando o puzzle não tem perda (`lichess`), e `classification` também pode ser `null` se os limites mudaram depois |
+| `opening` | ver "Fase, abertura e tema"; `null` sem partida de origem ou sem linha de abertura (fora dos 40 primeiros meios-lances) |
 | `locked` | `true` se ainda não está desbloqueado na trilha (não impede tentar) |
 | `progress` | `null` = novo; senão o objeto abaixo |
 | `difficulty` | `easy` (peça pendurada ou mate em 1), `hard` (tema `other` ou mate forçado em 3 ou mais), `medium` (o resto) |
@@ -2124,6 +2125,7 @@ Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada p
 
 `start_fen`: posição inicial (padrão a de sempre); `moves`: os lances em UCI desde ela; `level`: inteiro de 400 a
 3190 (rótulo aproximado) ou `"max"`; `color`: a cor que o robô joga. Campos a mais (como `clock`) são ignorados.
+Em `moves`, o roque vale como `e1g1` e também como "rei sobre a própria torre" (`e1h1`).
 
 ```json
 { "uci": "g1f3", "thinking_ms": 140 }
@@ -2163,7 +2165,7 @@ tema; por último os trancados. `state` `locked` é só de exibição: não impe
 `current` (o tema fica escondido) e quando `puzzle_id` é `null`.
 
 `daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
-depois de acertá-lo hoje. Sem puzzle anterior a hoje, `puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
+depois de acertá-lo hoje sem dica (acerto `hinted` não conta). Sem puzzle anterior a hoje, `puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
 contadas hoje (a meta, 8, é fixa por enquanto); `week_challenge.done`: tentativas contadas desde segunda-feira.
 Os dois contam também as tentativas do catálogo do Lichess; nós, nível e puzzle do dia são só dos seus erros.
 

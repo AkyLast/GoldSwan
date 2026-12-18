@@ -100,14 +100,11 @@ def test_comportamento_atual_de_hinted_mantem_a_caixa_no_historico_das_estatisti
     assert por_caixa == {1: (1, 1), 2: (2, 1), 3: (0, 0), 4: (0, 0), 5: (0, 0)}
 
 
-PEN1 = pytest.mark.xfail(strict=True, reason="PEN-1: daily.done ainda conta a tentativa hinted (treino.py in_((correct, hinted)))")
-
-
 @pytest.mark.parametrize(
     "resultado,esperado",
     [
         ("correct", True),
-        pytest.param("hinted", False, marks=PEN1),
+        ("hinted", False),
         ("wrong", False),
         ("gave_up", False),
     ],
@@ -123,7 +120,6 @@ def test_puzzle_do_dia_conta_como_feito_so_com_acerto_sem_dica(tmp_path, resulta
     assert (depois["puzzle_id"], depois["done"]) == (puzzle_id, esperado)
 
 
-@PEN1
 def test_acerto_com_dica_pela_rota_nao_fecha_o_puzzle_do_dia_e_o_acerto_sem_dica_depois_fecha(tmp_path):
     client, app, game_id, _ = make_client(tmp_path)
     puzzle_id = add(app, game_id)[0]
