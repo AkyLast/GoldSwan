@@ -26,7 +26,6 @@ PGN_DISPOSICAO = 'attachment; filename="goldfish-partidas.pgn"'
 CSV_DISPOSICAO = 'attachment; filename="goldfish-analises.csv"'
 CAMINHOS = ["/api/export/games.pgn", "/api/export/analyses.csv"]
 LANCES = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
-F6A = pytest.mark.xfail(strict=True, reason="F6a: as rotas GET /api/export/games.pgn e /api/export/analyses.csv ainda não existem")
 
 
 def montar_exportacao(tmp_path):
@@ -66,7 +65,6 @@ def pgn_reaberto(resposta):
     return jogos
 
 
-@F6A
 def test_pgn_cabecalhos_http_e_corpo_do_usuario_sem_dados_da_conta(tmp_path):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
@@ -79,7 +77,6 @@ def test_pgn_cabecalhos_http_e_corpo_do_usuario_sem_dados_da_conta(tmp_path):
     assert "alice" not in str(resposta.headers).lower()
 
 
-@F6A
 def test_pgn_reabre_no_python_chess_com_o_mesmo_numero_de_partidas_na_ordem_do_fim(tmp_path):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
@@ -92,7 +89,6 @@ def test_pgn_reabre_no_python_chess_com_o_mesmo_numero_de_partidas_na_ordem_do_f
     assert [jogo.next().next().san() for jogo in jogos[:3]] == ["d5", "e5", "e5"]
 
 
-@F6A
 def test_pgn_inclui_partidas_sem_analise_e_exclui_as_de_outro_usuario(tmp_path):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
@@ -103,7 +99,6 @@ def test_pgn_inclui_partidas_sem_analise_e_exclui_as_de_outro_usuario(tmp_path):
     assert "1. e4 c5 2. Nf3 d6" in corpo and "1. e4 c6 2. d4 d5" in corpo
 
 
-@F6A
 def test_pgn_guardado_sai_sem_alteracao_com_partidas_separadas_por_linha_em_branco(tmp_path):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
@@ -113,7 +108,6 @@ def test_pgn_guardado_sai_sem_alteracao_com_partidas_separadas_por_linha_em_bran
     assert corpo.strip() == "\n\n".join(guardados)
 
 
-@F6A
 @pytest.mark.parametrize(
     "consulta,esperado",
     [
@@ -139,7 +133,6 @@ def test_filtros_reduzem_as_partidas_do_pgn(tmp_path, consulta, esperado):
     assert len(pgn_reaberto(resposta)) == esperado
 
 
-@F6A
 def test_sem_partidas_o_pgn_e_vazio_e_o_csv_so_tem_o_cabecalho(tmp_path):
     client, _ = montar_exportacao(tmp_path)
     with client:
@@ -151,7 +144,6 @@ def test_sem_partidas_o_pgn_e_vazio_e_o_csv_so_tem_o_cabecalho(tmp_path):
     assert planilha.text.splitlines() == [",".join(CABECALHO)]
 
 
-@F6A
 def test_csv_cabecalhos_http_e_cabecalho_exato(tmp_path):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
@@ -164,7 +156,6 @@ def test_csv_cabecalhos_http_e_cabecalho_exato(tmp_path):
     assert tabela(resposta)[0] == CABECALHO
 
 
-@F6A
 def test_csv_tem_uma_linha_por_lance_so_das_partidas_do_usuario_com_analise_concluida(tmp_path):
     client, app = montar_exportacao(tmp_path)
     ids = partidas_em_desordem(app)
@@ -180,7 +171,6 @@ def test_csv_tem_uma_linha_por_lance_so_das_partidas_do_usuario_com_analise_conc
     assert ordem_das_partidas == [ids["cedo"], ids["meio"], ids["tarde"]]
 
 
-@F6A
 @pytest.mark.parametrize(
     "san,celula",
     [
@@ -212,7 +202,6 @@ def test_csv_neutraliza_com_apostrofo_so_o_inicio_perigoso_das_colunas_de_texto(
         assert ",'+Qxe5," in resposta.text.splitlines()[1]
 
 
-@F6A
 def test_csv_nao_altera_coluna_numerica_nem_negativo_e_a_formatacao_e_a_do_modulo_csv(tmp_path):
     client, app = montar_exportacao(tmp_path)
     game_id = add_game(app, LANCES, losses={3: 12.5})
@@ -229,7 +218,6 @@ def test_csv_nao_altera_coluna_numerica_nem_negativo_e_a_formatacao_e_a_do_modul
     assert resposta.text.splitlines()[1].split(",")[7] == "-35"
 
 
-@F6A
 def test_csv_nao_traz_fen_nem_adversario_nem_usuario(tmp_path):
     client, app = montar_exportacao(tmp_path)
     partidas_em_desordem(app)
@@ -242,7 +230,6 @@ def test_csv_nao_traz_fen_nem_adversario_nem_usuario(tmp_path):
     assert "opponent" not in resposta.text.lower()
 
 
-@F6A
 @pytest.mark.parametrize(
     "consulta,esperado",
     [
@@ -268,7 +255,6 @@ def test_filtros_reduzem_as_linhas_do_csv(tmp_path, consulta, esperado):
     assert len(linhas) == esperado
 
 
-@F6A
 @pytest.mark.parametrize("caminho", CAMINHOS)
 def test_sem_usuario_configurado_e_409_antes_do_primeiro_byte(tmp_path, caminho):
     sem_usuario = TestClient(build_app(tmp_path, username=None, clock=MutableClock()))
@@ -278,7 +264,6 @@ def test_sem_usuario_configurado_e_409_antes_do_primeiro_byte(tmp_path, caminho)
     assert "content-disposition" not in resposta.headers
 
 
-@F6A
 @pytest.mark.parametrize("caminho", CAMINHOS)
 @pytest.mark.parametrize("consulta", [{"time_class": "x"}, {"color": "azul"}, {"from": "ontem"}, {"to": "2026-13-01"}])
 def test_filtro_invalido_e_422_invalid_parameter_antes_do_primeiro_byte(tmp_path, caminho, consulta):
@@ -290,7 +275,6 @@ def test_filtro_invalido_e_422_invalid_parameter_antes_do_primeiro_byte(tmp_path
     assert "content-disposition" not in erro.headers
 
 
-@F6A
 @pytest.mark.parametrize("caminho", CAMINHOS)
 def test_so_get_e_aceito_nas_rotas_de_exportacao(tmp_path, caminho):
     client, _ = montar_exportacao(tmp_path)
@@ -298,7 +282,6 @@ def test_so_get_e_aceito_nas_rotas_de_exportacao(tmp_path, caminho):
         assert {client.post(caminho).status_code, client.put(caminho).status_code, client.delete(caminho).status_code} == {405}
 
 
-@F6A
 @pytest.mark.parametrize("caminho", CAMINHOS)
 def test_resposta_vai_em_fluxo_sem_tamanho_antecipado(tmp_path, caminho):
     client, app = montar_exportacao(tmp_path)
@@ -331,7 +314,6 @@ class SessoesRastreadas:
         return getattr(self.fabrica, nome)
 
 
-@F6A
 @pytest.mark.parametrize("caminho", CAMINHOS)
 def test_sessao_do_fluxo_fecha_mesmo_com_erro_no_meio_e_o_log_so_leva_o_tipo(tmp_path, caplog, caminho):
     client, app = montar_exportacao(tmp_path)
@@ -366,7 +348,6 @@ def test_sessao_do_fluxo_fecha_mesmo_com_erro_no_meio_e_o_log_so_leva_o_tipo(tmp
     assert posicao not in textos and not QUALQUER_FEN.search(textos)
 
 
-@F6A
 @pytest.mark.parametrize("caminho", CAMINHOS)
 def test_exportacao_nao_registra_fen_nem_usuario_em_log_e_cabecalhos(tmp_path, caplog, caminho):
     app = montar(tmp_path, caplog)

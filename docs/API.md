@@ -2309,6 +2309,33 @@ abrir para explicar o `.env`). Não há `PUT`: tudo aqui vem do `.env` e vale de
 - Sem dados da conta (o nome está em `GET /api/health`) e sem provedor, modelo ou chave do LLM (estão em
   `GET /api/tips/status`: a tela faz as duas chamadas).
 
+## GET /api/export/games.pgn
+
+Baixa o PGN **como está guardado** (com os cabeçalhos originais do Chess.com) de cada partida do usuário, da mais
+antiga para a mais nova (`end_time`), separadas por linha em branco. Sem partidas: `200` com corpo vazio.
+
+Query (todos opcionais): `from`, `to` (`AAAA-MM-DD`, dias UTC, inclusivos), `time_class` e `color` (a sua cor).
+
+Resposta: `Content-Type: application/x-chess-pgn`, `Content-Disposition: attachment; filename="goldfish-partidas.pgn"`,
+`Cache-Control: no-store`, em fluxo (sem `Content-Length`).
+
+Erros, todos antes do primeiro byte: `409 user_not_configured`, `422 invalid_parameter`. Falha depois do primeiro
+byte **interrompe a conexão** (não há como mandar o envelope de erro): o download fica incompleto e o log leva só o
+tipo do erro.
+
+## GET /api/export/analyses.csv
+
+Uma linha por lance das partidas com análise `done`, na ordem das partidas e dos lances. Mesma query, cabeçalhos,
+erros e comportamento em fluxo de `games.pgn`, com `Content-Type: text/csv; charset=utf-8` e
+`filename="goldfish-analises.csv"`. Sem partidas: só o cabeçalho.
+
+Colunas: `game_id,end_time,ply,move_number,color,san,best_san,eval_before_cp,eval_before_mate,eval_after_cp,eval_after_mate,win_chance_loss,phase`.
+
+- Sem FEN, sem nome de adversário e sem o nome do usuário. `color` é a cor de quem fez o lance.
+- `end_time` em UTC (`2026-12-08T14:30:00Z`); avaliações do ponto de vista das brancas; vazio = não há valor.
+- Números saem como números (`-35` continua `-35`). Só em `san` e `best_san`, um valor que começa com `=`, `+`,
+  `-`, `@`, tabulação ou retorno de carro ganha um apóstrofo na frente, para a planilha não o ler como fórmula.
+
 # Etapa 6 — Dicas com LLM
 
 **Status: aprovada e implementada em `backend/`** (ajustes feitos na implementação estão nas seções "Verificado na documentação dos provedores" e "Cache de leitura"). Só acrescenta rotas, uma tabela
