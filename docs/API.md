@@ -1970,7 +1970,12 @@ Estatísticas simples de treino. Query: `days` (1 a 365, padrão 30) e `today`. 
   "by_box": [ { "box": 1, "reviewed": 20, "correct": 12, "accuracy": 0.6 } ],
   "avg_duration_ms": 11800,
   "avg_correct_ms": 14100,
-  "avg_wrong_ms": 9200
+  "avg_wrong_ms": 9200,
+  "error_reasons": [
+    { "reason": "short_calc", "count": 8, "share": 0.5333 },
+    { "reason": "ignored_threat", "count": 5, "share": 0.3333 },
+    { "reason": "too_fast", "count": 2, "share": 0.1333 }
+  ]
 }
 ```
 
@@ -1985,6 +1990,21 @@ da tentativa, refeita pela sequência de tentativas.
 `days` que têm `duration_ms`. `avg_correct_ms` só `correct`, `avg_wrong_ms` só `wrong` (inclui o erro depois de pedir
 dica), `avg_duration_ms` junta os dois; `gave_up` e `hinted` ficam de fora. Arredondado ao inteiro mais próximo, metade
 para cima. `null` sem dado (tentativas antigas não têm duração).
+
+`error_reasons`: por que os erros aconteceram. Entram só as tentativas `wrong` contadas da janela que têm
+`duration_ms`; cada uma recebe **um** motivo, nesta precedência:
+
+- `too_fast`: `duration_ms` menor que a metade da mediana das durações dos acertos (`correct`) contados da janela. Só
+  vale com 5 acertos com duração ou mais. A mediana não é arredondada (com quantidade par, é a média dos dois do meio)
+  e duração igual à metade **não** é rápida.
+- `ignored_threat`: a ameaça existia **antes** do lance e **continuou depois**. Ameaça é uma peça sua (menos o rei) que
+  o adversário captura ganhando material, ou um mate em 1 dele se você passasse a vez (sem estar em xeque). Peça
+  ameaçada é comparada pela casa: se ela saiu dali, a ameaça foi tratada. É calculada quando a tentativa é gravada.
+- `short_calc`: os demais erros, inclusive os gravados antes desta regra existir.
+
+Cada item traz `reason`, `count` e `share` (`count` / total com motivo, 4 casas, metade para cima; a soma dos `share`
+pode diferir de 1 por até 0,00015). Ordem: `count` decrescente; empate na ordem acima. Motivo sem erro não aparece;
+`[]` sem dado.
 
 `user_rating` igual a 0 na partida de origem vale como ausente: os pontos do puzzle e o rating inicial usam 1200
 (o Chess.com não devolve 0).

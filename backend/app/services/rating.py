@@ -45,6 +45,7 @@ class Attempt:
     start: int
     box: int
     duration_ms: int | None = None
+    threat_ignored: bool | None = None
 
     @property
     def hit(self) -> bool:
@@ -56,6 +57,7 @@ def load_attempts(session: Session, username: str) -> list[Attempt]:
         select(
             PuzzleAttempt.puzzle_id, PuzzleAttempt.attempted_on, PuzzleAttempt.result, Puzzle.theme, Puzzle.phase,
             Puzzle.color, Puzzle.eval_best_mate, Game.user_rating, PuzzleAttempt.duration_ms,
+            PuzzleAttempt.threat_ignored,
         )
         .join(Puzzle, Puzzle.id == PuzzleAttempt.puzzle_id)
         .join(Game, Game.id == Puzzle.game_id)
@@ -64,12 +66,12 @@ def load_attempts(session: Session, username: str) -> list[Attempt]:
     )
     boxes: dict[int, int] = {}
     attempts = []
-    for puzzle_id, day, result, theme, phase, color, best_mate, user_rating, duration_ms in session.execute(query):
+    for puzzle_id, day, result, theme, phase, color, best_mate, user_rating, duration_ms, threat_ignored in session.execute(query):
         box = boxes.get(puzzle_id, 1)
         attempts.append(Attempt(
             puzzle_id=puzzle_id, day=day, result=result, theme=theme, phase=phase,
             points=points_of(user_rating, difficulty_of(theme, color, best_mate)),
-            start=user_rating or BASE_RATING, box=box, duration_ms=duration_ms,
+            start=user_rating or BASE_RATING, box=box, duration_ms=duration_ms, threat_ignored=threat_ignored,
         ))
         if result == "correct":
             boxes[puzzle_id] = min(box + 1, MAX_BOX)

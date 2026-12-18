@@ -1101,6 +1101,12 @@ class TrainingThemes(BaseModel):
     themes: list[ThemeOverview]
 
 
+class ErrorReason(BaseModel):
+    reason: Literal["too_fast", "ignored_threat", "short_calc"]
+    count: int
+    share: float
+
+
 class TrainingStats(BaseModel):
     generation: PuzzleGeneration
     today: date
@@ -1120,6 +1126,7 @@ class TrainingStats(BaseModel):
     avg_duration_ms: int | None
     avg_correct_ms: int | None
     avg_wrong_ms: int | None
+    error_reasons: list[ErrorReason]
 
 
 # --- etapa 6: dicas com LLM ---

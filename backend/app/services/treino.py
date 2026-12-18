@@ -10,8 +10,10 @@ gasta ~0,09 s só para trazer as linhas; o ORM custava quase o dobro). Passar di
 O detalhe de UM puzzle não carrega os 10 mil: `load_single` pergunta ao banco só a posição dele na trilha.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from statistics import median
 
 import chess
 from sqlalchemy import and_, case, func, or_, select, update
@@ -21,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Game, GameAnalysis, Move, Puzzle, PuzzleAttempt, TrainingProgress
 from app.schemas import (
     DayStats,
+    ErrorReason,
     MapCoverage,
     MapTotals,
     MoveRef,
@@ -48,6 +51,7 @@ from app.schemas import (
     UnlockRule,
 )
 from app.services.aberturas import Theory
+from app.services.ameaca import ignores_threat
 from app.services.classificador import PHASES, classify
 from app.services.rating import (
     BASE_RATING,
@@ -74,6 +78,9 @@ DAILY_GOAL = 8
 WEEK_CHALLENGE = 20
 NODES_DONE = 5
 NODES_AHEAD = 10
+
+ERROR_REASONS = ("too_fast", "ignored_threat", "short_calc")
+MIN_CORRECT_FOR_FAST = 5
 
 STATE_OF_BOX = {1: "learning", 2: "reviewing", 3: "reviewing", 4: "reviewing", 5: "mastered"}
 
@@ -459,12 +466,13 @@ def register_attempt(
     else:
         written = 0
     counted = written == 1
+    threat_ignored = ignores_threat(board, move) if result == "wrong" and counted else None
 
     session.add(
         PuzzleAttempt(
             puzzle_id=puzzle.id, attempted_at=now, attempted_on=today,
             move_uci=None if move is None else move.uci(), result=result, counted=counted,
-            duration_ms=duration_ms,
+            duration_ms=duration_ms, threat_ignored=threat_ignored,
         )
     )
     progress = session.execute(
@@ -714,6 +722,7 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
         avg_duration_ms=average_duration(window, ("correct", "wrong")),
         avg_correct_ms=average_duration(window, ("correct",)),
         avg_wrong_ms=average_duration(window, ("wrong",)),
+        error_reasons=error_reasons(window),
     )
 
 
@@ -728,6 +737,24 @@ def average_duration(attempts: list[Attempt], results: tuple[str, ...]) -> int |
     if not durations:
         return None
     return (2 * sum(durations) + len(durations)) // (2 * len(durations))
+
+
+def error_reasons(window: list[Attempt]) -> list[ErrorReason]:
+    right = [a.duration_ms for a in window if a.result == "correct" and a.duration_ms is not None]
+    fast_below = median(right) / 2 if len(right) >= MIN_CORRECT_FOR_FAST else None
+    counts = Counter(error_reason(a, fast_below) for a in window if a.result == "wrong" and a.duration_ms is not None)
+    total = counts.total()
+    return [
+        ErrorReason(reason=reason, count=counts[reason], share=(20_000 * counts[reason] + total) // (2 * total) / 10_000)
+        for reason in sorted(ERROR_REASONS, key=lambda reason: -counts[reason])
+        if counts[reason]
+    ]
+
+
+def error_reason(attempt: Attempt, fast_below: float | None) -> str:
+    if fast_below is not None and attempt.duration_ms < fast_below:
+        return "too_fast"
+    return "ignored_threat" if attempt.threat_ignored else "short_calc"
 
 
 def theme_phase_stats(attempts: list[Attempt], window: list[Attempt]) -> list[ThemePhaseStats]:

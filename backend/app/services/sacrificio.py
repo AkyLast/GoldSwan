@@ -4,6 +4,8 @@ Só funções puras sobre python-chess. A regra é CONSERVADORA de propósito: u
 mais do que um brilhante que não apareceu. As regras e as posições de teste estão em docs/API.md, "Etapa 9".
 """
 
+from collections.abc import Iterator
+
 import chess
 
 PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
@@ -66,18 +68,24 @@ def material_at_risk(board: chess.Board, mover: chess.Color, legal_only: bool) -
     `legal_only` conta só as capturas legais (depois do lance: xeque e cravada importam). Antes do lance
     contam também as ilegais, para que "já estava pendurada" valha mais.
     """
+    return max((gain for _, gain in capture_gains(board, mover, legal_only)), default=0)
+
+
+def exposed_squares(board: chess.Board, mover: chess.Color, legal_only: bool) -> set[chess.Square]:
+    return {square for square, gain in capture_gains(board, mover, legal_only) if gain > 0}
+
+
+def capture_gains(board: chess.Board, mover: chess.Color, legal_only: bool) -> Iterator[tuple[chess.Square, int]]:
     probe = board.copy(stack=False)
     probe.turn = not mover
     moves = probe.legal_moves if legal_only else probe.pseudo_legal_moves
-    risk = 0
     for capture in moves:
         if not probe.is_capture(capture):
             continue
         victim = probe.piece_at(capture.to_square)
         if victim is None or victim.color != mover or victim.piece_type == chess.KING:
             continue
-        risk = max(risk, exchange_gain(probe, capture.to_square, not mover, capture.from_square))
-    return risk
+        yield capture.to_square, exchange_gain(probe, capture.to_square, not mover, capture.from_square)
 
 
 def captured_value(board: chess.Board, move: chess.Move) -> int:
