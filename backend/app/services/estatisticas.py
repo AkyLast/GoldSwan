@@ -4,7 +4,7 @@ O banco conta as partidas agrupadas; aqui só somamos esses grupos.
 """
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import and_, case, func, select
@@ -15,13 +15,15 @@ from app.schemas import (
     AccuracySummary,
     ByColor,
     ColorSummary,
+    DeltaState,
+    Granularity,
     OpeningCount,
     OpeningList,
     OpeningRow,
     Summary,
     TimeClassRecord,
     Timeline,
-    TimelineWeek,
+    TimelinePoint,
 )
 from app.services.aberturas import UNKNOWN
 from app.services.chave_classes import accuracy_key
@@ -30,6 +32,10 @@ from app.services.indice import INDEX_VERSION
 
 RECENT_DAYS = 30
 EARLY_EXIT_PLIES = 10
+MIN_DELTA_GAMES = 5
+DAY_MAX_SPAN = 16
+WEEK_MAX_SPAN = 112
+MAX_POINTS = {"day": 120, "week": 104, "month": 24}
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,18 @@ def rounded_accuracy(value: float | None) -> float | None:
     return None if value is None else round(value, GAME_ACCURACY_DIGITS)
 
 
+def accuracy_delta(
+    recent: float | None, recent_games: int, previous: float | None, previous_games: int
+) -> tuple[float | None, DeltaState]:
+    if recent_games == 0:
+        return None, "no_recent"
+    if previous_games == 0:
+        return None, "short_history"
+    if min(recent_games, previous_games) < MIN_DELTA_GAMES:
+        return None, "few_games"
+    return rounded_accuracy(recent - previous), "ok"
+
+
 def accuracy_summary(session: Session, filters: Filters) -> AccuracySummary:
     all_dates = replace(filters, date_from=None, date_to=None)
     last = session.scalar(select(func.max(Game.end_time)).where(*all_dates.conditions()))
@@ -103,10 +121,12 @@ def accuracy_summary(session: Session, filters: Filters) -> AccuracySummary:
     average, games = found["average"]
     recent, recent_games = found.get("recent", (None, 0))
     previous, previous_games = found.get("previous", (None, 0))
+    delta, delta_state = accuracy_delta(recent, recent_games, previous, previous_games)
     return AccuracySummary(
         average=rounded_accuracy(average), games=games,
         recent=rounded_accuracy(recent), recent_games=recent_games,
         previous=rounded_accuracy(previous), previous_games=previous_games,
+        delta=delta, delta_state=delta_state,
     )
 
 
@@ -158,7 +178,55 @@ def get_summary(session: Session, filters: Filters) -> Summary:
     )
 
 
-def get_timeline(session: Session, filters: Filters, weeks: int) -> Timeline:
+def period_start(step: str, day: date) -> date:
+    if step == "week":
+        return day - timedelta(days=day.weekday())
+    if step == "month":
+        return day.replace(day=1)
+    return day
+
+
+def next_period(step: str, start: date) -> date:
+    if step == "month":
+        return (start + timedelta(days=31)).replace(day=1)
+    return start + timedelta(days=7 if step == "week" else 1)
+
+
+def calendar_periods(step: str, first: date, last: date) -> list[date]:
+    periods = [period_start(step, first)]
+    while (following := next_period(step, periods[-1])) <= last:
+        periods.append(following)
+    return periods
+
+
+def automatic_step(span_days: int) -> str:
+    if span_days <= DAY_MAX_SPAN:
+        return "day"
+    return "week" if span_days <= WEEK_MAX_SPAN else "month"
+
+
+@dataclass
+class PeriodTotals:
+    results: Counter = field(default_factory=Counter)
+    analyzed_games: int = 0
+    accuracy_sum: float = 0.0
+    accuracy_games: int = 0
+
+    def point(self, start: date, end: date, partial: bool) -> TimelinePoint:
+        accuracy = self.accuracy_sum / self.accuracy_games if self.accuracy_games else None
+        return TimelinePoint(
+            start=start,
+            end=end,
+            games=self.results.total(),
+            score=score(self.results),
+            analyzed_games=self.analyzed_games,
+            accuracy=rounded_accuracy(accuracy),
+            partial=partial,
+        )
+
+
+def get_timeline(session: Session, filters: Filters, granularity: Granularity, limit: int | None) -> Timeline:
+    all_dates = replace(filters, date_from=None, date_to=None)
     day = func.date(Game.end_time)
     accuracy = case((has_current_accuracy(), GameAnalysis.accuracy_user))
     query = (
@@ -168,36 +236,47 @@ def get_timeline(session: Session, filters: Filters, weeks: int) -> Timeline:
         )
         .select_from(Game)
         .outerjoin(GameAnalysis)
-        .where(*filters.conditions())
+        .where(*all_dates.conditions())
         .group_by(day, Game.result)
     )
-    rows = session.execute(query).all()
+    rows = [(date.fromisoformat(text), *totals) for text, *totals in session.execute(query)]
+    empty = Timeline(granularity=None, date_from=None, date_to=None, games=0, points=[], weeks=[])
     if not rows:
-        return Timeline(weeks=[])
+        return empty
 
-    end = max(date.fromisoformat(row[0]) for row in rows)
-    newest_first = [Counter() for _ in range(weeks)]
-    analyzed, accuracy_sum, accuracy_games = [0] * weeks, [0.0] * weeks, [0] * weeks
-    for text, result, games, done, total, counted in rows:
-        week = (end - date.fromisoformat(text)).days // 7
-        if week < weeks:
-            newest_first[week][result] += games
-            analyzed[week] += done
-            accuracy_sum[week] += total or 0.0
-            accuracy_games[week] += counted
+    days_played = [row[0] for row in rows]
+    start = max(filters.date_from or date.min, min(days_played))
+    end = min(filters.date_to or date.max, max(days_played))
+    inside = [row for row in rows if start <= row[0] <= end]
+    if not inside:
+        return empty
 
+    step = automatic_step((end - start).days + 1) if granularity == "auto" else granularity
+    max_points = min(MAX_POINTS[step], limit or MAX_POINTS[step])
+    periods = calendar_periods(step, start, end)[-max_points:]
+    start = max(start, periods[0])
+
+    by_period = {period: PeriodTotals() for period in periods}
+    for played_on, result, games, analyzed, accuracy_sum, accuracy_games in inside:
+        totals = by_period.get(period_start(step, played_on))
+        if totals is None:
+            continue
+        totals.results[result] += games
+        totals.analyzed_games += analyzed
+        totals.accuracy_sum += accuracy_sum or 0.0
+        totals.accuracy_games += accuracy_games
+
+    points = []
+    for period, totals in by_period.items():
+        last_day = next_period(step, period) - timedelta(days=1)
+        points.append(totals.point(period, last_day, partial=period < start or last_day > end))
     return Timeline(
-        weeks=[
-            TimelineWeek(
-                start=end - timedelta(days=7 * week + 6),
-                end=end - timedelta(days=7 * week),
-                games=newest_first[week].total(),
-                score=score(newest_first[week]),
-                analyzed_games=analyzed[week],
-                accuracy=rounded_accuracy(accuracy_sum[week] / accuracy_games[week]) if accuracy_games[week] else None,
-            )
-            for week in reversed(range(weeks))
-        ]
+        granularity=step,
+        date_from=start,
+        date_to=end,
+        games=sum(point.games for point in points),
+        points=points,
+        weeks=points,
     )
 
 

@@ -235,7 +235,8 @@ Exemplo: `GET /api/stats/summary?from=2026-11-08&time_class=rapid`
   "accuracy": {
     "average": 76.4, "games": 180,
     "recent": 78.1, "recent_games": 22,
-    "previous": 76.0, "previous_games": 19
+    "previous": 76.0, "previous_games": 19,
+    "delta": 2.1, "delta_state": "ok"
   }
 }
 ```
@@ -249,8 +250,10 @@ Campos acrescentados (só no nível de cima, não dentro de `by_color`):
 | `accuracy.average`, `games` | média de `accuracy.user` das partidas com precisão dentro dos filtros, com 1 casa, e quantas entraram |
 | `accuracy.recent`, `recent_games` | o mesmo nos 30 dias que terminam na data da última partida |
 | `accuracy.previous`, `previous_games` | os 30 dias anteriores a esses |
+| `accuracy.delta` | `recent` menos `previous`, calculado antes de arredondar, com 1 casa; número só quando `delta_state` é `ok` |
+| `accuracy.delta_state` | `no_recent` (nada nos 30 dias recentes), `short_history` (nada nos 30 anteriores), `few_games` (menos de 5 partidas em alguma das janelas) ou `ok`, testados nessa ordem |
 
-`recent` e `previous` **ignoram `from` e `to`** (seguem só `time_class`): a âncora é a última partida, não o relógio.
+`recent`, `previous` e `delta` **ignoram `from` e `to`** (seguem só `time_class`): a âncora é a última partida, não o relógio.
 Entra na média a partida com análise `done` cuja precisão foi calculada com a fórmula atual; partida esperando
 recontagem ou sem lance do usuário fica de fora. Sem nenhuma, a média é `null` e a contagem é `0`.
 
@@ -274,7 +277,8 @@ Banco vazio (ou filtro sem partidas):
   "accuracy": {
     "average": null, "games": 0,
     "recent": null, "recent_games": 0,
-    "previous": null, "previous_games": 0
+    "previous": null, "previous_games": 0,
+    "delta": null, "delta_state": "no_recent"
   }
 }
 ```
@@ -285,28 +289,74 @@ Banco vazio (ou filtro sem partidas):
 
 ## GET /api/stats/timeline
 
-Série semanal para o gráfico de evolução.
+Série de evolução para o gráfico. A janela e o passo (dia, semana ou mês) acompanham o histórico que existe e o período
+pedido.
 
 | Query (opcional) | Valores | Padrão |
 |---|---|---|
-| `weeks` | inteiro de 1 a 52 | `12` |
+| `from`, `to` | `AAAA-MM-DD`, inclusivos, pela data de término da partida (UTC) | todo o histórico |
 | `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
+| `granularity` | `auto`, `day`, `week`, `month` | `auto` |
+| `weeks` | inteiro de 1 a 52: fica só com os N pontos mais recentes | sem corte |
+
+Exemplo: `GET /api/stats/timeline?from=2026-11-01&time_class=rapid`
 
 ```json
 {
+  "granularity": "week",
+  "from": "2026-11-18",
+  "to": "2026-12-08",
+  "games": 31,
+  "points": [
+    { "start": "2026-11-16", "end": "2026-11-22", "games": 9, "score": 0.5, "analyzed_games": 9, "accuracy": 74.1, "partial": true },
+    { "start": "2026-11-23", "end": "2026-11-29", "games": 0, "score": null, "analyzed_games": 0, "accuracy": null, "partial": false },
+    { "start": "2026-11-30", "end": "2026-12-06", "games": 14, "score": 0.5714, "analyzed_games": 12, "accuracy": 77.3, "partial": false },
+    { "start": "2026-12-07", "end": "2026-12-13", "games": 8, "score": 0.625, "analyzed_games": 6, "accuracy": 79.0, "partial": true }
+  ],
   "weeks": [
-    { "start": "2026-11-25", "end": "2026-12-01", "games": 14, "score": 0.5714, "analyzed_games": 12, "accuracy": 77.3 },
-    { "start": "2026-12-02", "end": "2026-12-08", "games": 0, "score": null, "analyzed_games": 0, "accuracy": null }
+    { "start": "2026-11-16", "end": "2026-11-22", "games": 9, "score": 0.5, "analyzed_games": 9, "accuracy": 74.1, "partial": true },
+    { "start": "2026-11-23", "end": "2026-11-29", "games": 0, "score": null, "analyzed_games": 0, "accuracy": null, "partial": false },
+    { "start": "2026-11-30", "end": "2026-12-06", "games": 14, "score": 0.5714, "analyzed_games": 12, "accuracy": 77.3, "partial": false },
+    { "start": "2026-12-07", "end": "2026-12-13", "games": 8, "score": 0.625, "analyzed_games": 6, "accuracy": 79.0, "partial": true }
   ]
 }
 ```
 
-Semanas de 7 dias **terminando na data da última partida** (no ritmo pedido), da mais antiga à mais nova; vêm sempre
-`weeks` itens, mesmo os sem partida (`score` e `accuracy` `null`). `analyzed_games` conta as partidas com análise
-`done`; `accuracy` é a média da precisão do usuário nas que têm a precisão calculada. Sem nenhuma partida:
-`{ "weeks": [] }`.
+| Campo | Significado |
+|---|---|
+| `granularity` | passo dos pontos: `day`, `week` ou `month` |
+| `from`, `to` | janela efetiva, inclusive (veja abaixo) |
+| `games` | partidas na janela; sempre igual à soma de `points[].games` |
+| `points[]` | do mais antigo ao mais novo |
+| `points[].start`, `end` | limites reais do dia, da semana (segunda a domingo) ou do mês civil |
+| `points[].games`, `score` | partidas do ponto **que estão dentro da janela** e o aproveitamento (V + 0,5 E) / total |
+| `points[].analyzed_games` | dessas, as com análise `done` |
+| `points[].accuracy` | média da precisão do usuário nas que têm a precisão calculada; `null` sem nenhuma |
+| `points[].partial` | `true` quando a janela corta o ponto (só o primeiro ou o último; nunca em `day`) |
+| `weeks` | **obsoleto**: a mesma lista de `points`, mantida para quem ainda lê este campo |
 
-**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+**Janela.** Começa na data mais recente entre `from` e a primeira partida; termina na data mais antiga entre `to` e a
+última partida (as duas partidas no `time_class` pedido). Assim o gráfico não ganha dias vazios até hoje.
+
+**Passo automático.** Pela quantidade de dias da janela, contando as duas pontas: até 16, `day`; de 17 a 112, `week`;
+acima de 112, `month`.
+
+**Cortes.** Cada passo tem um teto de pontos: 120 dias, 104 semanas ou 24 meses; `weeks=N` pode baixá-lo. Sobram os
+pontos mais recentes, e `from` e `games` passam a descrever só esses. Nunca é erro.
+
+**Buracos.** Um dia, semana ou mês sem partida dentro da janela aparece com `games` 0, `score` e `accuracy` `null`.
+
+**Fuso.** Dia, semana e mês são **UTC**, como em todas as rotas de período. Uma partida terminada à 01:30 UTC e outra às
+23:59 UTC do mesmo dia caem no mesmo ponto, mesmo que no fuso de quem jogou (por exemplo, UTC−3) a primeira tenha sido na
+véspera.
+
+Sem partidas no ritmo ou no período pedido:
+
+```json
+{ "granularity": null, "from": null, "to": null, "games": 0, "points": [], "weeks": [] }
+```
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter` (inclui `from` depois de `to`).
 
 ---
 

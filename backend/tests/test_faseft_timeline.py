@@ -9,7 +9,6 @@ from tests.contrato_support import anulaveis_de, diferencas_de, esquema_da_respo
 from tests.dicas_support import add_game
 from tests.test_painel_partidas import SHORT, make_client, scored, set_accuracy
 
-FT = pytest.mark.xfail(strict=True, reason="FT: a timeline ainda é de 12 semanas fixas (sem from, to, granularity, points nem delta)")
 
 LAST = date(2026, 12, 1)
 FEN_RE = re.compile(r"[prnbqkPRNBQK1-8]{1,8}(/[prnbqkPRNBQK1-8]{1,8}){7} [wb] ")
@@ -46,7 +45,6 @@ def conferir_invariantes(corpo):
     assert corpo["weeks"] == corpo["points"]
 
 
-@FT
 def test_quatro_dias_de_historico_viram_quatro_pontos_por_dia(tmp_path):
     client, app = make_client(tmp_path)
     jogo(app, date(2026, 11, 28), result="win")
@@ -69,7 +67,6 @@ def test_quatro_dias_de_historico_viram_quatro_pontos_por_dia(tmp_path):
     conferir_invariantes(corpo)
 
 
-@FT
 def test_uma_partida_so_vira_um_ponto_por_dia(tmp_path):
     client, app = make_client(tmp_path)
     jogo(app, LAST)
@@ -79,7 +76,6 @@ def test_uma_partida_so_vira_um_ponto_por_dia(tmp_path):
     assert resumo(corpo) == [("2026-12-01", "2026-12-01", 1, False)]
 
 
-@FT
 @pytest.mark.parametrize(
     "dias,passo,pontos",
     [(16, "day", 16), (17, "week", 4), (112, "week", 17), (113, "month", 5)],
@@ -97,7 +93,6 @@ def test_limiares_da_granularidade_automatica(tmp_path, dias, passo, pontos):
     conferir_invariantes(corpo)
 
 
-@FT
 def test_semana_iso_vai_de_segunda_a_domingo_em_utc(tmp_path):
     client, app = make_client(tmp_path)
     jogo(app, date(2026, 11, 2))
@@ -113,7 +108,6 @@ def test_semana_iso_vai_de_segunda_a_domingo_em_utc(tmp_path):
     conferir_invariantes(corpo)
 
 
-@FT
 def test_semana_que_cruza_o_ano_fica_inteira_num_so_ponto(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 12, 14), date(2026, 12, 30), date(2027, 1, 2)])
@@ -127,7 +121,6 @@ def test_semana_que_cruza_o_ano_fica_inteira_num_so_ponto(tmp_path):
     assert (corpo["from"], corpo["to"]) == ("2026-12-14", "2027-01-02")
 
 
-@FT
 def test_mes_civil_separa_31_de_janeiro_de_1_de_fevereiro_e_conhece_o_29_de_fevereiro(tmp_path):
     client, app = make_client(tmp_path)
     jogo(app, date(2027, 9, 15))
@@ -146,7 +139,6 @@ def test_mes_civil_separa_31_de_janeiro_de_1_de_fevereiro_e_conhece_o_29_de_feve
     conferir_invariantes(corpo)
 
 
-@FT
 def test_trinta_meses_de_historico_cortam_nos_vinte_e_quatro_mais_recentes(tmp_path):
     client, app = make_client(tmp_path)
     dias = [date(2025 + (6 + n) // 12, (6 + n) % 12 + 1, 15) for n in range(30)]
@@ -161,7 +153,6 @@ def test_trinta_meses_de_historico_cortam_nos_vinte_e_quatro_mais_recentes(tmp_p
     conferir_invariantes(corpo)
 
 
-@FT
 def test_buraco_entre_partidas_vira_ponto_vazio_com_nulos(tmp_path):
     client, app = make_client(tmp_path)
     scored(app, 80.0, end_time=at(date(2026, 10, 1)), result="win")
@@ -180,7 +171,6 @@ def test_buraco_entre_partidas_vira_ponto_vazio_com_nulos(tmp_path):
     conferir_invariantes(corpo)
 
 
-@FT
 def test_sem_partidas_a_resposta_e_vazia_e_com_nulos(tmp_path):
     client, _app = make_client(tmp_path)
     with client:
@@ -188,7 +178,6 @@ def test_sem_partidas_a_resposta_e_vazia_e_com_nulos(tmp_path):
     assert corpo == {"granularity": None, "from": None, "to": None, "games": 0, "points": [], "weeks": []}
 
 
-@FT
 def test_filtro_sem_nenhuma_partida_tambem_e_vazio(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [LAST], time_class="rapid")
@@ -197,7 +186,6 @@ def test_filtro_sem_nenhuma_partida_tambem_e_vazio(tmp_path):
     assert corpo == {"granularity": None, "from": None, "to": None, "games": 0, "points": [], "weeks": []}
 
 
-@FT
 @pytest.mark.parametrize("params", [{"from": "2026-12-05"}, {"to": "2026-11-01"}, {"from": "2026-12-02", "to": "2026-12-09"}])
 def test_periodo_fora_das_partidas_e_vazio(tmp_path, params):
     client, app = make_client(tmp_path)
@@ -207,7 +195,6 @@ def test_periodo_fora_das_partidas_e_vazio(tmp_path, params):
     assert corpo == {"granularity": None, "from": None, "to": None, "games": 0, "points": [], "weeks": []}
 
 
-@FT
 def test_fim_da_janela_e_o_menor_entre_to_e_a_ultima_partida(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 11, 27), date(2026, 11, 28), date(2026, 11, 30), LAST])
@@ -221,7 +208,6 @@ def test_fim_da_janela_e_o_menor_entre_to_e_a_ultima_partida(tmp_path):
     conferir_invariantes(antes)
 
 
-@FT
 def test_inicio_da_janela_e_o_maior_entre_from_e_a_primeira_partida(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 11, 27), date(2026, 11, 28), date(2026, 11, 30), LAST])
@@ -233,7 +219,6 @@ def test_inicio_da_janela_e_o_maior_entre_from_e_a_primeira_partida(tmp_path):
     conferir_invariantes(depois)
 
 
-@FT
 def test_partida_fora_do_periodo_nao_conta_em_nenhum_ponto(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 10, 1), date(2026, 11, 10), date(2026, 11, 20), date(2026, 12, 20)])
@@ -247,7 +232,6 @@ def test_partida_fora_do_periodo_nao_conta_em_nenhum_ponto(tmp_path):
     conferir_invariantes(corpo)
 
 
-@FT
 def test_ritmo_muda_a_primeira_e_a_ultima_data(tmp_path):
     client, app = make_client(tmp_path)
     jogo(app, date(2026, 11, 20), time_class="rapid")
@@ -261,7 +245,6 @@ def test_ritmo_muda_a_primeira_e_a_ultima_data(tmp_path):
     assert cabecalho(todos) == ("day", "2026-11-20", "2026-11-30", 3, 11)
 
 
-@FT
 def test_dia_e_em_utc_e_a_virada_da_meia_noite_separa_os_pontos(tmp_path):
     client, app = make_client(tmp_path)
     jogo(app, date(2026, 11, 30), hour=23, minute=59, second=59)
@@ -272,7 +255,6 @@ def test_dia_e_em_utc_e_a_virada_da_meia_noite_separa_os_pontos(tmp_path):
     assert resumo(corpo) == [("2026-11-30", "2026-11-30", 1, False), ("2026-12-01", "2026-12-01", 2, False)]
 
 
-@FT
 def test_ponto_traz_aproveitamento_analisadas_e_precisao_so_do_que_esta_dentro(tmp_path):
     client, app = make_client(tmp_path)
     scored(app, 80.0, end_time=at(date(2026, 11, 29)), result="win")
@@ -288,7 +270,6 @@ def test_ponto_traz_aproveitamento_analisadas_e_precisao_so_do_que_esta_dentro(t
     assert corpo["games"] == 4
 
 
-@FT
 def test_granularidade_forcada_semana_com_quatro_dias_tem_pontas_parciais(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 11, 28), date(2026, 11, 29), date(2026, 11, 30), LAST])
@@ -299,7 +280,6 @@ def test_granularidade_forcada_semana_com_quatro_dias_tem_pontas_parciais(tmp_pa
     conferir_invariantes(corpo)
 
 
-@FT
 def test_granularidade_forcada_dia_acima_de_cento_e_vinte_corta_nos_mais_recentes(tmp_path):
     client, app = make_client(tmp_path)
     primeiro_mantido = LAST - timedelta(days=119)
@@ -311,7 +291,6 @@ def test_granularidade_forcada_dia_acima_de_cento_e_vinte_corta_nos_mais_recente
     conferir_invariantes(corpo)
 
 
-@FT
 def test_granularidade_forcada_semana_acima_de_cento_e_quatro_corta_nos_mais_recentes(tmp_path):
     client, app = make_client(tmp_path)
     primeira_semana = date(2026, 11, 30) - timedelta(weeks=103)
@@ -324,7 +303,6 @@ def test_granularidade_forcada_semana_acima_de_cento_e_quatro_corta_nos_mais_rec
     conferir_invariantes(corpo)
 
 
-@FT
 def test_granularidade_forcada_mes_corta_nos_vinte_e_quatro_e_nunca_da_422(tmp_path):
     client, app = make_client(tmp_path)
     dias = [date(2025 + (6 + n) // 12, (6 + n) % 12 + 1, 15) for n in range(30)]
@@ -337,7 +315,6 @@ def test_granularidade_forcada_mes_corta_nos_vinte_e_quatro_e_nunca_da_422(tmp_p
     conferir_invariantes(corpo)
 
 
-@FT
 def test_granularidade_forcada_dia_ou_mes_vale_mesmo_quando_a_automatica_seria_outra(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 10, 1), LAST])
@@ -351,7 +328,6 @@ def test_granularidade_forcada_dia_ou_mes_vale_mesmo_quando_a_automatica_seria_o
     assert resumo(mes) == [("2026-10-01", "2026-10-31", 1, False), ("2026-11-01", "2026-11-30", 0, False), ("2026-12-01", "2026-12-31", 1, True)]
 
 
-@FT
 def test_weeks_corta_nos_mais_recentes_e_recalcula_from_e_games(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 11, 2), date(2026, 11, 10), date(2026, 11, 17), date(2026, 11, 24), LAST])
@@ -367,7 +343,6 @@ def test_weeks_corta_nos_mais_recentes_e_recalcula_from_e_games(tmp_path):
     conferir_invariantes(cortado)
 
 
-@FT
 def test_weeks_doze_numa_janela_de_dezesseis_dias_deixa_doze_pontos_e_recalcula(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [LAST - timedelta(days=n) for n in range(16)])
@@ -380,7 +355,6 @@ def test_weeks_doze_numa_janela_de_dezesseis_dias_deixa_doze_pontos_e_recalcula(
     conferir_invariantes(corpo)
 
 
-@FT
 def test_weeks_maior_que_os_pontos_nao_muda_nada(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 11, 29), date(2026, 11, 30), LAST])
@@ -391,7 +365,6 @@ def test_weeks_maior_que_os_pontos_nao_muda_nada(tmp_path):
     assert cabecalho(com) == ("day", "2026-11-29", "2026-12-01", 3, 3)
 
 
-@FT
 def test_weeks_nunca_empurra_o_inicio_para_antes_do_from_pedido(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 11, 2), date(2026, 11, 10), date(2026, 11, 17), date(2026, 11, 24), LAST])
@@ -413,7 +386,6 @@ def test_weeks_continua_aceitando_de_um_a_cinquenta_e_dois(tmp_path, weeks, stat
         assert client.get("/api/stats/timeline", params={"weeks": weeks}).status_code == status
 
 
-@FT
 def test_weeks_e_alias_de_points_em_todos_os_casos(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 8, 1), date(2026, 10, 1), LAST])
@@ -423,7 +395,6 @@ def test_weeks_e_alias_de_points_em_todos_os_casos(tmp_path):
             assert corpo["weeks"] == corpo["points"], params
 
 
-@FT
 def test_partial_so_nas_pontas_e_nunca_em_dia(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [date(2026, 10, 7), date(2026, 10, 20), date(2026, 11, 4), date(2026, 11, 18), date(2026, 12, 2)])
@@ -435,7 +406,6 @@ def test_partial_so_nas_pontas_e_nunca_em_dia(tmp_path):
     assert not any(p["partial"] for p in dia["points"])
 
 
-@FT
 @pytest.mark.parametrize(
     "params",
     [{"from": "2026-12-05", "to": "2026-12-01"}, {"from": "2026-13-01"}, {"to": "ontem"}, {"granularity": "year"}, {"granularity": ""}],
@@ -449,7 +419,6 @@ def test_parametros_invalidos_dao_422(tmp_path, params):
     assert resposta.status_code == 422
 
 
-@FT
 def test_from_depois_de_to_diz_parametro_invalido(tmp_path):
     client, _app = make_client(tmp_path)
     with client:
@@ -463,7 +432,6 @@ def test_ritmo_desconhecido_continua_dando_422(tmp_path):
         assert client.get("/api/stats/timeline", params={"time_class": "xadrez"}).status_code == 422
 
 
-@FT
 def test_resposta_nao_traz_fen_usuario_nem_adversario(tmp_path):
     client, app = make_client(tmp_path)
     scored(app, 70.0, end_time=at(date(2026, 11, 20)))
@@ -496,7 +464,6 @@ def acuracia(client, **params):
     return resposta.json()["accuracy"]
 
 
-@FT
 def test_delta_ok_com_cinco_partidas_analisadas_em_cada_janela(tmp_path):
     client, app = make_client(tmp_path)
     partidas_analisadas(app, 5, 5)
@@ -506,7 +473,6 @@ def test_delta_ok_com_cinco_partidas_analisadas_em_cada_janela(tmp_path):
     assert (corpo["delta"], corpo["delta_state"]) == (10.0, "ok")
 
 
-@FT
 def test_delta_negativo_e_a_diferenca_com_sinal(tmp_path):
     client, app = make_client(tmp_path)
     partidas_analisadas(app, 5, 5, valores_recentes=[60.0] * 5, valores_anteriores=[75.5] * 5)
@@ -515,7 +481,6 @@ def test_delta_negativo_e_a_diferenca_com_sinal(tmp_path):
     assert (corpo["delta"], corpo["delta_state"]) == (-15.5, "ok")
 
 
-@FT
 @pytest.mark.parametrize("recentes,anteriores", [(4, 5), (5, 4), (4, 4), (1, 9), (9, 1)])
 def test_delta_com_menos_de_cinco_analisadas_em_alguma_janela_e_poucas_partidas(tmp_path, recentes, anteriores):
     client, app = make_client(tmp_path)
@@ -526,7 +491,6 @@ def test_delta_com_menos_de_cinco_analisadas_em_alguma_janela_e_poucas_partidas(
     assert corpo["delta"] is None and corpo["delta_state"] == "few_games"
 
 
-@FT
 def test_delta_sem_partida_analisada_no_mes_anterior_e_historico_curto(tmp_path):
     client, app = make_client(tmp_path)
     partidas_analisadas(app, 8, 0)
@@ -536,7 +500,6 @@ def test_delta_sem_partida_analisada_no_mes_anterior_e_historico_curto(tmp_path)
     assert corpo["delta"] is None and corpo["delta_state"] == "short_history"
 
 
-@FT
 def test_delta_sem_partida_analisada_no_ultimo_mes_e_sem_recentes(tmp_path):
     client, app = make_client(tmp_path)
     partidas_analisadas(app, 0, 8)
@@ -547,7 +510,6 @@ def test_delta_sem_partida_analisada_no_ultimo_mes_e_sem_recentes(tmp_path):
     assert corpo["delta"] is None and corpo["delta_state"] == "no_recent"
 
 
-@FT
 def test_delta_sem_nenhuma_partida_analisada_cai_em_sem_recentes_e_nao_em_historico_curto(tmp_path):
     client, app = make_client(tmp_path)
     jogos(app, [LAST])
@@ -557,7 +519,6 @@ def test_delta_sem_nenhuma_partida_analisada_cai_em_sem_recentes_e_nao_em_histor
     assert corpo["delta"] is None and corpo["delta_state"] == "no_recent"
 
 
-@FT
 def test_delta_sem_nenhuma_partida_no_banco(tmp_path):
     client, _app = make_client(tmp_path)
     with client:
@@ -565,7 +526,6 @@ def test_delta_sem_nenhuma_partida_no_banco(tmp_path):
     assert corpo["delta"] is None and corpo["delta_state"] == "no_recent"
 
 
-@FT
 def test_delta_sai_dos_valores_sem_arredondar(tmp_path):
     client, app = make_client(tmp_path)
     partidas_analisadas(
@@ -577,7 +537,6 @@ def test_delta_sai_dos_valores_sem_arredondar(tmp_path):
     assert corpo["delta"] == 10.0
 
 
-@FT
 def test_delta_ignora_from_e_to_do_resumo_como_recent_e_previous(tmp_path):
     client, app = make_client(tmp_path)
     partidas_analisadas(app, 5, 5)
@@ -590,7 +549,6 @@ def test_delta_ignora_from_e_to_do_resumo_como_recent_e_previous(tmp_path):
     assert com["delta"] == 10.0
 
 
-@FT
 def test_delta_no_limite_exato_de_cinco_nao_conta_partida_sem_precisao_gravada(tmp_path):
     client, app = make_client(tmp_path)
     ids = partidas_analisadas(app, 5, 5)
@@ -610,7 +568,6 @@ def parametros(openapi):
     return {p["name"]: p for p in openapi["paths"]["/api/stats/timeline"]["get"].get("parameters", [])}
 
 
-@FT
 def test_contrato_da_rota_aceita_from_to_granularity_e_weeks_sem_padrao(openapi):
     assert set(parametros(openapi)) == {"weeks", "time_class", "from", "to", "granularity"}
     weeks = parametros(openapi)["weeks"]["schema"]
@@ -622,7 +579,6 @@ def test_contrato_da_rota_aceita_from_to_granularity_e_weeks_sem_padrao(openapi)
     assert granularidade["enum"] == ["auto", "day", "week", "month"] and granularidade["default"] == "auto"
 
 
-@FT
 def test_contrato_da_resposta_tem_os_campos_novos_e_os_anulaveis(openapi):
     esquema = esquema_da_resposta(openapi, "/api/stats/timeline")
     assert set(propriedades_de(openapi, esquema)) == {"granularity", "from", "to", "games", "points", "weeks"}
@@ -631,7 +587,6 @@ def test_contrato_da_resposta_tem_os_campos_novos_e_os_anulaveis(openapi):
     }
 
 
-@FT
 def test_exemplo_documentado_da_timeline_bate_com_o_esquema_nos_dois_sentidos(openapi):
     exemplo = exemplo_de(("## GET /api/stats/timeline", 0, None))
     assert {"granularity", "from", "to", "games", "points", "weeks"} <= set(exemplo)
@@ -639,7 +594,6 @@ def test_exemplo_documentado_da_timeline_bate_com_o_esquema_nos_dois_sentidos(op
     assert not diferencas_de(openapi, esquema_da_resposta(openapi, "/api/stats/timeline"), exemplo)
 
 
-@FT
 def test_contrato_do_resumo_tem_delta_e_seus_estados(openapi):
     esquema = esquema_da_resposta(openapi, "/api/stats/summary")
     exemplo = exemplo_de(("## GET /api/stats/summary", 0, None))

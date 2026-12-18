@@ -145,13 +145,14 @@ def parametros(openapi, rota):
 
 def limites(parametro):
     esquema = parametro["schema"]
-    return esquema.get("minimum"), esquema.get("maximum"), esquema.get("default")
+    inteiro = next((opcao for opcao in esquema.get("anyOf", []) if opcao.get("type") == "integer"), esquema)
+    return inteiro.get("minimum"), inteiro.get("maximum"), esquema.get("default")
 
 
 @pytest.mark.parametrize(
     "rota,nome,esperado",
     [
-        ("/api/stats/timeline", "weeks", (1, 52, 12)),
+        ("/api/stats/timeline", "weeks", (1, 52, None)),
         ("/api/stats/diagnosis", "games", (5, 100, 20)),
         ("/api/training/stats", "days", (1, 365, 30)),
         ("/api/stats/openings", "limit", (1, 500, 50)),
@@ -166,7 +167,7 @@ def test_limites_de_consulta_iguais_aos_do_contrato(openapi, rota, nome, esperad
 @pytest.mark.parametrize(
     "rota,nomes",
     [
-        ("/api/stats/timeline", {"weeks", "time_class"}),
+        ("/api/stats/timeline", {"weeks", "time_class", "from", "to", "granularity"}),
         ("/api/stats/diagnosis", {"games", "from", "to", "time_class", "today"}),
         ("/api/training/journey", {"today"}),
         ("/api/training/themes", set()),

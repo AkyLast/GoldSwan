@@ -57,6 +57,8 @@ def test_empty_database_and_unconfigured_user_stats(tmp_path):
                 "recent_games": 0,
                 "previous": None,
                 "previous_games": 0,
+                "delta": None,
+                "delta_state": "no_recent",
             },
         }
 

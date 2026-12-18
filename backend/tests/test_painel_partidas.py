@@ -37,6 +37,7 @@ def test_resumo_vazio(tmp_path):
     assert body["by_time_class"] == []
     assert body["accuracy"] == {
         "average": None, "games": 0, "recent": None, "recent_games": 0, "previous": None, "previous_games": 0,
+        "delta": None, "delta_state": "no_recent",
     }
 
 
@@ -92,6 +93,7 @@ def test_janelas_de_30_dias_ancoradas_na_ultima_partida(tmp_path):
 
     assert everything == {
         "average": 54.0, "games": 5, "recent": 80.0, "recent_games": 2, "previous": 50.0, "previous_games": 2,
+        "delta": None, "delta_state": "few_games",
     }
     assert old["games"] == 2 and old["average"] == 25.0
     assert (old["recent"], old["previous"]) == (80.0, 50.0)
@@ -224,21 +226,34 @@ def test_serie_semanal(tmp_path):
     scored(app, 20.0, end_time=LAST - timedelta(days=100), result="win")
     add_game(app, SHORT, end_time=LAST + timedelta(days=40), time_class="blitz", analysis=None)
     with client:
-        rapid = client.get("/api/stats/timeline", params={"weeks": 3, "time_class": "rapid"}).json()["weeks"]
-        everything = client.get("/api/stats/timeline").json()["weeks"]
+        rapid = client.get("/api/stats/timeline", params={"weeks": 3, "time_class": "rapid"}).json()
+        everything = client.get("/api/stats/timeline").json()
         bounds = [client.get("/api/stats/timeline", params={"weeks": weeks}).status_code for weeks in (0, 53, 1, 52)]
 
-    assert rapid == [
-        {"start": "2026-11-11", "end": "2026-11-17", "games": 0, "score": None, "analyzed_games": 0, "accuracy": None},
-        {"start": "2026-11-18", "end": "2026-11-24", "games": 1, "score": 0.0, "analyzed_games": 1, "accuracy": 40.0},
-        {"start": "2026-11-25", "end": "2026-12-01", "games": 3, "score": 0.5, "analyzed_games": 2, "accuracy": 70.0},
+    assert (rapid["granularity"], rapid["from"], rapid["to"], rapid["games"]) == ("week", "2026-11-16", "2026-12-01", 4)
+    assert rapid["weeks"] == rapid["points"] == [
+        {
+            "start": "2026-11-16", "end": "2026-11-22", "games": 0, "score": None, "analyzed_games": 0,
+            "accuracy": None, "partial": False,
+        },
+        {
+            "start": "2026-11-23", "end": "2026-11-29", "games": 3, "score": 0.1667, "analyzed_games": 2,
+            "accuracy": 50.0, "partial": False,
+        },
+        {
+            "start": "2026-11-30", "end": "2026-12-06", "games": 1, "score": 1.0, "analyzed_games": 1,
+            "accuracy": 80.0, "partial": True,
+        },
     ]
-    assert len(everything) == 12 and everything[-1]["end"] == "2027-01-10"
-    assert sum(week["games"] for week in everything) == 5
+    assert (everything["granularity"], everything["from"], everything["to"]) == ("month", "2026-08-23", "2027-01-10")
+    assert len(everything["points"]) == 6 and everything["points"][-1]["end"] == "2027-01-31"
+    assert everything["games"] == sum(point["games"] for point in everything["points"]) == 6
     assert bounds == [422, 422, 200, 200]
 
 
 def test_serie_sem_partidas(tmp_path):
     client, _app = make_client(tmp_path)
     with client:
-        assert client.get("/api/stats/timeline").json() == {"weeks": []}
+        assert client.get("/api/stats/timeline").json() == {
+            "granularity": None, "from": None, "to": None, "games": 0, "points": [], "weeks": [],
+        }

@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt
 Color = Literal["white", "black"]
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
 GroupBy = Literal["family", "variation"]
+Granularity = Literal["auto", "day", "week", "month"]
+DeltaState = Literal["ok", "short_history", "few_games", "no_recent"]
 
 
 class Health(BaseModel):
@@ -70,6 +72,8 @@ class AccuracySummary(BaseModel):
     recent_games: int
     previous: float | None
     previous_games: int
+    delta: float | None
+    delta_state: DeltaState
 
 
 class Summary(ColorSummary):
@@ -80,17 +84,23 @@ class Summary(ColorSummary):
     accuracy: AccuracySummary
 
 
-class TimelineWeek(BaseModel):
+class TimelinePoint(BaseModel):
     start: date
     end: date
     games: int
     score: float | None
     analyzed_games: int
     accuracy: float | None
+    partial: bool
 
 
 class Timeline(BaseModel):
-    weeks: list[TimelineWeek]
+    granularity: Literal["day", "week", "month"] | None
+    date_from: date | None = Field(serialization_alias="from")
+    date_to: date | None = Field(serialization_alias="to")
+    games: int
+    points: list[TimelinePoint]
+    weeks: list[TimelinePoint]
 
 
 class BasedOn(BaseModel):

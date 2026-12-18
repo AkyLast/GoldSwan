@@ -15,12 +15,14 @@ ROTAS = {
         "anulaveis": {
             "score", "most_played_opening", "by_color.white.score", "by_color.white.most_played_opening",
             "by_color.black.score", "by_color.black.most_played_opening", "first_game_at", "last_game_at",
-            "by_time_class[].score", "accuracy.average", "accuracy.recent", "accuracy.previous",
+            "by_time_class[].score", "accuracy.average", "accuracy.recent", "accuracy.previous", "accuracy.delta",
         },
     },
     "/api/stats/timeline": {
         "secoes": ["## GET /api/stats/timeline"],
-        "anulaveis": {"weeks[].score", "weeks[].accuracy"},
+        "anulaveis": {
+            "granularity", "from", "to", "points[].score", "points[].accuracy", "weeks[].score", "weeks[].accuracy",
+        },
     },
     "/api/stats/diagnosis": {
         "secoes": ["## GET /api/stats/diagnosis"],

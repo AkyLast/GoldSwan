@@ -8,6 +8,7 @@ from app.schemas import (
     Color,
     Diagnosis,
     ErrorSummary,
+    Granularity,
     GroupBy,
     OpeningList,
     Phase,
@@ -39,10 +40,12 @@ def summary(
 def timeline(
     username: UsernameDep,
     session: SessionDep,
-    weeks: Annotated[int, Query(ge=1, le=52)] = 12,
+    dates: PeriodDep,
     time_class: TimeClass | None = None,
+    granularity: Granularity = "auto",
+    weeks: Annotated[int | None, Query(ge=1, le=52)] = None,
 ) -> Timeline:
-    return get_timeline(session, Filters(username, time_class=time_class), weeks)
+    return get_timeline(session, Filters(username, *dates, time_class), granularity, weeks)
 
 
 @router.get("/diagnosis")
