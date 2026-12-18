@@ -42,6 +42,7 @@ ROTAS = {
         "secoes": ["## GET /api/training/journey"],
         "anulaveis": {
             "nodes[].puzzle_id", "daily.puzzle_id", "daily.theme", "daily.phase", "daily.difficulty",
+            "records.storm", "records.streak",
         },
     },
     "/api/stats/errors": {

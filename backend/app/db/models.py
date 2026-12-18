@@ -300,6 +300,18 @@ class PuzzleAttempt(Base):
     threat_ignored: Mapped[bool | None]
 
 
+class TrainingRun(Base):
+    __tablename__ = "training_runs"
+    __table_args__ = (Index("ix_training_runs_username_mode", "username", "mode"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50))
+    mode: Mapped[str] = mapped_column(String(8))
+    score: Mapped[int]
+    finished_on: Mapped[date]
+    created_at: Mapped[datetime]
+
+
 class Tip(Base):
     """Uma dica gerada pelo LLM. Dicas da mesma geração dividem o `batch`.
 

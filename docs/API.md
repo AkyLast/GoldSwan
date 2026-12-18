@@ -2151,7 +2151,8 @@ A trilha numerada, o puzzle do dia e as metas. Query: `today`.
   "nodes": [ { "position": 7, "puzzle_id": 31, "state": "done" }, { "position": 8, "puzzle_id": 17, "state": "current" } ],
   "daily": { "puzzle_id": 12, "theme": "hanging", "phase": "middlegame", "difficulty": "easy", "done": false },
   "goal": { "done": 5, "target": 8 },
-  "week_challenge": { "done": 12, "target": 20 }
+  "week_challenge": { "done": 12, "target": 20 },
+  "records": { "storm": 23, "streak": null }
 }
 ```
 
@@ -2164,7 +2165,32 @@ depois de acertá-lo hoje. Sem puzzle anterior a hoje, `puzzle_id` e os rótulos
 contadas hoje (a meta, 8, é fixa por enquanto); `week_challenge.done`: tentativas contadas desde segunda-feira.
 Os dois contam também as tentativas do catálogo do Lichess; nós, nível e puzzle do dia são só dos seus erros.
 
+`records`: melhor placar de cada modo nas corridas registradas (`POST /api/training/runs`); `null` sem corrida no
+modo. A tabela `training_runs` (migração `0013`) guarda só usuário, modo, placar e data; desfazer a migração apaga
+os placares. O `DELETE /api/engine/cache` não mexe neles.
+
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+## POST /api/training/runs
+
+Registra uma corrida terminada de Storm ou Streak e diz se o placar é recorde.
+
+```json
+{ "mode": "storm", "score": 23, "today": "2026-12-18" }
+```
+
+`mode`: `storm` ou `streak`. `score`: inteiro de 0 a 10000 (`true`, decimal e texto são recusados). `today`
+(opcional): data local, a no máximo 1 dia da data do servidor.
+
+```json
+{ "mode": "storm", "score": 23, "best": 23, "is_record": true }
+```
+
+`best`: maior placar do usuário nesse modo, já contando esta corrida. `is_record`: `true` só quando o placar passa
+o melhor anterior; igualar não é recorde e a primeira corrida de placar 0 também não. O placar é declarado pelo
+cliente (app local) e cada chamada grava uma corrida: o front envia uma vez por corrida terminada.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter` (nada é gravado).
 
 ## GET /api/training/themes
 

@@ -67,6 +67,10 @@ ROTAS = {
         "blocos": [("## GET /api/training/map", 0, None)],
         "anulaveis": {"generation.error", "trails[].avg_loss"},
     },
+    ("post", "/api/training/runs"): {
+        "blocos": [("## POST /api/training/runs", 1, None)],
+        "anulaveis": set(),
+    },
     ("get", "/api/training/catalog"): {
         "blocos": [("## GET /api/training/catalog", 0, None)],
         "anulaveis": {"imported_at", "stats.accuracy", "stats.rating"},

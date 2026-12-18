@@ -1036,6 +1036,27 @@ class GoalProgress(BaseModel):
     target: int
 
 
+RunMode = Literal["storm", "streak"]
+
+
+class TrainingRunRequest(BaseModel):
+    mode: RunMode
+    score: StrictInt = Field(ge=0, le=10_000)
+    today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class TrainingRunResult(BaseModel):
+    mode: RunMode
+    score: int
+    best: int
+    is_record: bool
+
+
+class TrainingRecords(BaseModel):
+    storm: int | None
+    streak: int | None
+
+
 class Journey(BaseModel):
     level: int
     total: int
@@ -1043,6 +1064,7 @@ class Journey(BaseModel):
     daily: DailyPuzzle
     goal: GoalProgress
     week_challenge: GoalProgress
+    records: TrainingRecords
 
 
 class DayStats(BaseModel):

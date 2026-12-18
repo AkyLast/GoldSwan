@@ -67,6 +67,7 @@ from app.services.rating import (
     rating_summary,
     ratings_by,
 )
+from app.services.recordes import records_of
 from app.services.temas import THEMES
 
 # Dias até a próxima revisão, por caixa.
@@ -722,6 +723,7 @@ def build_journey(session: Session, username: str, today: date) -> Journey:
         daily=daily_puzzle(session, username, today),
         goal=GoalProgress(done=days.count(today), target=DAILY_GOAL),
         week_challenge=GoalProgress(done=sum(monday <= day <= today for day in days), target=WEEK_CHALLENGE),
+        records=records_of(session, username),
     )
 
 

@@ -14,11 +14,14 @@ from app.schemas import (
     Queue,
     QueueCounts,
     TrainingMap,
+    TrainingRunRequest,
+    TrainingRunResult,
     TrainingStats,
     TrainingThemes,
 )
 from app.services.catalogo import build_catalog, choose_puzzle, copy_puzzle, has_catalog, review_rows
 from app.services.estatisticas import Filters
+from app.services.recordes import register_run
 from app.services.treino import (
     build_items,
     build_journey,
@@ -70,6 +73,20 @@ def training_map(
 @router.get("/journey")
 def journey(username: UsernameDep, session: SessionDep, today: TodayDep) -> Journey:
     return build_journey(session, username, today)
+
+
+@router.post("/runs")
+def training_run(
+    body: TrainingRunRequest,
+    username: UsernameDep,
+    session: SessionDep,
+    clock: ClockDep,
+) -> TrainingRunResult:
+    now = clock()
+    today = resolve_today(now, body.today)
+    result = register_run(session, username, body.mode, body.score, today, now.replace(tzinfo=None))
+    session.commit()
+    return result
 
 
 def recent_misses(request: Request, username: str, session: SessionDep) -> list:

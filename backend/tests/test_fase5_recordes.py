@@ -14,8 +14,6 @@ REVISAO = "0013"
 ANTERIOR = "0012"
 INDICE = "ix_training_runs_username_mode"
 COLUNAS = ("id", "username", "mode", "score", "finished_on", "created_at")
-F5_TABELA = pytest.mark.xfail(strict=True, reason="F5: a tabela training_runs e a migração 0013 ainda não existem")
-F5_ROTA = pytest.mark.xfail(strict=True, reason="F5: a rota POST /api/training/runs e journey.records ainda não existem")
 
 
 def montar(tmp_path, **opcoes):
@@ -46,7 +44,6 @@ def linhas(app):
         return session.execute(text("SELECT username, mode, score, finished_on FROM training_runs ORDER BY id")).all()
 
 
-@F5_TABELA
 def test_migracao_0013_cria_a_tabela_e_o_indice_sem_perder_dados(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, ANTERIOR)
@@ -61,7 +58,6 @@ def test_migracao_0013_cria_a_tabela_e_o_indice_sem_perder_dados(tmp_path):
     assert contar_linhas(engine, ("games", "game_analyses", "moves")) == antes
 
 
-@F5_TABELA
 def test_migracao_0013_desce_apagando_a_tabela_e_sobe_de_novo_com_o_mesmo_esquema(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, REVISAO)
@@ -76,14 +72,12 @@ def test_migracao_0013_desce_apagando_a_tabela_e_sobe_de_novo_com_o_mesmo_esquem
     assert contar_linhas(engine, ("training_runs",)) == {"training_runs": 0}
 
 
-@F5_ROTA
 def test_resposta_traz_modo_placar_melhor_e_recorde(tmp_path):
     client, _ = montar(tmp_path)
     with client:
         assert registrar(client, "storm", 12) == {"mode": "storm", "score": 12, "best": 12, "is_record": True}
 
 
-@F5_ROTA
 @pytest.mark.parametrize(
     "placares,esperado",
     [
@@ -103,7 +97,6 @@ def test_recorde_so_sobe_e_placar_igual_ou_menor_nao_e_recorde(tmp_path, placare
     assert obtido == esperado
 
 
-@F5_ROTA
 def test_modos_sao_independentes(tmp_path):
     client, _ = montar(tmp_path)
     with client:
@@ -113,7 +106,6 @@ def test_modos_sao_independentes(tmp_path):
         assert registrar(client, "streak", 5)["best"] == 5
 
 
-@F5_ROTA
 def test_usuarios_sao_independentes_e_o_nome_e_gravado_em_minusculas(tmp_path):
     client, app = montar(tmp_path, username="Alice")
     with client:
@@ -123,7 +115,6 @@ def test_usuarios_sao_independentes_e_o_nome_e_gravado_em_minusculas(tmp_path):
     assert [(usuario, modo, placar) for usuario, modo, placar, _ in linhas(app)] == [("bob", "storm", 900), ("alice", "storm", 3)]
 
 
-@F5_ROTA
 def test_corrida_grava_so_modo_placar_e_dia(tmp_path):
     client, app = montar(tmp_path)
     with client:
@@ -134,7 +125,6 @@ def test_corrida_grava_so_modo_placar_e_dia(tmp_path):
     assert str(gravadas[0][3]) == (TODAY + timedelta(days=1)).isoformat()
 
 
-@F5_ROTA
 @pytest.mark.parametrize("placar", [0, 1, 10000])
 def test_placar_nos_limites_e_aceito(tmp_path, placar):
     client, _ = montar(tmp_path)
@@ -142,7 +132,6 @@ def test_placar_nos_limites_e_aceito(tmp_path, placar):
         assert corrida(client, "storm", placar).status_code == 200
 
 
-@F5_ROTA
 @pytest.mark.parametrize(
     "corpo",
     [
@@ -171,7 +160,6 @@ def test_corpo_invalido_e_422_invalid_parameter_e_nada_e_gravado(tmp_path, corpo
     assert linhas(app) == []
 
 
-@F5_ROTA
 def test_today_a_um_dia_do_servidor_e_aceito(tmp_path):
     client, _ = montar(tmp_path)
     with client:
@@ -179,7 +167,6 @@ def test_today_a_um_dia_do_servidor_e_aceito(tmp_path):
         assert corrida(client, "storm", 1, today=(TODAY + timedelta(days=1)).isoformat()).status_code == 200
 
 
-@F5_ROTA
 def test_sem_usuario_configurado_e_409(tmp_path):
     client, _ = montar(tmp_path, username=None)
     with client:
@@ -187,7 +174,6 @@ def test_sem_usuario_configurado_e_409(tmp_path):
     assert resposta.status_code == 409 and resposta.json()["error"]["code"] == "user_not_configured"
 
 
-@F5_ROTA
 def test_journey_records_e_nulo_sem_corrida_e_traz_o_maximo_de_cada_modo(tmp_path):
     client, app = montar(tmp_path)
     with client:
@@ -198,7 +184,6 @@ def test_journey_records_e_nulo_sem_corrida_e_traz_o_maximo_de_cada_modo(tmp_pat
         assert client.get("/api/training/journey", params={"today": TODAY.isoformat()}).json()["records"] == {"storm": 9, "streak": 0}
 
 
-@F5_ROTA
 def test_journey_so_acrescenta_records_e_mantem_os_campos_antigos(tmp_path):
     client, _ = montar(tmp_path)
     with client:
@@ -206,7 +191,6 @@ def test_journey_so_acrescenta_records_e_mantem_os_campos_antigos(tmp_path):
     assert set(corpo) == {"level", "total", "nodes", "daily", "goal", "week_challenge", "records"}
 
 
-@F5_ROTA
 def test_so_post_e_aceito_na_rota_de_corridas(tmp_path):
     client, _ = montar(tmp_path)
     with client:
@@ -246,7 +230,6 @@ def corrida_simultanea(tmp_path, ler_antes_e_depois_da_pausa=0.4, melhor_previo=
     return respostas, leituras, linhas(app)
 
 
-@F5_ROTA
 @pytest.mark.parametrize("melhor_previo", [None, 10])
 def test_duas_corridas_de_mesmo_placar_simultaneas_dao_exatamente_um_recorde(tmp_path, melhor_previo):
     respostas, leituras, gravadas = corrida_simultanea(tmp_path, melhor_previo=melhor_previo)
