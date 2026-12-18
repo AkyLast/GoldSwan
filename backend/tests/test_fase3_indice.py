@@ -16,7 +16,7 @@ from app.services.consulta_partidas import get_game_detail
 from tests.badge_support import semear
 from tests.medida_support import banco_de_medida, copiar_pela_api_de_backup
 from tests.migracao_ciclo_support import (
-    banco_em_arquivo, cabecas, conferir_modelos, contar_linhas, descer, esquema_de, revisao_atual, subir,
+    banco_em_arquivo, cabecas, cadeia_de_revisoes, conferir_modelos, contar_linhas, descer, esquema_de, revisao_atual, subir,
 )
 from tests.test_migracao_0007 import seed_previous
 
@@ -46,8 +46,8 @@ def banco_na_anterior_com_dados(tmp_path):
     return engine
 
 
-def test_cabeca_das_migracoes_e_a_0010():
-    assert cabecas() == [REVISAO]
+def test_a_0010_esta_na_cadeia_das_migracoes():
+    assert REVISAO in cadeia_de_revisoes()
 
 
 def test_modelo_declara_o_indice_composto_dos_lances():
@@ -63,6 +63,7 @@ def test_subir_cria_o_indice_preserva_as_linhas_e_bate_com_os_modelos(tmp_path):
     assert revisao_atual(engine) == REVISAO
     assert indices_dos_lances(engine)[INDICE] == list(COLUNAS)
     assert contar_linhas(engine, ("games", "game_analyses", "moves")) == antes
+    subir(engine)
     conferir_modelos(engine)
 
 
@@ -104,7 +105,7 @@ def test_aplicar_a_cabeca_duas_vezes_e_idempotente(tmp_path):
     primeiro = esquema_de(engine)
     subir(engine)
     assert esquema_de(engine) == primeiro
-    assert revisao_atual(engine) == REVISAO
+    assert [revisao_atual(engine)] == cabecas()
 
 
 def test_o_app_sobe_um_banco_da_anterior_e_cria_o_indice(tmp_path):

@@ -158,6 +158,8 @@ def attempt(
         except IllegalMove:
             raise ApiError(422, "illegal_move", "Esse lance é ilegal na posição do puzzle.") from None
 
-    result = register_attempt(session, puzzle, move, today, now.replace(tzinfo=None), body.hinted)
+    result = register_attempt(
+        session, puzzle, move, today, now.replace(tzinfo=None), body.hinted, body.duration_ms
+    )
     session.commit()
     return result

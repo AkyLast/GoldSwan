@@ -1838,7 +1838,7 @@ A casa de origem do lance da solução, sem o destino.
 
 ## POST /api/puzzles/{id}/attempts
 
-Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opcional.
+Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`; `today`, `hinted` e `duration_ms` são opcionais.
 
 ```json
 { "move": "g7g6", "today": "2026-12-09" }
@@ -1853,6 +1853,9 @@ Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opciona
 - `hinted: true` (opcional, padrão `false`): o lance saiu com dica. Acerto com dica grava o resultado `hinted`:
   `correct: true` na resposta, mas não conta como acerto, não sobe a caixa (nem a rebaixa) e vale erro no rating.
   O servidor não sabe da dica: `hinted` é o que o cliente declara, e um lance errado depois de pedir a dica grava `wrong`, como qualquer erro.
+- `duration_ms` (opcional, inteiro de 0 a 3600000, ou `null`): milissegundos entre o tabuleiro do puzzle ficar pronto
+  e o lance ser enviado (ou a solução ser pedida), medidos pelo front. Vale também com `give_up`. Fora da faixa, decimal,
+  texto ou `true`/`false`: `422 invalid_parameter` e nada é gravado. É gravado na tentativa e não volta na resposta.
 - `give_up: true` ("ver solução"): conta como erro (se for a primeira do dia) e devolve a solução.
 - Mandar os dois, nenhum, ou `give_up: false` sem `move`: `422 invalid_parameter`.
 
@@ -1964,7 +1967,10 @@ Estatísticas simples de treino. Query: `days` (1 a 365, padrão 30) e `today`. 
   "rating": { "current": 1240, "delta": 46, "weekly": [ { "date": "2026-12-09", "rating": 1240 } ] },
   "by_theme_phase": [ { "theme": "hanging", "phase": "middlegame", "reviewed": 12, "correct": 7, "accuracy": 0.5833, "rating": 1210 } ],
   "by_phase": [ { "phase": "middlegame", "reviewed": 30, "correct": 20, "accuracy": 0.6667, "rating": 1235 } ],
-  "by_box": [ { "box": 1, "reviewed": 20, "correct": 12, "accuracy": 0.6 } ]
+  "by_box": [ { "box": 1, "reviewed": 20, "correct": 12, "accuracy": 0.6 } ],
+  "avg_duration_ms": 11800,
+  "avg_correct_ms": 14100,
+  "avg_wrong_ms": 9200
 }
 ```
 
@@ -1974,6 +1980,14 @@ começo da janela; `weekly` tem 12 semanas móveis terminando em `today` (`date`
 `by_theme_phase`, `by_phase` e `by_box` usam a janela `days`; o `rating` de cada célula ou fase usa todo o
 histórico dela e é `null` com menos de 5 tentativas. `by_box`: sempre as 5 caixas; a caixa é a do puzzle no momento
 da tentativa, refeita pela sequência de tentativas.
+
+`avg_duration_ms`, `avg_correct_ms`, `avg_wrong_ms`: tempo médio, em milissegundos, das tentativas contadas da janela
+`days` que têm `duration_ms`. `avg_correct_ms` só `correct`, `avg_wrong_ms` só `wrong` (inclui o erro depois de pedir
+dica), `avg_duration_ms` junta os dois; `gave_up` e `hinted` ficam de fora. Arredondado ao inteiro mais próximo, metade
+para cima. `null` sem dado (tentativas antigas não têm duração).
+
+`user_rating` igual a 0 na partida de origem vale como ausente: os pontos do puzzle e o rating inicial usam 1200
+(o Chess.com não devolve 0).
 
 `reviewed`/`correct`: tentativas contadas na janela; `accuracy` = `correct / reviewed` (`null` sem
 tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, terminando em `today`
@@ -2086,7 +2100,7 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
 | índices de `puzzles` | `(status, phase, theme)`; `(epd)`; `(game_id)` |
 | tabela `training_progress` | `puzzle_id` (PK e FK, `CASCADE`); `box` (1 a 5); `due_on` (data); `attempts`, `hits` (só contadas); `first_seen_on`, `last_counted_on` (datas); `updated_at` |
 | índice de `training_progress` | `(due_on)` |
-| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`\|`hinted`); `counted` (bool) |
+| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`\|`hinted`); `counted` (bool); `duration_ms` e `threat_ignored` (nulos; migração `0011`) |
 | índices de `puzzle_attempts` | `(puzzle_id)`; `(attempted_on)` |
 
 - **Colunas de `phase`/`theme`/`status` como texto**, sem enum no banco (mesmo padrão de `moves.phase`);

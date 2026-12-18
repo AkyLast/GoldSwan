@@ -19,8 +19,6 @@ COLUNAS = ("duration_ms", "threat_ignored")
 LIMITE = 3_600_000
 CERTO = "g7g6"
 ERRADO = "g8f6"
-F4A_COLUNA = pytest.mark.xfail(strict=True, reason="F4a: a coluna duration_ms e a migração 0011 ainda não existem")
-F4A_ROTA = pytest.mark.xfail(strict=True, reason="F4a: AttemptRequest ainda não aceita duration_ms e training/stats não traz avg_*")
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "API.md"
 
 
@@ -49,7 +47,6 @@ def cenario(tmp_path, quantos=1):
     return client, app, ids, clock
 
 
-@F4A_COLUNA
 def test_migracao_0011_acrescenta_as_duas_colunas_nulas_e_preserva_as_tentativas(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, ANTERIOR)
@@ -68,7 +65,6 @@ def test_migracao_0011_acrescenta_as_duas_colunas_nulas_e_preserva_as_tentativas
     assert contar_linhas(engine, ("puzzles", "puzzle_attempts")) == antes
 
 
-@F4A_COLUNA
 def test_migracao_0011_desce_removendo_so_as_duas_colunas_e_sobe_de_novo(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, REVISAO)
@@ -81,7 +77,6 @@ def test_migracao_0011_desce_removendo_so_as_duas_colunas_e_sobe_de_novo(tmp_pat
     assert esquema_de(engine) == com_colunas
 
 
-@F4A_COLUNA
 def test_o_app_sobe_um_banco_da_anterior_e_as_tentativas_antigas_ficam_nulas(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, ANTERIOR)
@@ -89,7 +84,6 @@ def test_o_app_sobe_um_banco_da_anterior_e_as_tentativas_antigas_ficam_nulas(tmp
     assert set(COLUNAS) <= set(esquema_de(engine)["puzzle_attempts"]["colunas"])
 
 
-@F4A_ROTA
 @pytest.mark.parametrize("duracao", [-1, LIMITE + 1, True, False, 1.5, "9", [], {}, 10**12])
 def test_duration_ms_fora_da_faixa_ou_de_outro_tipo_e_422(tmp_path, duracao):
     client, _, ids, _ = cenario(tmp_path)
@@ -99,7 +93,6 @@ def test_duration_ms_fora_da_faixa_ou_de_outro_tipo_e_422(tmp_path, duracao):
     assert resposta.json()["error"]["code"] == "invalid_parameter"
 
 
-@F4A_ROTA
 @pytest.mark.parametrize("duracao", [0, 1, 9_000, LIMITE, None])
 def test_duration_ms_nos_limites_e_nulo_sao_aceitos_e_gravados(tmp_path, duracao):
     client, app, ids, _ = cenario(tmp_path)
@@ -110,7 +103,6 @@ def test_duration_ms_nos_limites_e_nulo_sao_aceitos_e_gravados(tmp_path, duracao
         assert session.scalar(select(PuzzleAttempt.duration_ms)) == duracao
 
 
-@F4A_ROTA
 def test_duration_ms_vale_tambem_ao_ver_a_solucao(tmp_path):
     client, app, ids, _ = cenario(tmp_path, 2)
     with client:
@@ -120,7 +112,6 @@ def test_duration_ms_vale_tambem_ao_ver_a_solucao(tmp_path):
         assert session.execute(select(PuzzleAttempt.result, PuzzleAttempt.duration_ms)).all() == [("gave_up", 4_000)]
 
 
-@F4A_ROTA
 def test_resposta_da_tentativa_nao_ganha_campo_com_a_duracao(tmp_path):
     client, app, ids, _ = cenario(tmp_path, 2)
     with client:
@@ -132,7 +123,6 @@ def test_resposta_da_tentativa_nao_ganha_campo_com_a_duracao(tmp_path):
         assert session.scalar(select(PuzzleAttempt.duration_ms).where(PuzzleAttempt.puzzle_id == ids[1])) == 5_000
 
 
-@F4A_ROTA
 def test_erro_depois_de_pedir_dica_grava_wrong_com_a_duracao_e_entra_na_media_de_erros(tmp_path):
     client, app, ids, _ = cenario(tmp_path)
     with client:
@@ -143,7 +133,6 @@ def test_erro_depois_de_pedir_dica_grava_wrong_com_a_duracao_e_entra_na_media_de
     assert medias(corpo) == (7_000, None, 7_000)
 
 
-@F4A_ROTA
 def test_sem_nenhuma_duracao_as_tres_medias_sao_nulas(tmp_path):
     client, app, ids, _ = cenario(tmp_path)
     with client:
@@ -153,7 +142,6 @@ def test_sem_nenhuma_duracao_as_tres_medias_sao_nulas(tmp_path):
         assert medias(estatisticas(client)) == (None, None, None)
 
 
-@F4A_ROTA
 def test_medias_separam_acertos_e_erros_e_a_geral_junta_os_dois(tmp_path):
     client, app, ids, _ = cenario(tmp_path, 4)
     with client:
@@ -162,7 +150,6 @@ def test_medias_separam_acertos_e_erros_e_a_geral_junta_os_dois(tmp_path):
         assert medias(estatisticas(client)) == (10_500, 15_000, 6_000)
 
 
-@F4A_ROTA
 def test_so_correct_e_wrong_contadas_da_janela_e_com_duracao_entram(tmp_path):
     client, app, ids, _ = cenario(tmp_path, 8)
     com_data = lambda dias: TODAY - timedelta(days=dias)
@@ -178,7 +165,6 @@ def test_so_correct_e_wrong_contadas_da_janela_e_com_duracao_entram(tmp_path):
         assert medias(estatisticas(client, days=90))[2] == round((30_000 + 99_000) / 2)
 
 
-@F4A_ROTA
 @pytest.mark.parametrize(
     "duracoes,esperado",
     [([0, 1], 1), ([2, 3], 3), ([3, 4], 4), ([1, 2, 2], 2), ([10, 11], 11), ([1, 1, 2], 1), ([5], 5), ([0], 0), ([LIMITE, LIMITE], LIMITE)],
@@ -194,7 +180,6 @@ def test_media_arredonda_ao_inteiro_mais_proximo_com_metade_para_cima(tmp_path, 
     assert corpo["avg_correct_ms"] is None
 
 
-@F4A_ROTA
 def test_medias_so_olham_o_proprio_usuario_e_mantem_puzzle_descartado_no_historico(tmp_path):
     client, app, ids, _ = cenario(tmp_path, 2)
     outra = seed_game(app, ["e2e4", "e7e5"], uuid="o", username="bob", puzzle_version=CURRENT)
@@ -208,7 +193,6 @@ def test_medias_so_olham_o_proprio_usuario_e_mantem_puzzle_descartado_no_histori
         assert medias(estatisticas(client)) == (8_000, 8_000, None)
 
 
-@F4A_ROTA
 def test_duas_tentativas_simultaneas_gravam_uma_contada_e_cada_uma_com_a_sua_duracao(tmp_path):
     client, app, ids, _ = cenario(tmp_path)
     barreira = threading.Barrier(2)
@@ -231,7 +215,6 @@ def test_duas_tentativas_simultaneas_gravam_uma_contada_e_cada_uma_com_a_sua_dur
     assert sum(1 for contada, _ in linhas if contada) == 1
 
 
-@F4A_ROTA
 def test_contrato_documentado_e_declarado_para_duracao_e_medias(tmp_path):
     client, _, _, _ = cenario(tmp_path)
     with client:

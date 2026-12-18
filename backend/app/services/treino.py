@@ -406,7 +406,13 @@ def san_line(fen: str, ucis: list[str]) -> list[MoveRef]:
 
 
 def register_attempt(
-    session: Session, puzzle: Puzzle, move: chess.Move | None, today: date, now: datetime, hinted: bool = False
+    session: Session,
+    puzzle: Puzzle,
+    move: chess.Move | None,
+    today: date,
+    now: datetime,
+    hinted: bool = False,
+    duration_ms: int | None = None,
 ) -> PuzzleAttemptResult:
     """Grava a tentativa e, se for a primeira do dia deste puzzle, move a caixa.
 
@@ -458,6 +464,7 @@ def register_attempt(
         PuzzleAttempt(
             puzzle_id=puzzle.id, attempted_at=now, attempted_on=today,
             move_uci=None if move is None else move.uci(), result=result, counted=counted,
+            duration_ms=duration_ms,
         )
     )
     progress = session.execute(
@@ -704,6 +711,9 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
         by_box=[
             BoxStats(box=box, **tally([a for a in window if a.box == box])) for box in range(1, MAX_BOX + 1)
         ],
+        avg_duration_ms=average_duration(window, ("correct", "wrong")),
+        avg_correct_ms=average_duration(window, ("correct",)),
+        avg_wrong_ms=average_duration(window, ("wrong",)),
     )
 
 
@@ -711,6 +721,13 @@ def tally(attempts: list[Attempt]) -> dict:
     reviewed = len(attempts)
     correct = sum(a.hit for a in attempts)
     return {"reviewed": reviewed, "correct": correct, "accuracy": round(correct / reviewed, 4) if reviewed else None}
+
+
+def average_duration(attempts: list[Attempt], results: tuple[str, ...]) -> int | None:
+    durations = [a.duration_ms for a in attempts if a.result in results and a.duration_ms is not None]
+    if not durations:
+        return None
+    return (2 * sum(durations) + len(durations)) // (2 * len(durations))
 
 
 def theme_phase_stats(attempts: list[Attempt], window: list[Attempt]) -> list[ThemePhaseStats]:

@@ -260,6 +260,8 @@ class PuzzleAttempt(Base):
     move_uci: Mapped[str | None] = mapped_column(String(5))  # None: "ver solução"
     result: Mapped[str] = mapped_column(String(8))  # correct | wrong | gave_up
     counted: Mapped[bool]
+    duration_ms: Mapped[int | None]
+    threat_ignored: Mapped[bool | None]
 
 
 class Tip(Base):

@@ -932,6 +932,7 @@ class AttemptRequest(BaseModel):
     give_up: StrictBool = False  # só o JSON true/false: "yes", "on", 1 e "true" (texto) são 422
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     hinted: StrictBool = False
+    duration_ms: StrictInt | None = Field(default=None, ge=0, le=3_600_000)
 
 
 class PuzzleAttemptResult(BaseModel):
@@ -1116,6 +1117,9 @@ class TrainingStats(BaseModel):
     by_theme_phase: list[ThemePhaseStats]
     by_phase: list[PhaseStats]
     by_box: list[BoxStats]
+    avg_duration_ms: int | None
+    avg_correct_ms: int | None
+    avg_wrong_ms: int | None
 
 
 # --- etapa 6: dicas com LLM ---

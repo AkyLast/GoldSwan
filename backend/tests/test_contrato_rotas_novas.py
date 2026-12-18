@@ -59,7 +59,8 @@ ROTAS = {
         "anulaveis": {
             "accuracy", "by_box[].accuracy", "by_phase[].accuracy", "by_phase[].rating", "by_theme[].accuracy",
             "by_theme_phase[].accuracy", "by_theme_phase[].rating", "generation.error", "previous_accuracy",
-            "rating.current", "rating.delta", "rating.weekly[].rating",
+            "rating.current", "rating.delta", "rating.weekly[].rating", "avg_correct_ms", "avg_duration_ms",
+            "avg_wrong_ms",
         },
     },
     ("get", "/api/training/map"): {
@@ -136,7 +137,7 @@ def test_corpo_do_robo_documentado_e_aceito(openapi):
 
 def test_corpo_da_tentativa_aceita_so_os_campos_documentados(openapi):
     esquema = esquema_do_corpo(openapi, "/api/puzzles/{puzzle_id}/attempts")
-    assert set(propriedades_de(openapi, esquema)) == {"move", "give_up", "today", "hinted"}
+    assert set(propriedades_de(openapi, esquema)) == {"move", "give_up", "today", "hinted", "duration_ms"}
 
 
 def parametros(openapi, rota):
