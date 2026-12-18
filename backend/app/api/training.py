@@ -13,13 +13,22 @@ from app.schemas import (
     PuzzleDetail,
     Queue,
     QueueCounts,
+    RunMode,
+    RunPuzzles,
     TrainingMap,
     TrainingRunRequest,
     TrainingRunResult,
     TrainingStats,
     TrainingThemes,
 )
-from app.services.catalogo import build_catalog, choose_puzzle, copy_puzzle, has_catalog, review_rows
+from app.services.catalogo import (
+    build_catalog,
+    choose_puzzle,
+    copy_puzzle,
+    has_catalog,
+    review_rows,
+    run_puzzles,
+)
 from app.services.estatisticas import Filters
 from app.services.recordes import register_run
 from app.services.treino import (
@@ -35,6 +44,7 @@ from app.services.treino import (
 
 router = APIRouter(prefix="/training")
 RECENT_GAMES = 20
+NOT_IMPORTED = "Importe a base de puzzles do Lichess (python -m app.importar_lichess)."
 
 
 @router.get("/queue")
@@ -89,6 +99,19 @@ def training_run(
     return result
 
 
+@router.get("/run-puzzles")
+def training_run_puzzles(
+    username: UsernameDep,
+    session: SessionDep,
+    mode: RunMode,
+    count: Annotated[int, Query(ge=1, le=100)] = 30,
+    seed: Annotated[int | None, Query(ge=0, le=2_147_483_647)] = None,
+) -> RunPuzzles:
+    if not has_catalog(session):
+        raise ApiError(409, "catalog_not_imported", NOT_IMPORTED)
+    return RunPuzzles(mode=mode, puzzles=run_puzzles(session, count, seed))
+
+
 def recent_misses(request: Request, username: str, session: SessionDep) -> list:
     cache = request.app.state.diagnosis_cache
     return cache.get(session, Filters(username), RECENT_GAMES, None, None).missed_themes
@@ -129,7 +152,7 @@ def catalog_puzzle(
     now = clock()
     today = resolve_today(now, body.today if body else None)
     if not has_catalog(session):
-        raise ApiError(409, "catalog_not_imported", "Importe a base de puzzles do Lichess (python -m app.importar_lichess).")
+        raise ApiError(409, "catalog_not_imported", NOT_IMPORTED)
     source = choose_puzzle(session, username, theme)
     if source is None:
         raise ApiError(404, "catalog_empty", "Não há puzzle sem resolver neste tema.")

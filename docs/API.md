@@ -2171,6 +2171,36 @@ os placares. O `DELETE /api/engine/cache` não mexe neles.
 
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
+## GET /api/training/run-puzzles
+
+Os puzzles de uma corrida de Storm (Relâmpago) ou Streak (Corrida), tirados da base do Lichess importada.
+
+Query: `mode` (`storm` ou `streak`, obrigatório), `count` (1 a 100, padrão 30), `seed` (inteiro de 0 a
+2147483647, opcional: a mesma semente sobre a mesma base devolve a mesma lista; sem ela, sorteia).
+
+```json
+{
+  "mode": "storm",
+  "puzzles": [
+    { "lichess_id": "abc12", "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "moves": ["e2e4", "e7e5"], "rating": 612 }
+  ]
+}
+```
+
+`puzzles` vem em rating crescente, espalhado de 600 a 2400. Menos itens que `count` só quando a base não tem o
+bastante nessa faixa. Os dois modos sorteiam do mesmo jeito.
+
+O formato é o do Lichess, diferente de `GET /puzzles/{id}`: `fen` é a posição **antes** do lance do adversário,
+`moves[0]` é esse lance (a jogar sozinho na tela) e, a partir de `moves[1]`, alternam-se o lance do usuário e a
+resposta. A solução vai junto (é dado público) e o **navegador julga**: vale o lance igual ao gravado; quando o
+gravado dá mate, qualquer outro lance que dê mate também vale.
+
+A rota só lê: não grava tentativa, não entra na revisão nem no rating. No fim da corrida o front envia o placar
+para `POST /api/training/runs`.
+
+**Erros:** `409 user_not_configured`, `409 catalog_not_imported`, `422 invalid_parameter`.
+
 ## POST /api/training/runs
 
 Registra uma corrida terminada de Storm ou Streak e diz se o placar é recorde.

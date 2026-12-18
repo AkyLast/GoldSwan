@@ -1,5 +1,8 @@
+import random
+from bisect import bisect_left
 from collections.abc import Iterable
 from datetime import datetime
+from itertools import pairwise
 
 import chess
 from sqlalchemy import func, select
@@ -7,7 +10,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import LichessImport, LichessPuzzle, Puzzle, TrainingProgress
-from app.schemas import Catalog, CatalogStats, CatalogThemeItem, MissedTheme, PuzzleRating
+from app.schemas import Catalog, CatalogStats, CatalogThemeItem, MissedTheme, PuzzleRating, RunPuzzle
 from app.services.classificador import game_phase
 from app.services.lichess_importacao import is_mate_tag
 from app.services.lichess_temas import CATALOG_THEMES, GROUP_OF
@@ -23,6 +26,8 @@ from app.services.treino import PuzzleRow
 RATING_WINDOWS = (100, 200, 400, None)
 EASY_BELOW = 1200
 HARD_FROM = 1800
+RUN_LOW = 600
+RUN_HIGH = 2400
 APP_THEME_TAGS = (("fork", "fork"), ("skewer", "skewer"), ("pin", "pin"), ("hangingPiece", "hanging"))
 
 
@@ -95,6 +100,28 @@ def choose_puzzle(session: Session, username: str, theme: str) -> LichessPuzzle 
             if found is not None:
                 return found
     return None
+
+
+def run_puzzles(session: Session, count: int, seed: int | None) -> list[RunPuzzle]:
+    query = (
+        select(LichessPuzzle.id, LichessPuzzle.rating)
+        .where(LichessPuzzle.rating.between(RUN_LOW, RUN_HIGH))
+        .order_by(LichessPuzzle.rating, LichessPuzzle.id)
+    )
+    rows = session.execute(query).all()
+    ratings = [rating for _, rating in rows]
+    width = (RUN_HIGH + 1 - RUN_LOW) / count
+    edges = [bisect_left(ratings, RUN_LOW + width * step) for step in range(count + 1)]
+    rng = random.Random(seed)  # noqa: S311
+    picked = {rng.randrange(start, end) for start, end in pairwise(edges) if start < end}
+    spare = [index for index in range(len(rows)) if index not in picked]
+    picked.update(rng.sample(spare, min(count - len(picked), len(spare))))
+    ids = [rows[index].id for index in sorted(picked)]
+    found = {row.id: row for row in session.scalars(select(LichessPuzzle).where(LichessPuzzle.id.in_(ids)))}
+    return [
+        RunPuzzle(lichess_id=row.lichess_id, fen=row.fen, moves=row.moves.split(), rating=row.rating)
+        for row in map(found.get, ids)
+    ]
 
 
 def copy_puzzle(session: Session, username: str, source: LichessPuzzle, now: datetime) -> Puzzle:

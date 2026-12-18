@@ -71,6 +71,10 @@ ROTAS = {
         "blocos": [("## POST /api/training/runs", 1, None)],
         "anulaveis": set(),
     },
+    ("get", "/api/training/run-puzzles"): {
+        "blocos": [("## GET /api/training/run-puzzles", 0, None)],
+        "anulaveis": set(),
+    },
     ("get", "/api/training/catalog"): {
         "blocos": [("## GET /api/training/catalog", 0, None)],
         "anulaveis": {"imported_at", "stats.accuracy", "stats.rating"},

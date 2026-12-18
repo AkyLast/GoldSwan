@@ -1491,3 +1491,15 @@ class Catalog(BaseModel):
 
 class CatalogPuzzleRequest(BaseModel):
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class RunPuzzle(BaseModel):
+    lichess_id: str
+    fen: str
+    moves: list[str]
+    rating: int
+
+
+class RunPuzzles(BaseModel):
+    mode: RunMode
+    puzzles: list[RunPuzzle]
