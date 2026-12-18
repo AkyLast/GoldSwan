@@ -28,6 +28,7 @@ router = APIRouter(prefix="/engine")
 NO_STORE = {"Cache-Control": "no-store"}  # nada daqui deve ficar guardado pelo navegador (a posição é privada)
 RETRY_AFTER_MS = 500
 LIVE_RETRY_AFTER_MS = 250
+PANEL_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"
 PRIORITIES = {"normal": Priority.NORMAL, "low": Priority.LOW}
 
 
@@ -120,10 +121,13 @@ def engine_eval(
     wait_ms: Annotated[int, Query(ge=0, le=5000)] = 1500,
     priority: Literal["normal", "low"] = "normal",
     prefetch: bool = False,
+    panel: Annotated[str | None, Query(pattern=PANEL_PATTERN)] = None,
 ) -> EngineEvalReady | EngineEvalPending:
     response.headers.update(NO_STORE)
     if prefetch and priority != "low":
         raise ApiError(422, "invalid_parameter", "prefetch só vale com priority=low.")
+    if prefetch and panel is not None:
+        raise ApiError(422, "invalid_parameter", "panel não vale com prefetch.")
     service: EngineService = request.app.state.engine_service
     try:
         board = parse_position(fen)
@@ -133,7 +137,7 @@ def engine_eval(
     try:
         outcome = service.evaluate(
             board, depth, multipv, wait=wait_ms / 1000, priority=PRIORITIES[priority],
-            time_limit=None, prefetch=prefetch,
+            time_limit=None, prefetch=prefetch, panel=panel,
         )
     except (EngineNotFound, EngineFailed, QueueFull) as error:
         raise failure(error) from None
@@ -153,7 +157,7 @@ def engine_eval(
             fen=board.fen(), epd=board.epd(), turn="white" if board.turn else "black",
             requested_depth=depth, requested_multipv=multipv,
             job=EngineJobInfo(state=outcome.state, queue_position=outcome.queue_position, waited_ms=waited_ms),
-            retry_after_ms=LIVE_RETRY_AFTER_MS if lines else RETRY_AFTER_MS,
+            retry_after_ms=LIVE_RETRY_AFTER_MS if lines or panel is not None else RETRY_AFTER_MS,
             depth=partial_depth, lines=lines,
         )
     return ready_json(board, outcome)
