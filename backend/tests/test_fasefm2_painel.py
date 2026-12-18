@@ -19,7 +19,6 @@ from tests.motor_support import (
 from tests.motor_vivo_support import FabricaEmPassos
 from tests.test_stockfish_real import STOCKFISH_BIN
 
-FM2 = pytest.mark.xfail(strict=True, reason="FM2: parâmetro panel em GET /engine/eval ainda não existe")
 COM_STOCKFISH = pytest.mark.skipif(STOCKFISH_BIN is None, reason="Stockfish não encontrado no ambiente")
 
 PEDIDA = 14
@@ -95,7 +94,6 @@ def terminar(fabrica, *fens):
     wait_until(lambda: sorted(fabrica.concluidas) == esperados, timeout=10)
 
 
-@FM2
 def test_pedido_do_mesmo_painel_para_outra_posicao_para_a_anterior_na_hora_e_a_nova_comeca(servico):
     service, fabrica, relogio, cache = servico
     rodando_a(servico)
@@ -117,7 +115,6 @@ def test_sem_panel_a_busca_anterior_nao_e_parada(servico):
     terminar(fabrica, A, B)
 
 
-@FM2
 def test_painel_que_sai_nao_para_a_busca_que_outro_painel_ainda_olha_e_o_ultimo_a_sair_para(servico):
     service, fabrica, relogio, _ = servico
     rodando_a(servico, P)
@@ -129,7 +126,6 @@ def test_painel_que_sai_nao_para_a_busca_que_outro_painel_ainda_olha_e_o_ultimo_
     assert relogio.now == 1000.0
 
 
-@FM2
 @pytest.mark.parametrize(
     "primeiro,segundo",
     [(None, P), (P, None)], ids=["sem panel cria e o painel junta", "o painel cria e sem panel junta"],
@@ -143,7 +139,6 @@ def test_busca_pedida_tambem_sem_panel_nao_e_parada_quando_o_painel_sai(servico,
     terminar(fabrica, A, B)
 
 
-@FM2
 def test_pedido_baixo_sem_panel_e_sem_prefetch_como_o_da_arvore_tambem_ancora_a_busca(servico):
     service, fabrica, _, _ = servico
     rodando_a(servico, painel=None, priority=Priority.LOW)
@@ -153,7 +148,6 @@ def test_pedido_baixo_sem_panel_e_sem_prefetch_como_o_da_arvore_tambem_ancora_a_
     terminar(fabrica, A, B)
 
 
-@FM2
 @pytest.mark.parametrize("ordem", ["pre-calculo cria", "pre-calculo junta"])
 def test_pre_calculo_nao_ancora_e_a_busca_para_quando_o_painel_sai(servico, ordem):
     service, fabrica, relogio, _ = servico
@@ -169,7 +163,6 @@ def test_pre_calculo_nao_ancora_e_a_busca_para_quando_o_painel_sai(servico, orde
     assert relogio.now == 1000.0
 
 
-@FM2
 def test_busca_ainda_na_fila_sai_sem_rodar_quando_o_painel_muda_de_posicao(servico):
     service, fabrica, _, _ = servico
     pedir(service, X)
@@ -182,7 +175,6 @@ def test_busca_ainda_na_fila_sai_sem_rodar_quando_o_painel_muda_de_posicao(servi
     assert A_EPD not in fabrica.epds()
 
 
-@FM2
 @pytest.mark.parametrize("quem", ["outro painel", "sem panel"])
 def test_busca_na_fila_segurada_por_outro_painel_ou_pedida_sem_panel_continua_na_fila(servico, quem):
     service, fabrica, _, _ = servico
@@ -195,7 +187,6 @@ def test_busca_na_fila_segurada_por_outro_painel_ou_pedida_sem_panel_continua_na
     terminar(fabrica, X, A, B)
 
 
-@FM2
 @pytest.mark.parametrize("destino", ["cache", "mate", "afogamento"])
 def test_a_anterior_e_solta_mesmo_quando_a_nova_vem_do_cache_ou_e_mate(servico, destino):
     service, fabrica, _, cache = servico
@@ -213,7 +204,6 @@ def test_a_anterior_e_solta_mesmo_quando_a_nova_vem_do_cache_ou_e_mate(servico, 
     assert len(fabrica.calls) == antes + 1
 
 
-@FM2
 def test_repetir_a_mesma_posicao_no_mesmo_painel_nunca_solta_a_busca(servico):
     service, fabrica, relogio, _ = servico
     primeiro = rodando_a(servico)
@@ -224,7 +214,6 @@ def test_repetir_a_mesma_posicao_no_mesmo_painel_nunca_solta_a_busca(servico):
     terminar(fabrica, A)
 
 
-@FM2
 @pytest.mark.parametrize("muda", [{"multipv": 3}, {"profundidade": 16}], ids=["só multipv", "só profundidade"])
 def test_trocar_so_o_multipv_ou_a_profundidade_solta_a_busca_anterior(servico, muda):
     service, fabrica, _, _ = servico
@@ -237,7 +226,6 @@ def test_trocar_so_o_multipv_ou_a_profundidade_solta_a_busca_anterior(servico, m
     assert fabrica.calls[1]["depth"] == muda.get("profundidade", PEDIDA)
 
 
-@FM2
 @pytest.mark.parametrize("idade,para", [(1.25, False), (1.5, False), (1.75, True), (5.0, True)])
 def test_outro_painel_so_segura_a_busca_por_um_segundo_e_meio_desde_que_foi_visto(servico, idade, para):
     service, fabrica, relogio, _ = servico
@@ -253,7 +241,6 @@ def test_outro_painel_so_segura_a_busca_por_um_segundo_e_meio_desde_que_foi_vist
         segue(fabrica)
 
 
-@FM2
 def test_voltar_a_posicao_antes_de_o_motor_largar_cria_busca_nova_que_termina(servico):
     service, fabrica, _, cache = servico
     fabrica.segurar_parada = True
@@ -268,7 +255,6 @@ def test_voltar_a_posicao_antes_de_o_motor_largar_cria_busca_nova_que_termina(se
     wait_until(lambda: cache.rows_snapshot() == 1, timeout=20)
 
 
-@FM2
 def test_chamada_do_mesmo_painel_ainda_esperando_nao_protege_a_busca_e_volta_pending_sem_erro(servico):
     service, fabrica, _, _ = servico
     saida = {}
@@ -296,7 +282,6 @@ def encher(servico, quantos):
         pedir(service, X, f"outro-{numero}")
 
 
-@FM2
 @pytest.mark.parametrize("outros,para", [(63, True), (64, False)], ids=["64 painéis", "65 painéis"])
 def test_o_servico_guarda_no_maximo_64_paineis_e_o_mais_antigo_sai(servico, outros, para):
     service, fabrica, _, _ = servico
@@ -310,7 +295,6 @@ def test_o_servico_guarda_no_maximo_64_paineis_e_o_mais_antigo_sai(servico, outr
         segue(fabrica)
 
 
-@FM2
 def test_painel_visto_de_novo_deixa_de_ser_o_mais_antigo(servico):
     service, fabrica, relogio, _ = servico
     rodando_a(servico)
@@ -324,7 +308,6 @@ def test_painel_visto_de_novo_deixa_de_ser_o_mais_antigo(servico):
     parou(fabrica)
 
 
-@FM2
 def test_o_motor_nao_pega_um_pedido_baixo_da_fila_no_intervalo_entre_soltar_e_enfileirar(servico):
     service, fabrica, _, cache = servico
     rodando_a(servico)
@@ -343,7 +326,6 @@ def test_o_motor_nao_pega_um_pedido_baixo_da_fila_no_intervalo_entre_soltar_e_en
     assert fabrica.calls[1]["epd"] == epd(B)
 
 
-@FM2
 def test_a_anterior_e_parada_mesmo_que_o_pedido_novo_falhe(servico):
     service, fabrica, _, _ = servico
     fabrica.cair_em = {epd(B)}
@@ -361,7 +343,6 @@ def consultar(client, fen=A, **parametros):
     return client.get("/api/engine/eval", params={"fen": fen, "depth": PEDIDA, "wait_ms": 0, **parametros})
 
 
-@FM2
 @pytest.mark.parametrize(
     "painel", ["", "a" * 33, "com espaço", "a.b", "a/b", "painél"],
     ids=["vazio", "33 caracteres", "espaço", "ponto", "barra", "acento"],
@@ -373,7 +354,6 @@ def test_panel_em_formato_ruim_da_422_invalid_parameter_sem_tocar_o_motor(api, p
     assert fabrica.calls == []
 
 
-@FM2
 def test_panel_junto_de_prefetch_da_422_invalid_parameter(api):
     client, fabrica = api
     resposta = consultar(client, panel=P, prefetch="true", priority="low")
@@ -394,7 +374,6 @@ def test_panel_valido_nao_muda_o_formato_da_resposta(api, parametros):
     assert set(com.json()) == set(sem.json()) and com.json()["status"] == "pending"
 
 
-@FM2
 def test_rota_o_mesmo_panel_troca_de_posicao_e_a_anterior_para(api):
     client, fabrica = api
     assert consultar(client, panel=P).status_code == 200
@@ -412,7 +391,6 @@ def test_rota_paineis_diferentes_nao_soltam_a_busca_um_do_outro(api):
     segue(fabrica)
 
 
-@FM2
 def test_com_panel_o_pending_sem_linhas_pede_nova_consulta_em_250_ms(api):
     client, _ = api
     corpo = consultar(client, panel=P).json()
@@ -420,7 +398,6 @@ def test_com_panel_o_pending_sem_linhas_pede_nova_consulta_em_250_ms(api):
     assert consultar(client, fen=B).json()["retry_after_ms"] == 500
 
 
-@FM2
 def test_panel_e_parametro_opcional_no_openapi_e_esta_na_tabela_do_contrato(api):
     client, _ = api
     parametros = {item["name"]: item for item in client.get("/openapi.json").json()["paths"]["/api/engine/eval"]["get"]["parameters"]}
@@ -432,7 +409,6 @@ def motor_real():
     return StockfishEngine(STOCKFISH_BIN, 12)
 
 
-@FM2
 @COM_STOCKFISH
 def test_aceite_cinco_posicoes_a_300_ms_no_mesmo_painel_a_primeira_linha_da_ultima_em_ate_1500_ms(tmp_path):
     carga = os.getloadavg()[0]
