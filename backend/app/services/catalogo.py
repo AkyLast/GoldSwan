@@ -1,5 +1,6 @@
 import random
 from bisect import bisect_left
+from collections import Counter
 from collections.abc import Iterable
 from datetime import date, datetime
 from itertools import pairwise
@@ -9,9 +10,19 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from app.db.models import LichessImport, LichessPuzzle, Puzzle, TrainingProgress
-from app.schemas import Catalog, CatalogStats, CatalogThemeItem, MissedTheme, PuzzleRating, RunPuzzle
+from app.db.models import Game, LichessImport, LichessPuzzle, Puzzle, TrainingProgress
+from app.schemas import (
+    Catalog,
+    CatalogStats,
+    CatalogThemeItem,
+    MissedTheme,
+    OpeningCatalog,
+    OpeningCatalogItem,
+    PuzzleRating,
+    RunPuzzle,
+)
 from app.services.classificador import game_phase
+from app.services.lichess_aberturas import OpeningFamilies
 from app.services.lichess_importacao import is_mate_tag
 from app.services.lichess_temas import CATALOG_THEMES, GROUP_OF
 from app.services.rating import (
@@ -89,12 +100,47 @@ def build_catalog(session: Session, username: str, recent: list[MissedTheme]) ->
     )
 
 
+def build_openings(session: Session, username: str, families: OpeningFamilies) -> OpeningCatalog:
+    imported_at = session.scalar(select(LichessImport.imported_at).order_by(LichessImport.id.desc()).limit(1))
+    by_opening = (
+        select(LichessPuzzle.opening, func.count())
+        .where(LichessPuzzle.opening.is_not(None))
+        .group_by(LichessPuzzle.opening)
+    )
+    totals, solved, games = Counter(), Counter(), Counter()
+    for opening, count in session.execute(by_opening):
+        totals[families.of_opening(opening)] += count
+    solved_ids = copies_of(username, TrainingProgress.hits > 0)
+    for opening, count in session.execute(by_opening.where(LichessPuzzle.lichess_id.in_(solved_ids))):
+        solved[families.of_opening(opening)] += count
+    by_family = select(Game.opening_family, func.count()).where(Game.username == username.lower())
+    games.update(dict(session.execute(by_family.group_by(Game.opening_family)).all()))
+    return OpeningCatalog(
+        available=bool(totals),
+        imported_at=imported_at,
+        openings=[
+            OpeningCatalogItem(family=family, total=totals[family], solved=solved[family], games=games[family])
+            for family in sorted(totals, key=lambda name: (-games[name], -totals[name], name))
+        ],
+    )
+
+
 def choose_puzzle(session: Session, username: str, theme: str) -> LichessPuzzle | None:
+    return choose_where(session, username, LichessPuzzle.catalog_theme == theme)
+
+
+def choose_opening_puzzle(
+    session: Session, username: str, family: str, families: OpeningFamilies
+) -> LichessPuzzle | None:
+    openings = session.scalars(select(LichessPuzzle.opening).where(LichessPuzzle.opening.is_not(None)).distinct())
+    wanted = [opening for opening in openings if families.of_opening(opening) == family]
+    return choose_where(session, username, LichessPuzzle.opening.in_(wanted)) if wanted else None
+
+
+def choose_where(session: Session, username: str, condition) -> LichessPuzzle | None:
     rating = current_rating(load_catalog_attempts(session, username)) or BASE_RATING
     for skipped in (copies_of(username), copies_of(username, TrainingProgress.hits > 0)):
-        fresh = select(LichessPuzzle).where(
-            LichessPuzzle.catalog_theme == theme, LichessPuzzle.lichess_id.not_in(skipped)
-        )
+        fresh = select(LichessPuzzle).where(condition, LichessPuzzle.lichess_id.not_in(skipped))
         for window in RATING_WINDOWS:
             query = fresh if window is None else fresh.where(LichessPuzzle.rating.between(rating - window, rating + window))
             found = session.scalar(query.order_by(func.random()).limit(1))

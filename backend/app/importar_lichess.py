@@ -26,6 +26,13 @@ def positive(text: str) -> int:
     return number
 
 
+def not_negative(text: str) -> int:
+    number = int(text)
+    if number < 0:
+        raise argparse.ArgumentTypeError("deve ser 0 ou mais")
+    return number
+
+
 def rating_range(text: str) -> tuple[int, int]:
     match = re.fullmatch(r"(\d{1,4})-(\d{1,4})", text)
     if not match or int(match[1]) > int(match[2]):
@@ -39,6 +46,7 @@ def read_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("arquivo", help=".csv.zst, .csv ou - (entrada padrão)")
     parser.add_argument("--sha256", help="recusa o arquivo se o SHA-256 dele for outro")
     parser.add_argument("--por-tema", type=positive, default=default.per_theme)
+    parser.add_argument("--por-abertura", type=not_negative, default=default.per_opening)
     parser.add_argument("--rating", type=rating_range, default=(default.rating_min, default.rating_max))
     parser.add_argument("--popularidade-min", type=int, default=default.min_popularity)
     parser.add_argument("--partidas-min", type=int, default=default.min_plays)
@@ -63,9 +71,11 @@ def summary(selection: Selection) -> str:
     short = [f"{theme} {counts[theme]}" for theme in CATALOG_THEMES if counts[theme] < selection.params.per_theme]
     lines = [
         f"{selection.rows} linhas lidas, {selection.eligible} passaram nos filtros.",
-        f"{len(selection.chosen)} puzzles escolhidos em {len(counts)} temas"
+        f"{counts.total()} puzzles escolhidos em {len(counts)} temas"
         f" ({selection.bad_rows} linhas ruins, {selection.invalid} puzzles inválidos).",
     ]
+    if selection.params.per_opening:
+        lines.append(f"Mais {selection.opening_extras} puzzles para a cota de {selection.params.per_opening} por abertura.")
     if short:
         lines.append(f"Temas abaixo da cota: {', '.join(short)}.")
     return "\n".join(lines)
@@ -74,7 +84,7 @@ def summary(selection: Selection) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = read_arguments(argv)
     params = ImportParams(
-        per_theme=args.por_tema, rating_min=args.rating[0], rating_max=args.rating[1],
+        per_theme=args.por_tema, per_opening=args.por_abertura, rating_min=args.rating[0], rating_max=args.rating[1],
         min_popularity=args.popularidade_min, min_plays=args.partidas_min, max_deviation=args.desvio_max,
         seed=args.semente,
     )

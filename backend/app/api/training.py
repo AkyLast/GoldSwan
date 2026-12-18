@@ -10,6 +10,8 @@ from app.schemas import (
     CatalogPuzzleRequest,
     CatalogTheme,
     Journey,
+    OpeningCatalog,
+    OpeningPuzzleRequest,
     PuzzleDetail,
     Queue,
     QueueCounts,
@@ -23,6 +25,8 @@ from app.schemas import (
 )
 from app.services.catalogo import (
     build_catalog,
+    build_openings,
+    choose_opening_puzzle,
     choose_puzzle,
     copy_puzzle,
     daily_catalog_row,
@@ -31,6 +35,7 @@ from app.services.catalogo import (
     run_puzzles,
 )
 from app.services.estatisticas import Filters
+from app.services.lichess_aberturas import OpeningFamilies
 from app.services.recordes import register_run
 from app.services.treino import (
     build_items,
@@ -164,6 +169,32 @@ def catalog_puzzle(
     source = choose_puzzle(session, username, theme)
     if source is None:
         raise ApiError(404, "catalog_empty", "Não há puzzle sem resolver neste tema.")
+    puzzle = copy_puzzle(session, username, source, now.replace(tzinfo=None))
+    session.commit()
+    return detail_of(session, puzzle, username, theory, generation, today)
+
+
+@router.get("/openings")
+def openings(username: UsernameDep, session: SessionDep, theory: TheoryDep) -> OpeningCatalog:
+    return build_openings(session, username, OpeningFamilies(theory))
+
+
+@router.post("/openings/puzzle")
+def opening_puzzle(
+    body: OpeningPuzzleRequest,
+    username: UsernameDep,
+    session: SessionDep,
+    theory: TheoryDep,
+    generation: GenerationDep,
+    clock: ClockDep,
+) -> PuzzleDetail:
+    now = clock()
+    today = resolve_today(now, body.today)
+    if not has_catalog(session):
+        raise ApiError(409, "catalog_not_imported", NOT_IMPORTED)
+    source = choose_opening_puzzle(session, username, body.family, OpeningFamilies(theory))
+    if source is None:
+        raise ApiError(404, "catalog_empty", "Não há puzzle sem resolver nesta abertura.")
     puzzle = copy_puzzle(session, username, source, now.replace(tzinfo=None))
     session.commit()
     return detail_of(session, puzzle, username, theory, generation, today)

@@ -16,6 +16,8 @@ from sqlalchemy import delete, insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import LichessImport, LichessPuzzle
+from app.services.aberturas import get_theory
+from app.services.lichess_aberturas import OpeningFamilies
 from app.services.lichess_temas import CATALOG_THEMES
 
 HEADER = [
@@ -43,6 +45,7 @@ class ImportProblem(Exception):
 @dataclass(frozen=True)
 class ImportParams:
     per_theme: int = 500
+    per_opening: int = 100
     rating_min: int = 600
     rating_max: int = 2599
     min_popularity: int = 90
@@ -79,7 +82,11 @@ class Selection:
 
     @property
     def per_theme(self) -> Counter:
-        return Counter(row["catalog_theme"] for row in self.chosen)
+        return Counter(row["catalog_theme"] for row in self.chosen if row["catalog_theme"])
+
+    @property
+    def opening_extras(self) -> int:
+        return sum(not row["catalog_theme"] for row in self.chosen)
 
 
 class HashingReader:
@@ -258,10 +265,13 @@ def validate(candidate: Candidate) -> dict | None:
     }
 
 
-def pick_theme(theme: str, sample: Sample, params: ImportParams, taken: set[str], selection: Selection) -> None:
+def pick(
+    group: str, wanted_total: int, sample: Sample, params: ImportParams, taken: set[str], selection: Selection,
+    catalog_theme: str,
+) -> None:
     buckets = range(params.buckets)
-    share, extra = divmod(params.per_theme, params.buckets)
-    pools = [sample.ordered(theme, bucket) for bucket in buckets]
+    share, extra = divmod(wanted_total, params.buckets)
+    pools = [sample.ordered(group, bucket) for bucket in buckets]
 
     def take(bucket: int, wanted: int) -> int:
         got = 0
@@ -273,7 +283,7 @@ def pick_theme(theme: str, sample: Sample, params: ImportParams, taken: set[str]
             if row is None:
                 selection.invalid += 1
                 continue
-            selection.chosen.append({**row, "catalog_theme": theme})
+            selection.chosen.append({**row, "catalog_theme": catalog_theme})
             got += 1
         return got
 
@@ -288,11 +298,21 @@ def pick_theme(theme: str, sample: Sample, params: ImportParams, taken: set[str]
                     missing[bucket] -= take(neighbor, missing[bucket])
 
 
+def complete_openings(
+    sample: Sample, families: OpeningFamilies, params: ImportParams, taken: set[str], selection: Selection
+) -> None:
+    covered = Counter(families.of_opening(row["opening"]) for row in selection.chosen if row["opening"])
+    for family in sorted(sample.totals):
+        pick(family, max(params.per_opening - covered[family], 0), sample, params, taken, selection, "")
+
+
 def select_puzzles(stream: BinaryIO, params: ImportParams) -> Selection:
     reader = HashingReader(stream)
     rows = csv_rows(reader)
     selection = Selection(params)
     sample = Sample(params.per_theme)
+    openings = Sample(params.per_opening)
+    families = OpeningFamilies(get_theory())
     themes_wanted = set(CATALOG_THEMES)
     try:
         if next(rows, None) != HEADER:
@@ -307,19 +327,23 @@ def select_puzzles(stream: BinaryIO, params: ImportParams) -> Selection:
             if candidate is None:
                 continue
             themes = themes_wanted.intersection(candidate.tags.split())
-            if not themes:
+            opening = opening_tags(candidate.opening) if params.per_opening else None
+            if not themes and not opening:
                 continue
             selection.eligible += 1
             key = draw_key(params.seed, candidate.lichess_id)
             bucket = (candidate.rating - params.rating_min) // BUCKET_WIDTH
             for theme in themes:
                 sample.add(theme, bucket, key, candidate)
+            if opening:
+                openings.add(families.of_opening(opening), bucket, key, candidate)
     except csv.Error:
         raise ImportProblem("o arquivo não é um CSV válido") from None
     selection.sha256 = reader.hash.hexdigest()
     taken: set[str] = set()
     for theme in sorted(CATALOG_THEMES, key=lambda name: (sample.totals[name], name)):
-        pick_theme(theme, sample, params, taken, selection)
+        pick(theme, params.per_theme, sample, params, taken, selection, theme)
+    complete_openings(openings, families, params, taken, selection)
     return selection
 
 

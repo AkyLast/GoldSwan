@@ -224,6 +224,7 @@ pasta e importe uma parte dele, dentro de `backend/`:
 ```bash
 uv run python -m app.importar_lichess CAMINHO        # .csv.zst, .csv ou - (entrada padrão)
 uv run python -m app.importar_lichess CAMINHO --ensaio   # só conta, sem abrir o banco
+uv run python -m app.importar_lichess CAMINHO --por-abertura 100   # cota por família de abertura (0 desliga)
 ```
 
 No Docker: `docker compose run --rm -v "/pasta:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst`.

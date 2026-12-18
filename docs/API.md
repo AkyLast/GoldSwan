@@ -1972,6 +1972,48 @@ que você ainda não acertou.
 **Erros:** `404 catalog_empty` (tema sem puzzle não resolvido), `409 catalog_not_imported`,
 `409 user_not_configured`, `422 invalid_parameter` (tema fora dos 42, `today` inválido).
 
+## GET /api/training/openings
+
+As aberturas que têm puzzle no catálogo, com o seu desempenho e quantas partidas suas são de cada uma.
+
+```json
+{
+  "available": true,
+  "imported_at": "2026-12-09T12:00:00",
+  "openings": [ { "family": "Sicilian Defense", "total": 700, "solved": 2, "games": 31 } ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `available` | `false` sem puzzle com abertura no catálogo; aí `openings` é `[]` |
+| `openings[].family` | família da abertura, com o mesmo nome das outras rotas (`opening_family`); é o valor a mandar no próximo puzzle |
+| `openings[].total`, `solved` | puzzles do catálogo nessa abertura e quantos deles você acertou |
+| `openings[].games` | suas partidas dessa família, das duas cores e de qualquer ritmo |
+
+Ordem: mais partidas suas primeiro, depois mais puzzles, depois o nome. Só aparece abertura com `total` > 0.
+
+A família do puzzle sai da primeira tag de abertura do Lichess, casada com o nome do app ignorando maiúsculas,
+acentos, apóstrofos, hífens e sublinhados (`Queens_Pawn_Game` = `Queen's Pawn Game`). Como no resto do app,
+London System, Colle System e Torre Attack são famílias próprias mesmo quando o Lichess as registra dentro de
+Queen's Pawn Game ou Indian Defense. `Russian_Game` vira `Petrov's Defense`, `Englund_Gambit_Complex` vira
+`Englund Gambit`, `Giuoco_Piano` vira `Italian Game`, e o sufixo `_with_...` é ignorado.
+
+Não casam: famílias do app sem puzzle no arquivo (Amsterdam Attack, Basque Opening, Dresden Opening, Formation,
+Queen's Pawn Mengarini Attack, Zaire Defense) e tags raras do Lichess sem família no app (Gedults Opening, Kings
+Pawn, Guatemala Defense, Crab Opening, Bronstein Gambit, System), que aparecem com o nome do Lichess e `games` 0.
+
+**Erros:** `409 user_not_configured`.
+
+## POST /api/training/openings/puzzle
+
+Próximo puzzle de uma abertura. Corpo: `{ "family": "Sicilian Defense", "today": "AAAA-MM-DD" }` (`today`
+opcional). Mesma resposta e mesmo critério de escolha de `POST /api/training/catalog/{theme}/puzzle`; o puzzle é
+do catálogo (`kind: "lichess"`), com as mesmas rotas de dica e tentativa, a mesma revisão e o mesmo rating.
+
+**Erros:** `404 catalog_empty` (abertura desconhecida ou sem puzzle não resolvido), `409 catalog_not_imported`,
+`409 user_not_configured`, `422 invalid_parameter` (`family` ausente, vazia ou longa demais, `today` inválido).
+
 ## GET /api/training/queue
 
 A fila "devidos hoje". Query: `limit` (1 a 100, padrão 20) e `today`.

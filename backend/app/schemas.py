@@ -1494,6 +1494,23 @@ class CatalogPuzzleRequest(BaseModel):
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class OpeningCatalogItem(BaseModel):
+    family: str
+    total: int
+    solved: int
+    games: int
+
+
+class OpeningCatalog(BaseModel):
+    available: bool
+    imported_at: datetime | None
+    openings: list[OpeningCatalogItem]
+
+
+class OpeningPuzzleRequest(CatalogPuzzleRequest):
+    family: str = Field(min_length=1, max_length=100)
+
+
 class RunPuzzle(BaseModel):
     lichess_id: str
     fen: str
