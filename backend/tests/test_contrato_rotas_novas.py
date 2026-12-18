@@ -35,7 +35,7 @@ ROTAS = {
         "blocos": [
             ("## GET /api/puzzles", 0, None), (ITEM_PUZZLE, 0, "items[]"), (ITEM_PUZZLE, 1, "items[].progress"),
         ],
-        "anulaveis": {"generation.error"} | {f"items[].{campo}" for campo in CLASSES_DO_PUZZLE},
+        "anulaveis": {"generation.error", "items[].tags"} | {f"items[].{campo}" for campo in CLASSES_DO_PUZZLE},
     },
     ("get", "/api/puzzles/{puzzle_id}"): {
         "blocos": [
@@ -43,7 +43,7 @@ ROTAS = {
         ],
         "anulaveis": {
             "engine", "game", "game.opponent_rating", "game.user_rating", "generation.error", "rating.current",
-            "rating.gain", "rating.loss",
+            "rating.gain", "rating.loss", "puzzle.tags",
         } | {f"puzzle.{campo}" for campo in CLASSES_DO_PUZZLE},
     },
     ("get", "/api/puzzles/{puzzle_id}/hint"): {
@@ -66,6 +66,10 @@ ROTAS = {
     ("get", "/api/training/map"): {
         "blocos": [("## GET /api/training/map", 0, None)],
         "anulaveis": {"generation.error", "trails[].avg_loss"},
+    },
+    ("get", "/api/training/catalog"): {
+        "blocos": [("## GET /api/training/catalog", 0, None)],
+        "anulaveis": {"imported_at", "stats.accuracy", "stats.rating"},
     },
     ("delete", "/api/engine/cache"): {
         "blocos": [("## DELETE /api/engine/cache", 0, None)],

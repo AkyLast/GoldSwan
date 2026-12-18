@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
+from app.services.lichess_temas import CATALOG_THEMES
+
 Color = Literal["white", "black"]
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
 GroupBy = Literal["family", "variation"]
@@ -835,7 +837,8 @@ class DeviationList(IndexResponse):
 Phase = Literal["opening", "middlegame", "endgame"]
 Theme = Literal["mate", "fork", "skewer", "pin", "hanging", "other"]
 Difficulty = Literal["easy", "medium", "hard"]
-PuzzleKind = Literal["own_mistake"]
+PuzzleKind = Literal["own_mistake", "lichess"]
+OwnPuzzleKind = Literal["own_mistake"]
 Day = date  # apelido: um campo chamado "date" não pode ter o tipo "date" na mesma classe
 PuzzleState = Literal["new", "learning", "reviewing", "mastered"]
 
@@ -884,6 +887,7 @@ class PuzzleItem(BaseModel):
     progress: PuzzleProgress | None
     difficulty: Difficulty
     rating: int
+    tags: list[str] | None
 
 
 class PuzzleList(BaseModel):
@@ -1432,3 +1436,33 @@ class BotMove(BaseModel):
 
 class EngineCacheRemoved(BaseModel):
     removed: int
+
+
+CatalogTheme = Literal[CATALOG_THEMES]
+CatalogGroup = Literal["tactics", "mates", "middlegame", "endgames"]
+
+
+class CatalogThemeItem(BaseModel):
+    theme: CatalogTheme
+    group: CatalogGroup
+    total: int
+    solved: int
+    missed_recent: int
+
+
+class CatalogStats(BaseModel):
+    rating: int | None
+    attempts: int
+    solved: int
+    accuracy: float | None
+
+
+class Catalog(BaseModel):
+    available: bool
+    imported_at: datetime | None
+    stats: CatalogStats
+    themes: list[CatalogThemeItem]
+
+
+class CatalogPuzzleRequest(BaseModel):
+    today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")

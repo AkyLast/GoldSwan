@@ -1732,13 +1732,15 @@ servidor valida o lance, o que mantém o "primeira tentativa" confiável e a reg
   "locked": false,
   "progress": null,
   "difficulty": "easy",
-  "rating": 1062
+  "rating": 1062,
+  "tags": null
 }
 ```
 
 | Campo | Significado |
 |---|---|
-| `kind` | tipo do puzzle; hoje sempre `own_mistake` |
+| `kind` | `own_mistake` (seu erro) ou `lichess` (catálogo, ver "Catálogo do Lichess") |
+| `tags` | só no `lichess`: tags do arquivo do Lichess; `null` nos seus puzzles |
 | `fen`, `color` | posição antes do erro; `color` é quem joga (o usuário): orienta o tabuleiro |
 | `last_move` | lance do adversário que levou à posição, para destacar; `null` se não houver (usuário de brancas no lance 1) |
 | `phase` | `opening`, `middlegame` ou `endgame` |
@@ -1882,7 +1884,7 @@ Quem desiste (`give_up`) recebe a solução, `correct: false`, `gave_up: true`, 
 
 | Campo | Significado |
 |---|---|
-| `correct` | `move` é igual a `solution` |
+| `correct` | `move` é igual a `solution`; no `lichess`, outro lance que também dá mate vale quando a solução dá mate |
 | `counted` | `true` se esta foi a primeira tentativa do dia do puzzle e mexeu na caixa |
 | `solution`, `line` | só em acerto ou `give_up`; `line` começa pela solução (variação principal do motor) |
 | `mistake` | o lance que o usuário jogou na partida (só junto da solução) |
@@ -1890,6 +1892,64 @@ Quem desiste (`give_up`) recebe a solução, `correct: false`, `gave_up: true`, 
 
 **Erros:** `404 puzzle_not_found`, `409 user_not_configured`, `422 illegal_move` (lance ilegal na posição),
 `422 invalid_parameter` (UCI malformado, corpo errado, `today` inválido).
+
+## Catálogo do Lichess
+
+Puzzles de terceiros (arquivo CC0 de `database.lichess.org`), importados à mão com
+`python -m app.importar_lichess` (ver `backend/README.md`). Sem importação, o resto do app funciona igual.
+
+Um puzzle do catálogo só vira puzzle do app quando é servido: ele é copiado para os puzzles do usuário com
+`kind: "lichess"`, e daí em diante `GET /api/puzzles/{id}`, `/hint` e `/attempts` valem para ele. No item:
+`game_id`, `ply`, `loss`, `classification` e `opening` são `null`; `fen` é a posição **depois** do lance do
+adversário e `last_move` é esse lance; `rating` é o rating do puzzle no Lichess; `theme` é um dos 6 temas do app
+(mate, garfo, espeto, cravada, peça pendurada, outro) derivado das tags; `difficulty` sai do rating (`easy` abaixo
+de 1200, `hard` de 1800 para cima, `medium` no meio); `locked` é sempre `false`. No detalhe, `game` e `engine`
+são `null`. Lista (`GET /api/puzzles`), mapa e trilhas continuam só com os seus erros.
+
+**Tentativa em vários lances (fase LI-3, ainda não implementada).** Hoje o `POST .../attempts` julga só o 1º
+lance da solução. A LI-3 acrescenta, sem tirar nada: para `kind: "lichess"`, o corpo leva `moves` (lista UCI
+com os lances do usuário até agora, no máximo 20) no lugar de `move`; a resposta ganha `finished` (acabou) e
+`reply` (lance do adversário a tocar, `{uci, san}` ou `null`). Acerto parcial não grava; uma tentativa é gravada
+quando o puzzle termina ou no primeiro erro. `GET .../hint?done=N` (lances já acertados) dá a dica do passo.
+Nos seus puzzles nada muda.
+
+## GET /api/training/catalog
+
+Os 42 temas com a contagem do catálogo e o seu desempenho nele.
+
+```json
+{
+  "available": true,
+  "imported_at": "2026-12-09T12:00:00",
+  "stats": { "rating": 1216, "attempts": 3, "solved": 2, "accuracy": 0.6667 },
+  "themes": [ { "theme": "fork", "group": "tactics", "total": 500, "solved": 2, "missed_recent": 4 } ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `available` | `false` sem catálogo importado; aí `themes` é `[]` |
+| `stats.rating` | rating de táticas do catálogo: mesma fórmula dos seus puzzles, começando em 1200, contra o rating de cada puzzle; número **separado** do rating dos seus erros; `null` sem tentativa contada |
+| `stats.attempts`, `accuracy` | tentativas contadas no catálogo e fração de acertos (`null` sem tentativa) |
+| `stats.solved` | puzzles distintos do catálogo que você já acertou |
+| `themes[].theme` | tag do Lichess (os 42 temas, na ordem fixa dos grupos); nome, descrição e diagrama são do front |
+| `themes[].group` | `tactics`, `mates`, `middlegame` ou `endgames` |
+| `themes[].total`, `solved` | puzzles importados no tema e quantos deles você acertou (`solved` ≤ `total`) |
+| `themes[].missed_recent` | quantas vezes você deixou passar o tema nas últimas 20 partidas, pelo mapa dos 6 temas do app (todos os temas de mate mostram o número de `mate`; `fork`, `pin`, `skewer` e `hangingPiece` o seu; os demais, 0) |
+
+**Erros:** `409 user_not_configured`.
+
+## POST /api/training/catalog/{theme}/puzzle
+
+Escolhe o próximo puzzle do tema e devolve o detalhe dele (mesma resposta de `GET /api/puzzles/{id}`, sem a
+solução). Corpo opcional: `{ "today": "AAAA-MM-DD" }`.
+
+Escolha: entre os puzzles do tema que você ainda não tentou, sorteia um com rating a até 100 pontos do seu rating
+de táticas, depois 200, depois 400, depois qualquer um. Acabados os não tentados, repete o critério entre os
+que você ainda não acertou.
+
+**Erros:** `404 catalog_empty` (tema sem puzzle não resolvido), `409 catalog_not_imported`,
+`409 user_not_configured`, `422 invalid_parameter` (tema fora dos 42, `today` inválido).
 
 ## GET /api/training/queue
 

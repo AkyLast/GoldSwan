@@ -2,8 +2,22 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
 
-from app.api.deps import GenerationDep, SessionDep, TheoryDep, TodayDep, UsernameDep
-from app.schemas import Journey, Queue, QueueCounts, TrainingMap, TrainingStats, TrainingThemes
+from app.api.deps import ClockDep, GenerationDep, SessionDep, TheoryDep, TodayDep, UsernameDep, resolve_today
+from app.api.errors import ApiError
+from app.api.puzzles import detail_of
+from app.schemas import (
+    Catalog,
+    CatalogPuzzleRequest,
+    CatalogTheme,
+    Journey,
+    PuzzleDetail,
+    Queue,
+    QueueCounts,
+    TrainingMap,
+    TrainingStats,
+    TrainingThemes,
+)
+from app.services.catalogo import build_catalog, choose_puzzle, copy_puzzle, has_catalog
 from app.services.estatisticas import Filters
 from app.services.treino import (
     build_items,
@@ -58,10 +72,14 @@ def journey(username: UsernameDep, session: SessionDep, today: TodayDep) -> Jour
     return build_journey(session, username, today)
 
 
+def recent_misses(request: Request, username: str, session: SessionDep) -> list:
+    cache = request.app.state.diagnosis_cache
+    return cache.get(session, Filters(username), RECENT_GAMES, None, None).missed_themes
+
+
 @router.get("/themes")
 def themes(request: Request, username: UsernameDep, session: SessionDep) -> TrainingThemes:
-    cache = request.app.state.diagnosis_cache
-    recent = cache.get(session, Filters(username), RECENT_GAMES, None, None).missed_themes
+    recent = recent_misses(request, username, session)
     return build_themes(session, username, load_overview(session, username), recent, RECENT_GAMES)
 
 
@@ -74,3 +92,30 @@ def stats(
     days: Annotated[int, Query(ge=1, le=365)] = 30,
 ) -> TrainingStats:
     return build_stats(session, username, today, days, generation)
+
+
+@router.get("/catalog")
+def catalog(request: Request, username: UsernameDep, session: SessionDep) -> Catalog:
+    return build_catalog(session, username, recent_misses(request, username, session))
+
+
+@router.post("/catalog/{theme}/puzzle")
+def catalog_puzzle(
+    theme: CatalogTheme,
+    username: UsernameDep,
+    session: SessionDep,
+    theory: TheoryDep,
+    generation: GenerationDep,
+    clock: ClockDep,
+    body: CatalogPuzzleRequest | None = None,
+) -> PuzzleDetail:
+    now = clock()
+    today = resolve_today(now, body.today if body else None)
+    if not has_catalog(session):
+        raise ApiError(409, "catalog_not_imported", "Importe a base de puzzles do Lichess (python -m app.importar_lichess).")
+    source = choose_puzzle(session, username, theme)
+    if source is None:
+        raise ApiError(404, "catalog_empty", "Não há puzzle sem resolver neste tema.")
+    puzzle = copy_puzzle(session, username, source, now.replace(tzinfo=None))
+    session.commit()
+    return detail_of(session, puzzle, username, theory, generation, today)

@@ -138,7 +138,7 @@ def test_item_tem_todos_os_campos_e_nunca_a_solucao(tmp_path):
     assert listed == detail["puzzle"]
     assert listed == {
         "id": puzzle_id, "kind": "own_mistake", "game_id": game_id, "ply": 6, "move_number": 3,
-        "fen": MATE_FEN, "epd": " ".join(MATE_FEN.split()[:4]), "color": "black",
+        "fen": MATE_FEN, "epd": " ".join(MATE_FEN.split()[:4]), "color": "black", "tags": None,
         "last_move": {"uci": "d1h5", "san": "Qh5"}, "phase": "opening", "theme": "mate",
         "loss": 52.7, "classification": "blunder",
         "opening": {

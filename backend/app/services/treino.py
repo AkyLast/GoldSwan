@@ -359,6 +359,7 @@ def build_items(
                 progress=progress_of(row),
                 difficulty=row.difficulty,
                 rating=row.rating,
+                tags=puzzle.tags.split() if puzzle.tags else None,
             )
         )
     return items
@@ -402,6 +403,22 @@ def parse_move(puzzle: Puzzle, text: str) -> tuple[chess.Board, chess.Move]:
     return board, move
 
 
+def gives_mate(board: chess.Board, move: chess.Move) -> bool:
+    after = board.copy(stack=False)
+    after.push(move)
+    return after.is_checkmate()
+
+
+def accepts(puzzle: Puzzle, board: chess.Board, move: chess.Move) -> bool:
+    if move.uci() == puzzle.solution_uci:
+        return True
+    return (
+        puzzle.kind == "lichess"
+        and gives_mate(board, move)
+        and gives_mate(board, chess.Move.from_uci(puzzle.solution_uci))
+    )
+
+
 def san_line(fen: str, ucis: list[str]) -> list[MoveRef]:
     board = chess.Board(fen)
     line = []
@@ -426,7 +443,7 @@ def register_attempt(
     `move` None = "ver solução" (conta como erro). Quem chama faz o commit.
     """
     board = chess.Board(puzzle.fen)
-    correct = move is not None and move.uci() == puzzle.solution_uci
+    correct = move is not None and accepts(puzzle, board, move)
     result = "gave_up" if move is None else "wrong" if not correct else "hinted" if hinted else "correct"
     hit = result == "correct"
 

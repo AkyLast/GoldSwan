@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 import chess
@@ -22,13 +23,16 @@ from app.schemas import (
     Phase,
     PuzzleAttemptResult,
     PuzzleDetail,
+    PuzzleGeneration,
     PuzzleHint,
-    PuzzleKind,
+    OwnPuzzleKind,
     PuzzleList,
     PuzzleState,
     Theme,
     Thresholds,
 )
+from app.services.catalogo import KIND as CATALOG_KIND, catalog_rating, catalog_row
+from app.services.aberturas import Theory
 from app.services.classificador import THRESHOLDS
 from app.services.treino import (
     IllegalMove,
@@ -54,6 +58,14 @@ Sort = Annotated[str, Query(pattern="^(loss|recent|due)$")]
 
 def find_puzzle(session: SessionDep, puzzle_id: int, username: str) -> Puzzle:
     """Só puzzle pronto e de partida do usuário; descartado ou alheio responde como inexistente."""
+    copy = session.scalar(
+        select(Puzzle).where(
+            Puzzle.id == puzzle_id, Puzzle.status == "ready", Puzzle.kind == CATALOG_KIND,
+            Puzzle.owner == username.lower(),
+        )
+    )
+    if copy is not None:
+        return copy
     puzzle = session.scalar(
         select(Puzzle)
         .join(Game, Game.id == Puzzle.game_id)
@@ -81,7 +93,7 @@ def puzzles(
     due: bool | None = None,
     locked: bool | None = None,
     game_id: Annotated[int | None, Query(le=MAX_ID)] = None,
-    kind: PuzzleKind | None = None,
+    kind: OwnPuzzleKind | None = None,
     family: Annotated[str | None, Query(max_length=100)] = None,
     epd: Annotated[str | None, Query(max_length=100)] = None,
     difficulty: Difficulty | None = None,
@@ -111,11 +123,27 @@ def puzzle_detail(
     today: TodayDep,
 ) -> PuzzleDetail:
     puzzle = find_puzzle(session, puzzle_id, username)
-    single = load_single(session, username, puzzle.id)  # sem carregar os outros puzzles
-    if single is None:
-        raise ApiError(404, "puzzle_not_found", "Puzzle não encontrado.")
-    row, locked = single
-    game = session.get(Game, puzzle.game_id) if puzzle.game_id is not None else None
+    return detail_of(session, puzzle, username, theory, generation, today)
+
+
+def detail_of(
+    session: SessionDep,
+    puzzle: Puzzle,
+    username: str,
+    theory: Theory,
+    generation: PuzzleGeneration,
+    today: date,
+) -> PuzzleDetail:
+    if puzzle.kind == CATALOG_KIND:
+        row, locked, game = catalog_row(session, puzzle), False, None
+        rating = catalog_rating(session, username, row, today)
+    else:
+        single = load_single(session, username, puzzle.id)  # sem carregar os outros puzzles
+        if single is None:
+            raise ApiError(404, "puzzle_not_found", "Puzzle não encontrado.")
+        row, locked = single
+        game = session.get(Game, puzzle.game_id) if puzzle.game_id is not None else None
+        rating = puzzle_rating(session, username, row, game, today)
     has_engine = puzzle.engine_version is not None and puzzle.depth is not None
     return PuzzleDetail(
         generation=generation,
@@ -124,7 +152,7 @@ def puzzle_detail(
         puzzle=build_items(session, [row], {row.id} if locked else set(), theory)[0],
         game=puzzle_game(game) if game else None,
         engine={"version": puzzle.engine_version, "depth": puzzle.depth} if has_engine else None,
-        rating=puzzle_rating(session, username, row, game, today),
+        rating=rating,
     )
 
 
