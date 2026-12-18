@@ -686,7 +686,10 @@ def daily_puzzle(session: Session, username: str, today: date) -> DailyPuzzle:
         counts[row.theme] = counts.get(row.theme, 0) + 1
     theme = min(counts, key=lambda name: (name == "other", -counts[name], name))
     pool = sorted((row for row in rows if row.theme == theme), key=lambda row: row.id)
-    chosen = pool[today.toordinal() % len(pool)]
+    return daily_of(session, pool[today.toordinal() % len(pool)], today)
+
+
+def daily_of(session: Session, chosen: PuzzleRow, today: date) -> DailyPuzzle:
     done = session.scalar(
         select(func.count())
         .select_from(PuzzleAttempt)

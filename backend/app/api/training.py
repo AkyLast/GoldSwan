@@ -25,6 +25,7 @@ from app.services.catalogo import (
     build_catalog,
     choose_puzzle,
     copy_puzzle,
+    daily_catalog_row,
     has_catalog,
     review_rows,
     run_puzzles,
@@ -39,6 +40,7 @@ from app.services.treino import (
     build_stats,
     build_themes,
     coverage_of,
+    daily_of,
     load_overview,
 )
 
@@ -81,8 +83,14 @@ def training_map(
 
 
 @router.get("/journey")
-def journey(username: UsernameDep, session: SessionDep, today: TodayDep) -> Journey:
-    return build_journey(session, username, today)
+def journey(username: UsernameDep, session: SessionDep, today: TodayDep, clock: ClockDep) -> Journey:
+    result = build_journey(session, username, today)
+    if result.daily.puzzle_id is None:
+        row = daily_catalog_row(session, username, today, clock().replace(tzinfo=None))
+        if row is not None:
+            result.daily = daily_of(session, row, today)
+            session.commit()
+    return result
 
 
 @router.post("/runs")

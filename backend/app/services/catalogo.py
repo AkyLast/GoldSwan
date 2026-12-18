@@ -1,7 +1,7 @@
 import random
 from bisect import bisect_left
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from itertools import pairwise
 
 import chess
@@ -26,6 +26,7 @@ from app.services.treino import PuzzleRow
 RATING_WINDOWS = (100, 200, 400, None)
 EASY_BELOW = 1200
 HARD_FROM = 1800
+DAILY_STEP = 1_000_003
 RUN_LOW = 600
 RUN_HIGH = 2400
 APP_THEME_TAGS = (("fork", "fork"), ("skewer", "skewer"), ("pin", "pin"), ("hangingPiece", "hanging"))
@@ -145,6 +146,31 @@ def copy_puzzle(session: Session, username: str, source: LichessPuzzle, now: dat
     return session.scalars(
         select(Puzzle).where(Puzzle.kind == KIND, Puzzle.owner == owner, Puzzle.lichess_id == source.lichess_id)
     ).one()
+
+
+def daily_source(session: Session, today: date) -> LichessPuzzle | None:
+    medium = LichessPuzzle.rating.between(EASY_BELOW, HARD_FROM - 1)
+    for conditions in ((medium,), ()):
+        total = session.scalar(select(func.count()).select_from(LichessPuzzle).where(*conditions))
+        if total:
+            position = today.toordinal() * DAILY_STEP % total
+            query = select(LichessPuzzle).where(*conditions).order_by(LichessPuzzle.id)
+            return session.scalar(query.offset(position).limit(1))
+    return None
+
+
+def daily_catalog_row(session: Session, username: str, today: date, now: datetime) -> PuzzleRow | None:
+    source = daily_source(session, today)
+    if source is None:
+        return None
+    puzzle_id = session.scalar(
+        select(Puzzle.id).where(
+            Puzzle.kind == KIND, Puzzle.owner == username.lower(), Puzzle.lichess_id == source.lichess_id
+        )
+    )
+    if puzzle_id is None:
+        puzzle_id = copy_puzzle(session, username, source, now).id
+    return catalog_rows(session, Puzzle.id == puzzle_id)[0]
 
 
 def catalog_rows(session: Session, *conditions) -> list[PuzzleRow]:
