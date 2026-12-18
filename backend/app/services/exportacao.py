@@ -3,7 +3,7 @@ import io
 import logging
 from collections.abc import Iterator
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.db.models import Game, GameAnalysis, Move
@@ -45,17 +45,14 @@ def csv_text(rows: list) -> str:
 
 
 def csv_row(move) -> tuple:
-    return (
-        move.game_id, move.end_time.strftime("%Y-%m-%dT%H:%M:%SZ"), move.ply, move.move_number, move.color,
-        safe_text(move.san), safe_text(move.best_san), move.eval_before_cp, move.eval_before_mate,
-        move.eval_after_cp, move.eval_after_mate, move.win_chance_loss, move.phase,
-    )
+    game_id, end_time, ply, move_number, color, san, best_san, *numbers = move
+    return (game_id, end_time, ply, move_number, color, safe_text(san), safe_text(best_san), *numbers)
 
 
 def export_analyses_csv(session_factory: sessionmaker, filters: Filters) -> Iterator[str]:
     query = (
         select(
-            Move.game_id, Game.end_time, Move.ply, Move.move_number, Move.color, Move.san, Move.best_san,
+            Move.game_id, func.strftime("%Y-%m-%dT%H:%M:%SZ", Game.end_time), Move.ply, Move.move_number, Move.color, Move.san, Move.best_san,
             Move.eval_before_cp, Move.eval_before_mate, Move.eval_after_cp, Move.eval_after_mate,
             Move.win_chance_loss, Move.phase,
         )
