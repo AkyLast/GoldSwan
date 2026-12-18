@@ -3085,6 +3085,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `wait_ms` | inteiro de 0 a 5000: quanto a chamada pode esperar pela busca | 1500 |
 | `priority` | `normal` ou `low` (a barra usa `normal`; avaliar muitos lances filhos de uma vez usa `low`) | `normal` |
 | `prefetch` | booleano; marca o pedido como **pré-cálculo descartável** (a posição que o usuário provavelmente verá a seguir). **Só vale com `priority=low`**: com `normal`, `422 invalid_parameter` | `false` |
+| `panel` | texto de 1 a 32 caracteres (`A-Z`, `a-z`, `0-9`, `_`, `-`): **quem está olhando** (um por tabuleiro e por aba). Cada painel quer **uma posição por vez**; veja "Busca abandonada". Não vale com `prefetch=true` (`422 invalid_parameter`) | — |
 
 `GET /api/engine/eval?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20e3%200%201&depth=14&multipv=3`
 
@@ -3202,7 +3203,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `job.state` | `queued` (esperando um motor) ou `running` |
 | `job.queue_position` | 1 = a próxima a rodar; **`null` só quando `running`** (um pedido que não coube na fila cheia vem `queued` com a posição depois do fim) |
 | `job.waited_ms` | quanto esta chamada **realmente** esperou (milissegundos medidos no servidor; com `wait_ms=0` é perto de 0, não o valor pedido) |
-| `retry_after_ms` | quando repetir **a mesma chamada**: 250 quando há `lines`, senão 500; o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
+| `retry_after_ms` | quando repetir **a mesma chamada**: 250 quando há `lines` ou a chamada traz `panel`, senão 500; o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
 | `lines` | o **resultado parcial**: as linhas da última iteração **completa** da busca, todas da mesma profundidade (`min(multipv, lances legais)` linhas, nunca uma lista incompleta). `[]` antes da primeira iteração com profundidade 10 ou mais, e enquanto a busca está na fila |
 | `depth` | a profundidade dessa lista; `null` quando `lines` é `[]`. No mesmo trabalho só sobe, e duas respostas seguidas com o mesmo `depth` trazem as mesmas linhas |
 | `complete` | sempre `false` no `pending` |
@@ -3210,6 +3211,8 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 Só se publica profundidade de 10 até a anterior à pedida: a iteração final sai como `ready`, nunca como `pending`. Se o motor cair e a busca recomeçar, `lines` volta a `[]` e a profundidade recomeça (guarde o que já mostrou até a nova profundidade passar dela). Uma lista rasa pode trocar a ordem das linhas a cada profundidade e **não é a final**: mostre-a como provisória até o `ready`. Acerto no cache vem direto como `ready`, sem `pending`.
 
 **Busca abandonada.** Uma busca `normal` ou `high` que ninguém consulta há mais de 1,5 s (a chamada que ainda está dentro de `wait_ms` conta como consulta) para quando **outra** busca `normal` ou `high` é criada; juntar-se a uma busca que já existe nunca para ninguém. Repita a chamada no ritmo de `retry_after_ms` enquanto a posição estiver na tela. Um pedido com `prefetch=true` é parado **na hora** por qualquer busca `normal` ou `high` nova, e perde a marca se alguém pedir a mesma posição sem `prefetch`. A árvore de aberturas e qualquer pedido `low` sem `prefetch` nunca são parados por isso.
+
+**Painel (`panel`).** Sem ele, a regra de 1,5 s acima só é testada no instante em que a busca nova nasce, e a posição que o próprio tabuleiro acabou de consultar continua rodando. Com `panel`, quando o mesmo painel pede **outra** busca (posição, `depth` ou `multipv`), a anterior é solta **na hora**, mesmo que a nova venha do cache ou seja mate ou afogamento: se estiver rodando é interrompida, se estiver na fila sai dela. Ela **continua** se outro painel a consultou nos últimos 1,5 s ou se alguém a pediu sem `panel` e sem `prefetch` (a árvore de aberturas, por exemplo). Voltar a uma posição interrompida recomeça a busca. Gere o identificador uma vez por aba e mande-o em toda consulta do tabuleiro; o pré-cálculo não manda. A resposta não muda.
 
 Posição terminal (sem motor, `source: "rules"`):
 
@@ -3228,7 +3231,7 @@ servidor descartar a busca se ainda estiver na fila) ou após cerca de 60 s. Nã
 
 | HTTP | `code` | Quando |
 |---|---|---|
-| 422 | `invalid_parameter` | `fen` ausente, `depth`/`multipv`/`wait_ms` fora da faixa ou não inteiro, `priority` desconhecido, FEN com mais de 100 caracteres |
+| 422 | `invalid_parameter` | `fen` ausente, `depth`/`multipv`/`wait_ms` fora da faixa ou não inteiro, `priority` desconhecido, `prefetch` com `priority=normal`, `panel` fora do formato ou junto de `prefetch=true`, FEN com mais de 100 caracteres |
 | 422 | `invalid_fen` | a FEN não se lê, ou a posição é ilegal (falta rei, rei demais, peão na primeira ou última fileira, lado que não joga em xeque, ...). A `message` diz o motivo, em português |
 | 503 | `engine_not_found` | o Stockfish não abre (mesma mensagem da etapa 2). O app segue funcionando |
 | 503 | `engine_failed` | o motor caiu duas vezes seguidas **nesta** busca (já houve um reinício). Tentar de novo depois de ~10 s; a falha é lembrada por 10 s para o polling não martelar o motor |
