@@ -10,11 +10,11 @@ from tests.migracao_ciclo_support import contar_linhas, descer, esquema_de, revi
 from tests.puzzle_support import TODAY, MutableClock, build_app
 from tests.test_migracao_0007 import seed_previous
 
-REVISAO = "0012"
-ANTERIOR = "0011"
+REVISAO = "0013"
+ANTERIOR = "0012"
 INDICE = "ix_training_runs_username_mode"
 COLUNAS = ("id", "username", "mode", "score", "finished_on", "created_at")
-F5_TABELA = pytest.mark.xfail(strict=True, reason="F5: a tabela training_runs e a migração 0012 ainda não existem")
+F5_TABELA = pytest.mark.xfail(strict=True, reason="F5: a tabela training_runs e a migração 0013 ainda não existem")
 F5_ROTA = pytest.mark.xfail(strict=True, reason="F5: a rota POST /api/training/runs e journey.records ainda não existem")
 
 
@@ -47,7 +47,7 @@ def linhas(app):
 
 
 @F5_TABELA
-def test_migracao_0012_cria_a_tabela_e_o_indice_sem_perder_dados(tmp_path):
+def test_migracao_0013_cria_a_tabela_e_o_indice_sem_perder_dados(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, ANTERIOR)
     antes = contar_linhas(engine, ("games", "game_analyses", "moves"))
@@ -62,7 +62,7 @@ def test_migracao_0012_cria_a_tabela_e_o_indice_sem_perder_dados(tmp_path):
 
 
 @F5_TABELA
-def test_migracao_0012_desce_apagando_a_tabela_e_sobe_de_novo_com_o_mesmo_esquema(tmp_path):
+def test_migracao_0013_desce_apagando_a_tabela_e_sobe_de_novo_com_o_mesmo_esquema(tmp_path):
     _, engine = seed_previous(tmp_path)
     subir(engine, REVISAO)
     com_tabela = esquema_de(engine)

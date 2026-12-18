@@ -216,6 +216,26 @@ use `indice.apply_index(game)`.
 
 **Ainda fora**: reanálise em outra profundidade e o Explorador do Lichess.
 
+## Catálogo de puzzles do Lichess (opcional)
+
+O app não baixa nada. Baixe `lichess_db_puzzle.csv.zst` (CC0) em <https://database.lichess.org/> para qualquer
+pasta e importe uma parte dele, dentro de `backend/`:
+
+```bash
+uv run python -m app.importar_lichess CAMINHO        # .csv.zst, .csv ou - (entrada padrão)
+uv run python -m app.importar_lichess CAMINHO --ensaio   # só conta, sem abrir o banco
+```
+
+No Docker: `docker compose run --rm -v "/pasta:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst`.
+
+Padrão: até 500 puzzles em cada um dos 42 temas, divididos entre faixas de 200 pontos de rating de 600 a 2599,
+com popularidade 90 ou mais, 1000 partidas ou mais e desvio de rating até 90 (cerca de 21 mil puzzles, 5 MB;
+pouco mais de 1 minuto). Tudo é ajustável: `--por-tema`, `--rating`, `--popularidade-min`, `--partidas-min`,
+`--desvio-max`, `--semente` e `--sha256` (recusa um arquivo diferente do esperado).
+
+Cada puzzle escolhido é conferido com o `python-chess` (posição, lances legais e mate quando a tag promete).
+Rodar de novo troca o catálogo; o que você já treinou fica. O arquivo do Lichess nunca entra no repositório.
+
 ## Puzzles e treino (etapa 5)
 
 O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md), seção "Etapa 5".

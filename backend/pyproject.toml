@@ -12,6 +12,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "sqlalchemy>=2.0",
     "uvicorn>=0.30",
+    "zstandard>=0.23",
 ]
 
 [dependency-groups]

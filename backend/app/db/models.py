@@ -5,7 +5,7 @@ Datas são gravadas em UTC sem fuso (o SQLite não guarda fuso).
 
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Float, ForeignKey, Index, MetaData, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -193,6 +193,7 @@ class Puzzle(Base):
         Index("ix_puzzles_status_phase_theme", "status", "phase", "theme"),
         Index("ix_puzzles_epd", "epd"),
         Index("ix_puzzles_game_id", "game_id"),
+        Index("ix_puzzles_owner_lichess_id", "owner", "lichess_id", unique=True, sqlite_where=text("kind = 'lichess'")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -226,6 +227,41 @@ class Puzzle(Base):
     depth: Mapped[int | None]
     generation: Mapped[str] = mapped_column(String(40))
     generated_at: Mapped[datetime]
+
+    lichess_id: Mapped[str | None] = mapped_column(String(8))
+    owner: Mapped[str | None] = mapped_column(String(50))
+    source_rating: Mapped[int | None]
+    tags: Mapped[str | None] = mapped_column(Text)
+
+
+class LichessPuzzle(Base):
+    __tablename__ = "lichess_puzzles"
+    __table_args__ = (
+        UniqueConstraint("lichess_id"),
+        Index("ix_lichess_puzzles_catalog_theme_rating", "catalog_theme", "rating"),
+        Index("ix_lichess_puzzles_rating", "rating"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lichess_id: Mapped[str] = mapped_column(String(8))
+    fen: Mapped[str] = mapped_column(String(100))
+    moves: Mapped[str] = mapped_column(Text)
+    rating: Mapped[int]
+    popularity: Mapped[int]
+    nb_plays: Mapped[int]
+    tags: Mapped[str] = mapped_column(Text)
+    opening: Mapped[str | None] = mapped_column(String(200))
+    catalog_theme: Mapped[str] = mapped_column(String(24))
+
+
+class LichessImport(Base):
+    __tablename__ = "lichess_imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    imported_at: Mapped[datetime]
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    puzzles: Mapped[int]
+    params: Mapped[str] = mapped_column(Text)
 
 
 class TrainingProgress(Base):
