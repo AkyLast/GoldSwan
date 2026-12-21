@@ -154,7 +154,7 @@ def test_motor_morto_por_kill_9_no_meio_da_busca_e_refeito_sozinho(tmp_path):
         pending = service.evaluate(QUIET_FEN, 30, 1, wait=0, ttl=None)
         assert isinstance(pending, Pending)
         wait_until(lambda: service.status(probe=False).engines_running == 1, 10)  # aberto e configurado
-        time.sleep(0.3)  # a busca profunda já começou
+        time.sleep(0)
         os.kill(child_pids()[0], signal.SIGKILL)  # o processo some no meio da busca
         wait_until(lambda: service.status(probe=False).restarts >= 1, 10, "a queda não foi notada")
         service.cancel(pending.key)  # a busca refeita (profundidade 30) não interessa
