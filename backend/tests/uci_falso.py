@@ -88,7 +88,7 @@ def run(mode_file: str) -> None:
         marker.write("x\n")
     if current_mode(mode_file) == SIGILL:
         os.kill(os.getpid(), signal.SIGILL)
-    board, multipv = chess.Board(), 1
+    board, multipv, seen = chess.Board(), 1, {}
     for line in sys.stdin:
         command = line.strip()
         word = command.split(" ", 1)[0]
@@ -103,8 +103,9 @@ def run(mode_file: str) -> None:
         if mode.startswith(MORRE_EM) and word == mode.removeprefix(MORRE_EM):
             sys.exit(1)
         if mode.startswith(MORRE_UMA_VEZ_EM) and word == mode.removeprefix(MORRE_UMA_VEZ_EM):
+            seen[word] = seen.get(word, 0) + 1
             marker = Path(f"{mode_file}.morreu")
-            if not marker.exists():
+            if seen[word] > 1 and not marker.exists():
                 marker.write_text("x")
                 sys.exit(1)
         if word == "uci" and mode == MUDO_NO_UCI:
