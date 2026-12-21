@@ -1,11 +1,11 @@
+import os
 import sqlite3
 from pathlib import Path
 
 def localizar_pasta_de_medida():
-    for pasta in Path(__file__).resolve().parents:
-        candidata = pasta / ".agentes" / "Alicerce" / "medida"
-        if candidata.is_dir():
-            return candidata
+    pasta = os.environ.get("GOLDFISH_MEDIDA_DIR")
+    if pasta and Path(pasta).is_dir():
+        return Path(pasta)
     return Path(__file__).resolve().parent / "sem-medida"
 
 
