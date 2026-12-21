@@ -60,9 +60,11 @@ Esperado: termina sem erro (primeira vez: alguns minutos). Falhas típicas e o q
   `nginxinc/nginx-unprivileged:1.27-alpine`) não existe no registro; relate qual e proponha a vizinha.
 - `uv sync --frozen` falha: o `backend/uv.lock` não bate com o `pyproject.toml`.
 - `npm ci` falha: `frontend/package-lock.json` fora de sincronia; ou o `tsc`/`vite build` quebrou (a saída mostra o erro).
-- `apt-get install stockfish` falha: o pacote não existe no Debian da imagem.
+- `digest mismatch` ou `checksum` no `ADD` do Stockfish: o arquivo baixado não é o fixado no `backend/Dockerfile`; **não** troque o SHA256 para passar.
+- a etapa `stockfish-amd64` falha no `grep`: o motor não respondeu `id name Stockfish 19`.
+- `apt-get install stockfish` falha: o pacote (a reserva) não existe no Debian da imagem.
 
-Tamanhos esperados (ordem de grandeza): `goldfish-api:local` entre 300 e 600 MB; `goldfish-web:local` abaixo de 100 MB.
+Tamanhos esperados (ordem de grandeza): `goldfish-api:local` entre 400 e 700 MB (cerca de 103 MB são o binário do Stockfish 19); `goldfish-web:local` abaixo de 100 MB.
 
 ## 3. Conteúdo e usuário das imagens
 
@@ -70,15 +72,15 @@ Tamanhos esperados (ordem de grandeza): `goldfish-api:local` entre 300 e 600 MB;
 docker run --rm --entrypoint id goldfish-api:local
 docker run --rm --entrypoint sh goldfish-api:local -c 'ls /app /app/app | head -30; ls -la /data'
 docker run --rm --entrypoint sh goldfish-api:local -c 'test ! -e /app/.env && test ! -d /app/tests && test ! -e /.env && echo SEM_ENV_E_SEM_TESTES'
-docker run --rm --entrypoint sh goldfish-api:local -c 'echo quit | /usr/games/stockfish | head -1'
+docker run --rm --entrypoint sh goldfish-api:local -c 'for m in stockfish /usr/games/stockfish; do command -v $m; echo uci | $m | grep "id name"; done'
 docker run --rm --entrypoint sh goldfish-web:local -c 'id; ls /usr/share/nginx/html /usr/share/nginx/html/assets | head -20'
 docker history --no-trunc goldfish-api:local goldfish-web:local | grep -i -E 'KEY|TOKEN|SECRET|PASSWORD|CHESSCOM' || echo SEM_SEGREDO_NAS_CAMADAS
 ```
 
 Esperado: `uid=10001(app) gid=10001(app)`; `/app` com a pasta `app`; `/app/app` com `api`, `services`, `db`, `prompts`,
-`aberturas_base`; `/data` pertencente a `app app`; `SEM_ENV_E_SEM_TESTES`; uma linha `Stockfish NN by the Stockfish developers`;
+`aberturas_base`; `/data` pertencente a `app app`; `SEM_ENV_E_SEM_TESTES`; em x86-64, `/opt/stockfish/stockfish` com `id name Stockfish 19` e `/usr/games/stockfish` com a versão do Debian (17 no trixie); em arm64, só a do Debian;
 no web `uid=101(nginx)`, `index.html`, `favicon.svg` e `assets/` com `index-*.js`, `index-*.css` e `inter-*.woff2`;
-`SEM_SEGREDO_NAS_CAMADAS`. Anote a versão do Stockfish que veio.
+`SEM_SEGREDO_NAS_CAMADAS`. Anote as versões do Stockfish que vieram.
 
 ## 4. Sobe e fica saudável
 
@@ -149,7 +151,7 @@ curl -s $B/api/training/map | head -c 120; echo
 D exec api python -c "import sqlite3; print(sqlite3.connect('/data/treinador.db').execute('select version_num from alembic_version').fetchone())"
 ```
 
-Esperado: a análise responde com `"available": true` e `"version": "Stockfish NN"` (se `available` for `false` ou vier `503
+Esperado: a análise responde com `"available": true` e `"version": "Stockfish 19"` em x86-64 (se `available` for `false` ou vier `503
 engine_not_found`, o Stockfish não foi achado: **defeito**); `stats/summary` e `training/map` respondem `200` com zeros (banco vazio);
 a versão do Alembic é a mais nova (`0006` ou maior, ver `backend/app/db/migrations/versions/`).
 
@@ -284,7 +286,7 @@ D logs api 2>&1 | grep -m2 'api/engine/eval'
 D logs web 2>&1 | grep -m2 'api/engine/eval'
 ```
 
-Esperado: `status` com `available: true`, a versão `Stockfish NN`, `engines_running: 0` e `batch.nice: 10`. A 1ª avaliação:
+Esperado: `status` com `available: true`, a versão `Stockfish 19` (x86-64), `engines_running: 0` e `batch.nice: 10`. A 1ª avaliação:
 `ready`, `source: engine`, `depth` 14 (ou mais), em **menos de ~3 s**; a 2ª: `ready`, `source: cache`, em **menos de 0,1 s**; o `status`
 depois mostra `searches_run: 1`, `hits: 1`, `misses: 1` e `rows: 3`. Com a análise rodando: as duas avaliações voltam `ready` em
 **poucos segundos** (menos de ~3 s é o normal; mais de ~5 s é defeito) sem esperar a fila. A lista de processos mostra, para os motores da análise e dos puzzles, **todas as threads com `nice [10]`**, e para o do interativo `[0]`
