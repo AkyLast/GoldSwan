@@ -8,7 +8,7 @@ BLOCKED = re.compile(
     r"|docs/(PROJETO|ETAPAS-8-15|PLANO-[A-Z0-9-]+)\.md|docs/design/|frontend/DESIGN-NOTAS\.md"
     r"|frontend/vite\.qa\.config\.ts|frontend/src/assets/icons/|Treinador de Xadrez|backend/data/)"
     r"|(^|/)(\.env($|\.)|__pycache__/|node_modules/|\.venv/|\.pytest_cache/|\.DS_Store$)"
-    r"|\.(db|db-journal|db-wal|db-shm|sqlite3?|pgn|pem|key|p12|pfx|bundle|pyc|pyo|log)$"
+    r"|\.(db|db-journal|db-wal|db-shm|sqlite3?|pgn|pem|key|p12|pfx|bundle|pyc|pyo|log|zst)$"
 )
 ALLOWED = re.compile(r"(^|/)\.env\.example$|^backend/tests/.*\.pgn$")
 

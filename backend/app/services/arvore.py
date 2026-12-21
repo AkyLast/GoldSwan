@@ -8,7 +8,7 @@ filtros de ritmo e período funcionarem. O banco devolve uma linha por partida e
 """
 
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC
 
 import chess
@@ -26,6 +26,7 @@ from app.schemas import (
     PositionStats,
     RankedOpening,
     Ranking,
+    RankingTheory,
     TheoryExit,
     TheoryExitExample,
     TheoryExitRow,
@@ -35,7 +36,14 @@ from app.schemas import (
 from app.services.aberturas import UNKNOWN, Theory
 from app.services.analise import read_pgn
 from app.services.classificador import Evaluation, win_chance
-from app.services.estatisticas import Filters, most_common_code, record_fields, score
+from app.services.estatisticas import (
+    Filters,
+    OpeningQuality,
+    most_common_code,
+    opening_quality,
+    record_fields,
+    score,
+)
 from app.services.indice import INDEX_VERSION
 from app.services.linha import Line, color_name, move_number, opening_info, replay, split_line
 
@@ -109,6 +117,11 @@ def get_ranking(
     )[:limit]
 
     progress = progress_of({family: count.total() for family, count in ranked}) if progress_of and ranked else None
+    quality = opening_quality(
+        session,
+        [Game.opening_family],
+        [*filters.conditions(), Game.index_version == INDEX_VERSION, Game.opening_family != UNKNOWN],
+    )
     openings = []
     for family, result_count in ranked:
         # O caminho mais frequente; empate: ordem alfabética, para não variar a cada chamada.
@@ -123,9 +136,22 @@ def get_ranking(
                 line=main_line.moves,
                 fen=main_line.board.fen(),
                 repertoire=progress[family] if progress else None,
+                accuracy=quality[family,].accuracy,
+                theory_until_move=quality[family,].theory_until_move,
             )
         )
-    return Ranking(color=filters.color, openings=openings, index=index)
+    return Ranking(color=filters.color, openings=openings, index=index, theory=ranking_theory(quality.values()))
+
+
+def ranking_theory(families: Iterable[OpeningQuality]) -> RankingTheory:
+    games = plies = early = 0
+    for family in families:
+        games += family.indexed_games
+        plies += family.theory_plies
+        early += family.early_exits
+    return RankingTheory(
+        games=games, avg_moves=round(plies / games / 2, 1) if games else None, left_before_move_6=early
+    )
 
 
 # --- uma posição ---

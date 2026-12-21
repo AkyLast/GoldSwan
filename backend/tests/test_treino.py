@@ -43,7 +43,7 @@ def progress(app, puzzle_id):
 
 # ---------------------------------------------------------------- vazio e erros comuns
 
-ROUTES = ["/api/puzzles", "/api/puzzles/1", "/api/training/queue", "/api/training/map", "/api/training/stats"]
+ROUTES = ["/api/puzzles", "/api/puzzles/1", "/api/training/queue", "/api/training/map", "/api/training/stats", "/api/training/themes", "/api/puzzles/1/hint", "/api/training/journey"]
 
 
 def test_banco_vazio_nao_e_erro(tmp_path):
@@ -138,14 +138,14 @@ def test_item_tem_todos_os_campos_e_nunca_a_solucao(tmp_path):
     assert listed == detail["puzzle"]
     assert listed == {
         "id": puzzle_id, "kind": "own_mistake", "game_id": game_id, "ply": 6, "move_number": 3,
-        "fen": MATE_FEN, "epd": " ".join(MATE_FEN.split()[:4]), "color": "black",
+        "fen": MATE_FEN, "epd": " ".join(MATE_FEN.split()[:4]), "color": "black", "tags": None,
         "last_move": {"uci": "d1h5", "san": "Qh5"}, "phase": "opening", "theme": "mate",
         "loss": 52.7, "classification": "blunder",
         "opening": {
             "eco": "C20", "name": "Kings Pawn Opening", "family": "Kings Pawn Opening",
             "in_theory": True, "line": "e2e4,e7e5,f1c4,b8c6,d1h5",
         },
-        "locked": False, "progress": None,
+        "locked": False, "progress": None, "difficulty": "medium", "rating": 1500,
     }
     assert detail["engine"] == {"version": "FakeLines 1.0", "depth": 18}
     assert detail["game"]["id"] == game_id and detail["game"]["opponent"] == "bob"
@@ -460,7 +460,7 @@ def test_sequencia_termina_hoje_ou_ontem(tmp_path):
         clock.advance(2)
         assert client.get("/api/training/stats").json()["streak_days"] == 0
         assert client.get("/api/training/stats?days=0").status_code == 422
-        assert client.get("/api/training/stats?days=91").status_code == 422
+        assert client.get("/api/training/stats?days=366").status_code == 422
 
 
 def test_progresso_aparece_na_lista_com_estado_e_filtros(tmp_path):

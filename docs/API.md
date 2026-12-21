@@ -225,9 +225,37 @@ Exemplo: `GET /api/stats/summary?from=2026-11-08&time_class=rapid`
       "total": 99, "wins": 43, "draws": 8, "losses": 48, "score": 0.4747,
       "most_played_opening": { "name": "Sicilian Defense", "games": 38 }
     }
+  },
+  "first_game_at": "2025-09-03T18:20:00Z",
+  "last_game_at": "2026-12-08T21:05:00Z",
+  "by_time_class": [
+    { "time_class": "rapid", "total": 150, "wins": 74, "draws": 12, "losses": 64, "score": 0.5333 },
+    { "time_class": "blitz", "total": 50, "wins": 22, "draws": 2, "losses": 26, "score": 0.46 }
+  ],
+  "accuracy": {
+    "average": 76.4, "games": 180,
+    "recent": 78.1, "recent_games": 22,
+    "previous": 76.0, "previous_games": 19,
+    "delta": 2.1, "delta_state": "ok"
   }
 }
 ```
+
+Campos acrescentados (só no nível de cima, não dentro de `by_color`):
+
+| Campo | Significado |
+|---|---|
+| `first_game_at`, `last_game_at` | término da primeira e da última partida **dentro dos filtros**; `null` sem partidas |
+| `by_time_class` | V/E/D por ritmo, **só os ritmos com partidas**, do que tem mais partidas para o que tem menos (empate: ordem alfabética) |
+| `accuracy.average`, `games` | média de `accuracy.user` das partidas com precisão dentro dos filtros, com 1 casa, e quantas entraram |
+| `accuracy.recent`, `recent_games` | o mesmo nos 30 dias que terminam na data da última partida |
+| `accuracy.previous`, `previous_games` | os 30 dias anteriores a esses |
+| `accuracy.delta` | `recent` menos `previous`, calculado antes de arredondar, com 1 casa; número só quando `delta_state` é `ok` |
+| `accuracy.delta_state` | `no_recent` (nada nos 30 dias recentes), `short_history` (nada nos 30 anteriores), `few_games` (menos de 5 partidas em alguma das janelas) ou `ok`, testados nessa ordem |
+
+`recent`, `previous` e `delta` **ignoram `from` e `to`** (seguem só `time_class`): a âncora é a última partida, não o relógio.
+Entra na média a partida com análise `done` cuja precisão foi calculada com a fórmula atual; partida esperando
+recontagem ou sem lance do usuário fica de fora. Sem nenhuma, a média é `null` e a contagem é `0`.
 
 "Abertura mais jogada" conta por família; empate é decidido por ordem alfabética.
 "Desconhecida" não concorre (mas aparece em `/api/stats/openings`); se só houver partidas assim,
@@ -242,6 +270,15 @@ Banco vazio (ou filtro sem partidas):
   "by_color": {
     "white": { "total": 0, "wins": 0, "draws": 0, "losses": 0, "score": null, "most_played_opening": null },
     "black": { "total": 0, "wins": 0, "draws": 0, "losses": 0, "score": null, "most_played_opening": null }
+  },
+  "first_game_at": null,
+  "last_game_at": null,
+  "by_time_class": [],
+  "accuracy": {
+    "average": null, "games": 0,
+    "recent": null, "recent_games": 0,
+    "previous": null, "previous_games": 0,
+    "delta": null, "delta_state": "no_recent"
   }
 }
 ```
@@ -249,6 +286,132 @@ Banco vazio (ou filtro sem partidas):
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
 ---
+
+## GET /api/stats/timeline
+
+Série de evolução para o gráfico. A janela e o passo (dia, semana ou mês) acompanham o histórico que existe e o período
+pedido.
+
+| Query (opcional) | Valores | Padrão |
+|---|---|---|
+| `from`, `to` | `AAAA-MM-DD`, inclusivos, pela data de término da partida (UTC) | todo o histórico |
+| `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
+| `granularity` | `auto`, `day`, `week`, `month` | `auto` |
+| `weeks` | inteiro de 1 a 52: fica só com os N pontos mais recentes | sem corte |
+
+Exemplo: `GET /api/stats/timeline?from=2026-11-01&time_class=rapid`
+
+```json
+{
+  "granularity": "week",
+  "from": "2026-11-18",
+  "to": "2026-12-08",
+  "games": 31,
+  "points": [
+    { "start": "2026-11-16", "end": "2026-11-22", "games": 9, "score": 0.5, "analyzed_games": 9, "accuracy": 74.1, "partial": true },
+    { "start": "2026-11-23", "end": "2026-11-29", "games": 0, "score": null, "analyzed_games": 0, "accuracy": null, "partial": false },
+    { "start": "2026-11-30", "end": "2026-12-06", "games": 14, "score": 0.5714, "analyzed_games": 12, "accuracy": 77.3, "partial": false },
+    { "start": "2026-12-07", "end": "2026-12-13", "games": 8, "score": 0.625, "analyzed_games": 6, "accuracy": 79.0, "partial": true }
+  ],
+  "weeks": [
+    { "start": "2026-11-16", "end": "2026-11-22", "games": 9, "score": 0.5, "analyzed_games": 9, "accuracy": 74.1, "partial": true },
+    { "start": "2026-11-23", "end": "2026-11-29", "games": 0, "score": null, "analyzed_games": 0, "accuracy": null, "partial": false },
+    { "start": "2026-11-30", "end": "2026-12-06", "games": 14, "score": 0.5714, "analyzed_games": 12, "accuracy": 77.3, "partial": false },
+    { "start": "2026-12-07", "end": "2026-12-13", "games": 8, "score": 0.625, "analyzed_games": 6, "accuracy": 79.0, "partial": true }
+  ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `granularity` | passo dos pontos: `day`, `week` ou `month` |
+| `from`, `to` | janela efetiva, inclusive (veja abaixo) |
+| `games` | partidas na janela; sempre igual à soma de `points[].games` |
+| `points[]` | do mais antigo ao mais novo |
+| `points[].start`, `end` | limites reais do dia, da semana (segunda a domingo) ou do mês civil |
+| `points[].games`, `score` | partidas do ponto **que estão dentro da janela** e o aproveitamento (V + 0,5 E) / total |
+| `points[].analyzed_games` | dessas, as com análise `done` |
+| `points[].accuracy` | média da precisão do usuário nas que têm a precisão calculada; `null` sem nenhuma |
+| `points[].partial` | `true` quando a janela corta o ponto (só o primeiro ou o último; nunca em `day`) |
+| `weeks` | **obsoleto**: a mesma lista de `points`, mantida para quem ainda lê este campo |
+
+**Janela.** Começa na data mais recente entre `from` e a primeira partida; termina na data mais antiga entre `to` e a
+última partida (as duas partidas no `time_class` pedido). Assim o gráfico não ganha dias vazios até hoje.
+
+**Passo automático.** Pela quantidade de dias da janela, contando as duas pontas: até 16, `day`; de 17 a 112, `week`;
+acima de 112, `month`.
+
+**Cortes.** Cada passo tem um teto de pontos: 120 dias, 104 semanas ou 24 meses; `weeks=N` pode baixá-lo. Sobram os
+pontos mais recentes, e `from` e `games` passam a descrever só esses. Nunca é erro.
+
+**Buracos.** Um dia, semana ou mês sem partida dentro da janela aparece com `games` 0, `score` e `accuracy` `null`.
+
+**Fuso.** Dia, semana e mês são **UTC**, como em todas as rotas de período. Uma partida terminada à 01:30 UTC e outra às
+23:59 UTC do mesmo dia caem no mesmo ponto, mesmo que no fuso de quem jogou (por exemplo, UTC−3) a primeira tenha sido na
+véspera.
+
+Sem partidas no ritmo ou no período pedido:
+
+```json
+{ "granularity": null, "from": null, "to": null, "games": 0, "points": [], "weeks": [] }
+```
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter` (inclui `from` depois de `to`).
+
+---
+
+## GET /api/stats/diagnosis
+
+O que está ruim nas últimas partidas analisadas. Sem LLM. Query: `games` (5 a 100, padrão 20), `from`, `to`,
+`time_class` e `today` (só para `practice.done`).
+
+```json
+{
+  "based_on": { "games": 22, "analyzed": 20, "from": "2026-11-20", "to": "2026-12-12" },
+  "items": [
+    {
+      "id": "hanging", "category": "middlegame", "priority": "medium", "severity": 0.35,
+      "occurrences": 7, "out_of": 20, "value": 7, "previous": 4, "move_from": 15, "move_to": 30,
+      "opening_family": null, "color": null,
+      "title": "Peças penduradas", "summary": "…", "what": "…", "why": "…", "do": "…",
+      "action": { "type": "puzzles", "target": { "theme": "hanging", "phase": null, "family": null, "color": null, "game_id": null, "ply": null } },
+      "practice": { "label": "Resolver puzzles de peça pendurada", "done": 3, "goal": 10 }
+    }
+  ],
+  "missed_themes": [ { "theme": "fork", "missed": 6, "allowed": 2 } ]
+}
+```
+
+**Janela:** as últimas `games` partidas analisadas; com `from` ou `to`, as analisadas do período (`games` é
+ignorado). `previous` é o `value` da janela anterior, com o mesmo número de partidas analisadas (`null` se não dá
+para calcular; em `hanging`, também quando a anterior é menor). `based_on.games` conta todas as partidas do
+período, `analyzed` as usadas. Sem partida analisada: `analyzed: 0`, listas vazias.
+
+Um item só aparece quando a condição vale. `items` vem por `severity` (maior primeiro); `priority` é `high` a
+partir de 0,66 e `medium` a partir de 0,33.
+
+| `id` | Condição | `severity` | `value` | `occurrences` / `out_of` |
+|---|---|---|---|---|
+| `hanging` | erro (perda ≥ 10) cuja melhor resposta captura peça de valor ≥ 3 | partidas afetadas / analisadas | partidas afetadas | afetadas / analisadas |
+| `missed_fork` | ≥ 3 garfos perdidos | perdidos / (achados + perdidos) | fração achada | perdidos / (achados + perdidos) |
+| `endgame` | ≥ 5 partidas com final e aproveitamento 5 pontos abaixo do geral | 1 − aproveitamento | aproveitamento nos finais | não vencidas / com final |
+| `low_time` | ≥ 20 lances com menos de 30 s e taxa de erro ≥ 1,5 vez a geral (sem `daily`) | (razão − 1) / 2, teto 1 | taxa de erro com pouco tempo | erros / lances |
+| `left_theory` | família com ≥ 3 partidas e saída própria mediana ≤ 8 (uma, a pior) | (10 − lance) / 10 | lance mediano de saída | saídas próprias / partidas da família |
+| `conversion` | ≥ 5 partidas com chance ≥ 80% e vitória em menos de 75% | 1 − taxa | taxa de vitória | não vencidas / com vantagem |
+
+Frações vão de 0 a 1. O tempo restante de um lance é o `%clk` do lance anterior do próprio usuário (partida sem
+relógio fica fora). `move_from`/`move_to`: faixa central dos lances em que aconteceu (`hanging`, `missed_fork`,
+`left_theory`); nos outros, `null`.
+
+`action.target` traz sempre as seis chaves; só as do tipo vêm preenchidas: `theme` ou `phase` (puzzles),
+`family` e `color` (abertura), `game_id` e `ply` (partida). `practice.done`: puzzles do tema resolvidos em tentativa contada (acerto ou erro) nos últimos 7 dias
+(meta 10); em `low_time`, partidas jogadas nos últimos 7 dias (meta 3); em `left_theory` e `conversion`,
+`done` e `goal` são `null`.
+
+`missed_themes`: por tema, `missed` = erros em que o melhor lance tinha o tema; `allowed` = erros cuja melhor
+resposta do adversário tinha o tema. `other` vem por último.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
 ## GET /api/stats/openings
 
@@ -268,13 +431,17 @@ Exemplo: `GET /api/stats/openings?color=black&min_games=5&limit=10`
 ```json
 {
   "openings": [
-    { "name": "Sicilian Defense", "eco": "B70", "color": "black", "games": 38, "wins": 17, "draws": 3, "losses": 18, "score": 0.4868 },
-    { "name": "Caro Kann Defense", "eco": "B12", "color": "black", "games": 21, "wins": 11, "draws": 1, "losses": 9, "score": 0.5476 }
+    { "name": "Sicilian Defense", "eco": "B70", "color": "black", "games": 38, "wins": 17, "draws": 3, "losses": 18, "score": 0.4868, "accuracy": 75.2, "theory_until_move": 5 },
+    { "name": "Caro Kann Defense", "eco": "B12", "color": "black", "games": 21, "wins": 11, "draws": 1, "losses": 9, "score": 0.5476, "accuracy": null, "theory_until_move": 4 }
   ]
 }
 ```
 
 `eco` é o código **mais frequente** do grupo (um grupo pode reunir vários).
+`accuracy` é a média da precisão do usuário nas partidas do grupo que têm a precisão calculada (1 casa; `null` sem
+nenhuma). `theory_until_move` é o lance até onde as partidas do grupo costumam seguir a base de teoria:
+`(round(média de meios-lances na teoria) + 1) // 2`, só com as partidas já indexadas (`null` sem nenhuma; `0` quando
+nem o primeiro lance é seguido).
 
 Banco vazio (ou filtro sem partidas): `{ "openings": [] }`.
 
@@ -571,6 +738,7 @@ Lista paginada das partidas do usuário, da mais recente para a mais antiga.
 | `opening_group` | `family` ou `variation`: com qual nome `opening` é comparado (use o mesmo `group_by` da tabela de origem) | `family` |
 | `analyzed` | `true`: só `done`; `false`: todas as outras | todas |
 | `opponent` | parte do nome do adversário, sem diferenciar maiúsculas (até 50 caracteres) | todos |
+| `q` | busca (1 a 50 caracteres): contém, sem diferenciar maiúsculas, no adversário, no nome da abertura **ou** na família; soma-se aos outros filtros; `%` e `_` são texto | todas |
 | `limit` | partidas por página, de 1 a 100 | `20` |
 | `offset` | quantas pular, a partir de 0 | `0` |
 
@@ -597,6 +765,7 @@ Exemplo: `GET /api/games?opening=Sicilian%20Defense&color=black&analyzed=true&li
       "eco": "B20",
       "opening_name": "Sicilian Defense Bowdler Attack",
       "opening_family": "Sicilian Defense",
+      "move_count": 41,
       "analysis_status": "done",
       "errors": { "inaccuracies": 3, "mistakes": 1, "blunders": 2 }
     }
@@ -607,6 +776,8 @@ Exemplo: `GET /api/games?opening=Sicilian%20Defense&color=black&analyzed=true&li
 - `total` é o número de partidas que passam nos filtros (para a paginação).
 - `errors` conta só os lances do usuário; é `null` quando `analysis_status` não é `done`.
 - `user_rating`, `opponent_rating` e `eco` podem ser `null`.
+- `move_count` é o número do último lance jogado, na numeração do PGN (`41` tanto para `41. Qh5` quanto para
+  `41... Kf8`); `0` em partida sem lances.
 - Sem partidas (banco vazio, filtro sem resultado ou `offset` além do fim): `"games": []`.
 
 **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
@@ -634,6 +805,7 @@ Uma partida com todos os lances (dos dois jogadores), para o tabuleiro e o gráf
     "eco": "C20",
     "opening_name": "Kings Pawn Opening Wayward Queen Attack",
     "opening_family": "Kings Pawn Opening",
+    "move_count": 4,
     "analysis_status": "done",
     "errors": { "inaccuracies": 0, "mistakes": 0, "blunders": 1 }
   },
@@ -753,6 +925,54 @@ poucos segundos). `POST /api/analysis/stop` também cancela esse pedido.
 **Erros:** `404 game_not_found`, `409 user_not_configured`, `409 analysis_in_progress` (só com a fila parando,
 a pedido ou após falha fatal; `message`: "A análise está parando; tente de novo em instantes."),
 `422 invalid_parameter`, `503 engine_not_found`.
+
+---
+
+## GET /api/games/{id}/analysis
+
+O andamento da análise de **uma** partida, para a caixa de carregamento da Revisão. É leve: não monta a revisão
+inteira e não abre motor. Vem com `Cache-Control: no-store`. Sem parâmetros.
+
+```json
+{
+  "game_id": 7,
+  "analysis_status": "done",
+  "reanalysis": "analyzing",
+  "review_available": false,
+  "queue_position": null,
+  "progress": { "plies_done": 31, "plies_total": 70 },
+  "eta_ms": 2400,
+  "error": null
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `analysis_status` | o mesmo de `GET /api/games/{id}` (`game.analysis_status`): `pending`, `queued`, `analyzing`, `done` ou `failed`. A fila em memória vale mais que o banco |
+| `reanalysis` | `null`, `queued` ou `analyzing`: o **complemento** de uma partida já analisada na versão 1 (pedida com `mode=full`). Nesse caso `analysis_status` **continua `done`** e quem informa o andamento é este campo |
+| `review_available` | `analysis_status = done` **e** análise na versão 2 (a revisão completa existe) |
+| `queue_position` | inteiro a partir de 1 quando a partida espera na fila (análise nova **ou** complemento); `null` fora da fila e quando já está em um motor |
+| `progress` | `{ plies_done, plies_total }` enquanto a partida está em um motor (análise nova **ou** complemento); `null` nos demais casos. `plies_total` é o número de lances do PGN; `plies_done` só cresce |
+| `eta_ms` | tempo estimado que falta, em milissegundos: tempo decorrido ÷ lances feitos × lances restantes; `null` com menos de 3 lances feitos ou sem `progress` |
+| `error` | `{ code, message }` só quando `analysis_status = failed`, senão `null` |
+
+`error.code` é `invalid_game` ("A partida não pôde ser lida para análise."), `engine_failed` ("O motor falhou durante
+a análise.") ou `analysis_failed` ("A análise não terminou."). A `message` vem sempre de uma tabela fixa do servidor:
+o texto guardado da falha (que pode trazer a posição) nunca sai.
+
+**Em andamento**, para o front, é `analysis_status` em `queued` ou `analyzing` **ou** `reanalysis` diferente de `null`.
+
+**Fluxo sugerido:** abra a partida com `GET /api/games/{id}`; faça no máximo **um** `POST /api/games/{id}/analysis?mode=full`
+por abertura da página, quando `analysis_status = pending`, ou `done` com `review.available = false` **e** `reanalysis = null`;
+em andamento, só mostre a caixa e consulte este endpoint a cada 500 a 1000 ms; quando `review_available` for verdadeiro,
+leia `GET /api/games/{id}` de novo. Se o andamento acabar (`done` sem `reanalysis`) e `review_available` seguir falso, ou se vier
+`failed`, mostre "Tentar de novo" e **não** repita o POST sozinho (o back reenfileira uma partida `failed` a cada POST).
+
+Sair da página não cancela a análise: ela termina e fica guardada. Não há rota de cancelamento por partida
+(`POST /api/analysis/stop` continua global). Enquanto uma partida avulsa roda, o `POST /api/analysis` do lote
+responde `409 analysis_in_progress` por alguns segundos.
+
+**Erros:** `404 game_not_found` (inexistente ou de outro usuário, igual), `409 user_not_configured`, `422 invalid_parameter`.
 
 ---
 
@@ -953,13 +1173,21 @@ Porta de entrada da árvore: uma linha por família, da mais jogada para a menos
         { "uci": "d2d4", "san": "d4" },
         { "uci": "d7d5", "san": "d5" },
         { "uci": "c1f4", "san": "Bf4" }
-      ]
+      ],
+      "accuracy": 76.8,
+      "theory_until_move": 4
     }
   ],
-  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 }
+  "index": { "state": "idle", "total_games": 3200, "pending_games": 0 },
+  "theory": { "games": 3150, "avg_moves": 4.2, "left_before_move_6": 1980 }
 }
 ```
 
+- `accuracy` e `theory_until_move` de cada família: como em `GET /api/stats/openings`, só com as partidas indexadas.
+- `theory` resume **todas** as partidas indexadas dos filtros (`limit` e `min_games` não mudam esse bloco):
+  `games` são as partidas consideradas; `avg_moves`, a média de meios-lances na teoria dividida por 2, com 1 casa
+  (`null` sem partidas); `left_before_move_6`, quantas têm saída registrada antes do lance 6 (menos de 10
+  meios-lances na teoria). São contagens para o front somar as duas cores.
 - `line` é o caminho **mais frequente nas suas partidas** até entrar na família: abra a árvore nele.
 - `eco` é o código mais frequente do grupo. `Desconhecida` não entra.
 - Sem partidas: `"openings": []`.
@@ -1502,21 +1730,28 @@ servidor valida o lance, o que mantém o "primeira tentativa" confiável e a reg
     "in_theory": true, "line": "e2e4,e7e5,f1c4,b8c6,d1h5"
   },
   "locked": false,
-  "progress": null
+  "progress": null,
+  "difficulty": "easy",
+  "rating": 1062,
+  "tags": null
 }
 ```
 
 | Campo | Significado |
 |---|---|
-| `kind` | tipo do puzzle; hoje sempre `own_mistake` |
+| `kind` | `own_mistake` (seu erro) ou `lichess` (catálogo, ver "Catálogo do Lichess") |
+| `tags` | só no `lichess`: tags do arquivo do Lichess; `null` nos seus puzzles |
+| `game_id`, `ply` | partida e meio-lance de origem; `null` quando o puzzle não nasce de uma partida (`lichess`) |
 | `fen`, `color` | posição antes do erro; `color` é quem joga (o usuário): orienta o tabuleiro |
-| `last_move` | lance do adversário que levou à posição, para destacar; `null` se não houver (usuário de brancas no lance 1) |
+| `last_move` | lance do adversário que levou à posição, para destacar; `null` quando o puzzle não guarda o lance anterior (usuário de brancas no lance 1) |
 | `phase` | `opening`, `middlegame` ou `endgame` |
 | `theme` | `mate`, `fork`, `skewer`, `pin`, `hanging` ou `other` |
-| `loss`, `classification` | perda do erro original, em pontos, e a classe **calculada na consulta** (pode ser `null` se os limites mudaram depois) |
-| `opening` | ver "Fase, abertura e tema"; `null` fora dos 40 primeiros meios-lances |
+| `loss`, `classification` | perda do erro original, em pontos, e a classe **calculada na consulta**; os dois são `null` quando o puzzle não tem perda (`lichess`), e `classification` também pode ser `null` se os limites mudaram depois |
+| `opening` | ver "Fase, abertura e tema"; `null` sem partida de origem ou sem linha de abertura (fora dos 40 primeiros meios-lances) |
 | `locked` | `true` se ainda não está desbloqueado na trilha (não impede tentar) |
 | `progress` | `null` = novo; senão o objeto abaixo |
+| `difficulty` | `easy` (peça pendurada ou mate em 1), `hard` (tema `other` ou mate forçado em 3 ou mais), `medium` (o resto) |
+| `rating` | pontos do puzzle: `user_rating` da partida de origem (1200 se faltar) −150 (`easy`), +0 ou +150 (`hard`) |
 
 `progress`:
 
@@ -1541,6 +1776,7 @@ Lista e filtra puzzles `ready` do usuário (estado `generation` incluso).
 | `game_id` | número | todas |
 | `kind` | `own_mistake` (único por enquanto) | todos |
 | `family` | família da abertura (texto exato) | todas |
+| `difficulty` | `easy`, `medium`, `hard` | todas |
 | `epd` | EPD (4 campos do FEN) da posição | todas |
 | `sort` | `loss` (maior primeiro), `recent` (partida mais nova), `due` (vencimento mais antigo; novos no fim) | `loss` |
 | `limit`, `offset` | 1 a 100; 0 ou mais | 20, 0 |
@@ -1573,20 +1809,42 @@ Um puzzle para resolver. **Sem solução.** Aceita `today`.
   "puzzle": { "id": 17, "...": "item de puzzle" },
   "game": {
     "id": 481, "url": "https://www.chess.com/game/live/123456789",
-    "end_time": "2026-12-02T20:15:00Z", "opponent": "adversario", "result": "loss", "time_class": "rapid"
+    "end_time": "2026-12-02T20:15:00Z", "opponent": "adversario", "result": "loss", "time_class": "rapid",
+    "user_rating": 1212, "opponent_rating": 1230, "time_control": "600"
   },
-  "engine": { "version": "Stockfish 16", "depth": 14 }
+  "engine": { "version": "Stockfish 16", "depth": 14 },
+  "rating": { "current": 1240, "gain": 8, "loss": -8 }
 }
 ```
+
+`rating.current`: o rating de puzzles (`null` sem tentativa contada). `gain`/`loss`: quanto ele muda se este
+puzzle for acertado ou errado agora (`loss` negativo); os dois são `null` se o puzzle já teve tentativa contada hoje.
+
+**Rating de puzzles:** Elo (K = 16) recalculado das tentativas contadas, em ordem, contra o `rating` de cada
+puzzle; começa no `user_rating` da partida do primeiro puzzle tentado (1200 se faltar). Só `correct` vale acerto.
+É um índice interno do app: não é comparável com o rating do Chess.com.
 
 `game` e o `ply` do puzzle permitem abrir a partida no lance do erro (`GET /api/games/{id}`). Puzzle `discarded` **não existe**
 para a API (`404`).
 **Erros:** `404 puzzle_not_found` (inexistente, descartado ou de partida de outro usuário), `409 user_not_configured`,
 `422 invalid_parameter` (`id` que não é número, `today` inválido).
 
+## GET /api/puzzles/{id}/hint
+
+A casa de origem do lance da solução, sem o destino. No puzzle do catálogo, `done` (0 a 20, padrão 0) é quantos
+lances seus já foram acertados, para a dica ser do passo atual; nos seus puzzles só vale `done=0`.
+`done` além dos lances da solução: `422 invalid_parameter`.
+
+```json
+{ "puzzle_id": 17, "square": "g7" }
+```
+
+**Erros:** `404 puzzle_not_found`, `409 user_not_configured`.
+
 ## POST /api/puzzles/{id}/attempts
 
-Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opcional.
+Registra uma tentativa. Corpo: **ou** `move` **ou** `moves` **ou** `give_up`; `today`, `hinted` e `duration_ms` são
+opcionais. `moves` só vale para puzzle do catálogo (ver "Catálogo do Lichess"); nos seus, `422 invalid_parameter`.
 
 ```json
 { "move": "g7g6", "today": "2026-12-09" }
@@ -1598,6 +1856,12 @@ Registra uma tentativa. Corpo: **ou** `move` **ou** `give_up`, e `today` opciona
 
 - `move`: lance em UCI (`e2e4`; promoção com a letra, `e7e8q`; roque como `e1g1`; maiúsculas são aceitas). Validado no servidor contra
   o FEN do puzzle. Lance ilegal **não é tentativa**: `422 illegal_move`, nada é gravado.
+- `hinted: true` (opcional, padrão `false`): o lance saiu com dica. Acerto com dica grava o resultado `hinted`:
+  `correct: true` na resposta, mas não conta como acerto, não sobe a caixa (nem a rebaixa) e vale erro no rating.
+  O servidor não sabe da dica: `hinted` é o que o cliente declara, e um lance errado depois de pedir a dica grava `wrong`, como qualquer erro.
+- `duration_ms` (opcional, inteiro de 0 a 3600000, ou `null`): milissegundos entre o tabuleiro do puzzle ficar pronto
+  e o lance ser enviado (ou a solução ser pedida), medidos pelo front. Vale também com `give_up`. Fora da faixa, decimal,
+  texto ou `true`/`false`: `422 invalid_parameter` e nada é gravado. É gravado na tentativa e não volta na resposta.
 - `give_up: true` ("ver solução"): conta como erro (se for a primeira do dia) e devolve a solução.
 - Mandar os dois, nenhum, ou `give_up: false` sem `move`: `422 invalid_parameter`.
 
@@ -1614,7 +1878,9 @@ Resposta, **acerto** (`correct: true`):
   "line": [ { "uci": "g7g6", "san": "g6" }, { "uci": "h5f3", "san": "Qf3" }, { "uci": "g8f6", "san": "Nf6" } ],
   "mistake": { "uci": "g8f6", "san": "Nf6" },
   "progress": { "state": "reviewing", "box": 2, "due_on": "2026-12-12", "attempts": 1, "hits": 1, "last_on": "2026-12-09" },
-  "today": "2026-12-09"
+  "today": "2026-12-09",
+  "finished": true,
+  "reply": null
 }
 ```
 
@@ -1624,14 +1890,131 @@ Quem desiste (`give_up`) recebe a solução, `correct: false`, `gave_up: true`, 
 
 | Campo | Significado |
 |---|---|
-| `correct` | `move` é igual a `solution` |
+| `correct` | `move` é igual a `solution`; no `lichess`, outro lance que também dá mate vale quando a solução dá mate |
 | `counted` | `true` se esta foi a primeira tentativa do dia do puzzle e mexeu na caixa |
 | `solution`, `line` | só em acerto ou `give_up`; `line` começa pela solução (variação principal do motor) |
 | `mistake` | o lance que o usuário jogou na partida (só junto da solução) |
 | `progress` | estado **depois** desta tentativa (o novo, se contou) |
+| `finished` | `false` só no acerto parcial de um puzzle do catálogo; nos seus puzzles, sempre `true` |
+| `reply` | lance do adversário (`{uci, san}`) depois de um acerto parcial; senão `null` |
 
 **Erros:** `404 puzzle_not_found`, `409 user_not_configured`, `422 illegal_move` (lance ilegal na posição),
 `422 invalid_parameter` (UCI malformado, corpo errado, `today` inválido).
+
+## Catálogo do Lichess
+
+Puzzles de terceiros (arquivo CC0 de `database.lichess.org`), importados à mão com
+`python -m app.importar_lichess` (ver `backend/README.md`). Sem importação, o resto do app funciona igual.
+
+Um puzzle do catálogo só vira puzzle do app quando é servido: ele é copiado para os puzzles do usuário com
+`kind: "lichess"`, e daí em diante `GET /api/puzzles/{id}`, `/hint` e `/attempts` valem para ele. No item:
+`game_id`, `ply`, `loss`, `classification` e `opening` são `null`; `fen` é a posição **depois** do lance do
+adversário e `last_move` é esse lance; `rating` é o rating do puzzle no Lichess; `theme` é um dos 6 temas do app
+(mate, garfo, espeto, cravada, peça pendurada, outro) derivado das tags; `difficulty` sai do rating (`easy` abaixo
+de 1200, `hard` de 1800 para cima, `medium` no meio); `locked` é sempre `false`. No detalhe, `game` e `engine`
+são `null`. Lista (`GET /api/puzzles`), mapa e trilhas continuam só com os seus erros.
+
+### Resolver um puzzle do catálogo (vários lances)
+
+A solução pode ter vários lances seus, alternados com os do adversário. A cada lance, o front chama
+`POST /api/puzzles/{id}/attempts` com `moves`: **os seus lances desde o começo do puzzle**, em UCI (até 20).
+
+| Situação | Resposta | Grava tentativa? |
+|---|---|---|
+| lance certo e ainda há lances | `correct: true`, `finished: false`, `reply` = lance do adversário a tocar, `counted: false` | não |
+| lance certo e era o último | `correct: true`, `finished: true`, `reply: null`, `solution` e `line` | sim |
+| lance errado (em qualquer passo) | `correct: false`, `finished: true`, `solution` e `line` `null` | sim |
+| `give_up: true` | a solução, `gave_up: true`, `finished: true` | sim |
+
+Depois de um erro, para tentar de novo, mande os lances certos que já tinha e o novo lance. `hinted` e
+`duration_ms` vão na chamada que encerra (`hinted: true` se usou dica em qualquer passo; duração do puzzle
+inteiro). Mandar `move` num puzzle do catálogo é o mesmo que `moves` com um lance só.
+
+## GET /api/training/catalog
+
+Os 42 temas com a contagem do catálogo e o seu desempenho nele.
+
+```json
+{
+  "available": true,
+  "imported_at": "2026-12-09T12:00:00",
+  "stats": { "rating": 1216, "attempts": 3, "solved": 2, "accuracy": 0.6667 },
+  "themes": [ { "theme": "fork", "group": "tactics", "total": 500, "solved": 2, "missed_recent": 4 } ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `available` | `false` sem catálogo importado; aí `themes` é `[]` |
+| `stats.rating` | rating de táticas do catálogo: mesma fórmula dos seus puzzles, começando em 1200, contra o rating de cada puzzle; número **separado** do rating dos seus erros; `null` sem tentativa contada |
+| `stats.attempts`, `accuracy` | tentativas contadas no catálogo e fração de acertos (`null` sem tentativa) |
+| `stats.solved` | puzzles distintos do catálogo que você já acertou |
+| `themes[].theme` | tag do Lichess (os 42 temas, na ordem fixa dos grupos); nome, descrição e diagrama são do front |
+| `themes[].group` | `tactics`, `mates`, `middlegame` ou `endgames` |
+| `themes[].total`, `solved` | puzzles importados no tema e quantos deles você acertou (`solved` ≤ `total`) |
+| `themes[].missed_recent` | quantas vezes você deixou passar o tema nas últimas 20 partidas, pelo mapa dos 6 temas do app (todos os temas de mate mostram o número de `mate`; `fork`, `pin`, `skewer` e `hangingPiece` o seu; os demais, 0) |
+
+**Erros:** `409 user_not_configured`.
+
+O treino do catálogo conta na meta diária, na sequência de dias e no desafio da semana; um puzzle que você errou
+volta pela fila de revisão (`GET /api/training/queue`), com as mesmas caixas dos seus puzzles. Rating por tema,
+trilhas, mapa e radar continuam só com os seus erros.
+
+## POST /api/training/catalog/{theme}/puzzle
+
+Escolhe o próximo puzzle do tema e devolve o detalhe dele (mesma resposta de `GET /api/puzzles/{id}`, sem a
+solução). Corpo opcional: `{ "today": "AAAA-MM-DD" }`.
+
+Escolha: entre os puzzles do tema que você ainda não tentou, sorteia um com rating a até 100 pontos do seu rating
+de táticas, depois 200, depois 400, depois qualquer um. Acabados os não tentados, repete o critério entre os
+que você ainda não acertou.
+
+**Erros:** `404 catalog_empty` (tema sem puzzle não resolvido), `409 catalog_not_imported`,
+`409 user_not_configured`, `422 invalid_parameter` (tema fora dos 42, `today` inválido).
+
+## GET /api/training/openings
+
+As aberturas que têm puzzle no catálogo, com o seu desempenho e quantas partidas suas são de cada uma.
+
+```json
+{
+  "available": true,
+  "imported_at": "2026-12-09T12:00:00",
+  "openings": [ { "family": "Sicilian Defense", "total": 700, "solved": 2, "games": 31 } ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `available` | `false` sem puzzle com abertura no catálogo; aí `openings` é `[]` |
+| `openings[].family` | família da abertura, com o mesmo nome das outras rotas (`opening_family`); é o valor a mandar no próximo puzzle |
+| `openings[].total`, `solved` | puzzles do catálogo nessa abertura e quantos deles você acertou |
+| `openings[].games` | suas partidas dessa família, das duas cores e de qualquer ritmo |
+
+Ordem: mais partidas suas primeiro, depois mais puzzles, depois o nome. Só aparece abertura com `total` > 0.
+
+A família do puzzle sai da primeira tag de abertura do Lichess, casada com o nome do app ignorando maiúsculas,
+acentos, apóstrofos, hífens e sublinhados (`Queens_Pawn_Game` = `Queen's Pawn Game`). Como no resto do app,
+London System, Colle System e Torre Attack são famílias próprias mesmo quando o Lichess as registra dentro de
+Queen's Pawn Game ou Indian Defense. `Russian_Game` vira `Petrov's Defense`, `Englund_Gambit_Complex` vira
+`Englund Gambit`, `Giuoco_Piano` vira `Italian Game`, `Kings_Pawn` vira `King's Pawn Game` (1.e4 e 1.e4 e5 são dessa
+família na teoria do app), `System System_Double_Duck_Formation` vira `Bird Opening` (onde o app guarda a Double Duck
+Formation) e o sufixo `_with_...` é ignorado.
+
+Não casam: famílias do app sem puzzle no arquivo (Amsterdam Attack, Basque Opening, Dresden Opening, Formation,
+Queen's Pawn Mengarini Attack, Zaire Defense) e tags raras do Lichess sem família no app (Gedults Opening,
+Guatemala Defense, Crab Opening, Bronstein Gambit), que aparecem com o nome do Lichess e `games` 0.
+
+**Erros:** `409 user_not_configured`.
+
+## POST /api/training/openings/puzzle
+
+Próximo puzzle de uma abertura. Corpo: `{ "family": "Sicilian Defense", "today": "AAAA-MM-DD" }` (`today`
+opcional). Mesma resposta e mesmo critério de escolha de `POST /api/training/catalog/{theme}/puzzle`; o puzzle é
+do catálogo (`kind: "lichess"`), com as mesmas rotas de dica e tentativa, a mesma revisão e o mesmo rating.
+
+**Erros:** `404 catalog_empty` (abertura desconhecida ou sem puzzle não resolvido), `409 catalog_not_imported`,
+`409 user_not_configured`, `422 invalid_parameter` (`family` ausente, vazia ou com mais de 100 caracteres, `today` inválido).
 
 ## GET /api/training/queue
 
@@ -1649,6 +2032,8 @@ A fila "devidos hoje". Query: `limit` (1 a 100, padrão 20) e `today`.
 `counts.due`: vencidos no total (não só os da página). `new_available`: novos que ainda cabem hoje
 (`min(cota restante, desbloqueados sem progresso)`). `new_today`: novos já iniciados hoje.
 `items`: vencidos primeiro, depois novos, na ordem das regras; no máximo `limit`.
+Entre os vencidos entram os puzzles do catálogo do Lichess (`kind: "lichess"`) que você já errou, pediu a solução
+ou acertou com dica, e eles contam em `due`; os **novos** são só os dos seus erros.
 **Fila vazia** (`items: []`, tudo zero) com `generation.total: 0` = sem partida analisada; com
 `total > 0` e `pending: 0` = nada para hoje (volte amanhã ou abra as trilhas). **Erros:** `409 user_not_configured`,
 `422 invalid_parameter`.
@@ -1670,7 +2055,8 @@ Mapa de treino: as trilhas e "onde você mais erra". Query: `today`.
       "errors": 18, "avg_loss": 27.4,
       "total": 18, "unlocked": 10, "solved": 4,
       "states": { "new": 13, "learning": 2, "reviewing": 2, "mastered": 1 },
-      "due": 3
+      "due": 3,
+      "status": "open", "order": 1
     }
   ]
 }
@@ -1684,11 +2070,13 @@ Mapa de treino: as trilhas e "onde você mais erra". Query: `today`.
   (`PUZZLE_MIN_CLASS`; por padrão `mistake` + `blunder`); `puzzles` os que viraram
   puzzle; `discarded` os candidatos descartados (sem lance único etc.). O resto é o que passou do teto por
   partida ou ainda está pendente.
+- `status`: `done` quando todos os puzzles da trilha foram resolvidos, senão `open`. `order`: posição da trilha
+  dentro da fase (mais puzzles primeiro, `other` no fim).
 - Mapa vazio: `trails: []` e zeros. **Erros:** `409 user_not_configured`, `422 invalid_parameter`.
 
 ## GET /api/training/stats
 
-Estatísticas simples de treino. Query: `days` (1 a 90, padrão 30) e `today`. Só tentativas **contadas**, de **todos** os puzzles, inclusive os que depois foram descartados numa regeração (o histórico de treino não some); o tema é o gravado no puzzle.
+Estatísticas simples de treino. Query: `days` (1 a 365, padrão 30) e `today`. Só tentativas **contadas**, de **todos** os puzzles, inclusive os que depois foram descartados numa regeração (o histórico de treino não some); o tema é o gravado no puzzle.
 
 ```json
 {
@@ -1698,16 +2086,214 @@ Estatísticas simples de treino. Query: `days` (1 a 90, padrão 30) e `today`. S
   "correct": 33,
   "accuracy": 0.6875,
   "streak_days": 4,
+  "best_streak_days": 9,
   "by_day": [ { "date": "2026-12-08", "reviewed": 10, "correct": 7 }, { "date": "2026-12-09", "reviewed": 6, "correct": 5 } ],
-  "by_theme": [ { "theme": "hanging", "reviewed": 20, "correct": 11, "accuracy": 0.55 } ]
+  "by_theme": [ { "theme": "hanging", "reviewed": 20, "correct": 11, "accuracy": 0.55 } ],
+  "solved_total": 31,
+  "previous_accuracy": 0.6,
+  "rating": { "current": 1240, "delta": 46, "weekly": [ { "date": "2026-12-09", "rating": 1240 } ] },
+  "by_theme_phase": [ { "theme": "hanging", "phase": "middlegame", "reviewed": 12, "correct": 7, "accuracy": 0.5833, "rating": 1210 } ],
+  "by_phase": [ { "phase": "middlegame", "reviewed": 30, "correct": 20, "accuracy": 0.6667, "rating": 1235 } ],
+  "by_box": [ { "box": 1, "reviewed": 20, "correct": 12, "accuracy": 0.6 } ],
+  "avg_duration_ms": 11800,
+  "avg_correct_ms": 14100,
+  "avg_wrong_ms": 9200,
+  "error_reasons": [
+    { "reason": "short_calc", "count": 8, "share": 0.5333 },
+    { "reason": "ignored_threat", "count": 5, "share": 0.3333 },
+    { "reason": "too_fast", "count": 2, "share": 0.1333 }
+  ]
 }
 ```
 
+`solved_total`: puzzles com ao menos um acerto contado, em todo o histórico. `previous_accuracy`: `accuracy` dos
+`days` dias anteriores à janela. `rating.current` é `null` sem tentativa; `delta` é a diferença para o rating no
+começo da janela; `weekly` tem 12 semanas móveis terminando em `today` (`date` é o último dia de cada uma).
+`by_theme_phase`, `by_phase` e `by_box` usam a janela `days`; o `rating` de cada célula ou fase usa todo o
+histórico dela e é `null` com menos de 5 tentativas. `by_box`: sempre as 5 caixas; a caixa é a do puzzle no momento
+da tentativa, refeita pela sequência de tentativas.
+
+`avg_duration_ms`, `avg_correct_ms`, `avg_wrong_ms`: tempo médio, em milissegundos, das tentativas contadas da janela
+`days` que têm `duration_ms`. `avg_correct_ms` só `correct`, `avg_wrong_ms` só `wrong` (inclui o erro depois de pedir
+dica), `avg_duration_ms` junta os dois; `gave_up` e `hinted` ficam de fora. Arredondado ao inteiro mais próximo, metade
+para cima. `null` sem dado (tentativas antigas não têm duração).
+
+`error_reasons`: por que os erros aconteceram. Entram só as tentativas `wrong` contadas da janela que têm
+`duration_ms`; cada uma recebe **um** motivo, nesta precedência:
+
+- `too_fast`: `duration_ms` menor que a metade da mediana das durações dos acertos (`correct`) contados da janela. Só
+  vale com 5 acertos com duração ou mais. A mediana não é arredondada (com quantidade par, é a média dos dois do meio)
+  e duração igual à metade **não** é rápida.
+- `ignored_threat`: a ameaça existia **antes** do lance e **continuou depois**. Ameaça é uma peça sua (menos o rei) que
+  o adversário captura ganhando material, ou um mate em 1 dele se você passasse a vez (sem estar em xeque). Peça
+  ameaçada é comparada pela casa: se ela saiu dali, a ameaça foi tratada. É calculada quando a tentativa é gravada.
+- `short_calc`: os demais erros, inclusive os gravados antes desta regra existir.
+
+Cada item traz `reason`, `count` e `share` (`count` / total com motivo, 4 casas, metade para cima; a soma dos `share`
+pode diferir de 1 por até 0,00015). Ordem: `count` decrescente; empate na ordem acima. Motivo sem erro não aparece;
+`[]` sem dado.
+
+`user_rating` igual a 0 na partida de origem vale como ausente: os pontos do puzzle e o rating inicial usam 1200
+(o Chess.com não devolve 0).
+
 `reviewed`/`correct`: tentativas contadas na janela; `accuracy` = `correct / reviewed` (`null` sem
 tentativas). `streak_days`: dias seguidos com ao menos uma tentativa contada, terminando em `today`
-(ou em ontem, se hoje ainda não treinou). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
+(ou em ontem, se hoje ainda não treinou). `best_streak_days`: a maior sequência de dias seguidos de todo o
+histórico (não depende de `days`). `by_day`: todos os dias da janela, com zeros, do mais antigo ao mais novo.
 `by_theme`: só temas com tentativa (puzzle descartado mantém o tema que tinha). Sem treino ainda: zeros, `accuracy: null`, listas com os dias zerados
 (`by_theme: []`).
+`streak_days` e `best_streak_days` contam também os dias em que você só treinou puzzles do catálogo do Lichess.
+Os demais números (`reviewed`, `accuracy`, `by_day`, temas, fases, caixas e `rating`) são só dos seus erros; o
+desempenho no catálogo está em `GET /api/training/catalog`.
+
+## DELETE /api/engine/cache
+
+Limpa o cache de avaliações do motor. Apaga **só** as avaliações guardadas (`position_evals`): partidas, análises,
+puzzles, tentativas, repertório e dicas ficam. Elas voltam a ser calculadas quando forem pedidas.
+
+```json
+{ "removed": 1240 }
+```
+
+Também zera os contadores `hits` e `misses` de `GET /engine/status`.
+
+Como as outras rotas que alteram dados, recusa origem ou `Host` de fora (`403`).
+
+## POST /api/bot/move
+
+Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada pedido. Nada é gravado no banco.
+
+```json
+{ "start_fen": null, "moves": ["e2e4", "e7e5"], "level": 800, "color": "white", "seed": null }
+```
+
+`start_fen`: posição inicial (padrão a de sempre); `moves`: os lances em UCI desde ela; `level`: inteiro de 400 a
+3190 (rótulo aproximado) ou `"max"`; `color`: a cor que o robô joga. Campos a mais (como `clock`) são ignorados.
+Em `moves`, o roque vale como `e1g1` e também como "rei sobre a própria torre" (`e1h1`).
+
+```json
+{ "uci": "g1f3", "thinking_ms": 140 }
+```
+
+**Força:** de 1320 para cima, o limite de força do próprio Stockfish; abaixo, sorteio entre os melhores lances, com
+chance de ignorar capturas e peças atacadas (quanto menor o nível, mais); `max`, força total.
+
+**`seed` só reproduz o lance abaixo de 1320.** De 1320 a 3190 o limite de força do Stockfish (`UCI_LimitStrength`)
+não é determinístico: o motor sorteia por conta própria e o `seed` não vale. Em `max` não há sorteio e o `seed` é
+ignorado; o lance costuma se repetir, mas pode mudar quando a busca é cortada pelo limite de tempo.
+
+O robô usa um processo de motor separado, fechado após 5 minutos parado.
+
+**Erros:** `422 invalid_position` (FEN ou lance ilegal), `422 bot_level_invalid`, `409 not_bot_turn`, `409 game_over`
+(mate, empate, três repetições ou 50 lances), `503 engine_not_found`, `503 engine_failed`, `422 invalid_parameter`.
+
+## GET /api/training/journey
+
+A trilha numerada, o puzzle do dia e as metas. Query: `today`.
+
+```json
+{
+  "level": 8, "total": 57,
+  "nodes": [ { "position": 7, "puzzle_id": 31, "state": "done", "theme": "fork" }, { "position": 8, "puzzle_id": 17, "state": "current", "theme": null } ],
+  "daily": { "puzzle_id": 12, "theme": "hanging", "phase": "middlegame", "difficulty": "easy", "done": false },
+  "goal": { "done": 5, "target": 8 },
+  "week_challenge": { "done": 12, "target": 20 },
+  "records": { "storm": 23, "streak": null }
+}
+```
+
+`level` = resolvidos (com acerto contado) + 1; `total`: puzzles prontos. `nodes`: até 5 feitos, o atual e os 10
+seguintes. Ordem: resolvidos pela data do primeiro treino; depois os vencidos, os novos liberados e os demais, por
+tema; por último os trancados. `state` `locked` é só de exibição: não impede tentar. `nodes[].theme` é o tema do puzzle
+(`mate`, `fork`, `skewer`, `pin`, `hanging` ou `other`, o mesmo de `GET /api/puzzles/{id}`); é `null` no nó
+`current` (o tema fica escondido) e quando `puzzle_id` é `null`.
+
+`daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
+depois de acertá-lo hoje sem dica (acerto `hinted` não conta). Sem puzzle seu gerado antes de `today`, o puzzle do dia
+vem do catálogo do Lichess (`GET /api/puzzles/{id}` devolve `kind: "lichess"`): um de rating 1200 a 1799 (sem nenhum
+nessa faixa, qualquer um), escolhido pela data e o mesmo o dia todo, mesmo depois de resolvido e mesmo se o catálogo for
+reimportado no mesmo dia (a cópia servida hoje é reaproveitada, com o "feito" dela; só sem cópia de hoje vale a escolha
+pela data). Nesse caso este `GET` grava a cópia do puzzle no banco na primeira chamada e a marca como a do dia
+(`generation` `daily:AAAA-MM-DD`, que não aparece na API). Sem puzzle seu anterior a hoje e sem catálogo importado,
+`puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
+contadas hoje (a meta, 8, é fixa por enquanto); `week_challenge.done`: tentativas contadas desde segunda-feira.
+Os dois contam também as tentativas do catálogo do Lichess; nós e nível são só dos seus erros.
+
+`records`: melhor placar de cada modo nas corridas registradas (`POST /api/training/runs`); `null` sem corrida no
+modo. A tabela `training_runs` (migração `0013`) guarda só usuário, modo, placar e data; desfazer a migração apaga
+os placares. O `DELETE /api/engine/cache` não mexe neles.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter`.
+
+## GET /api/training/run-puzzles
+
+Os puzzles de uma corrida de Storm (Relâmpago) ou Streak (Corrida), tirados da base do Lichess importada.
+
+Query: `mode` (`storm` ou `streak`, obrigatório), `count` (1 a 100, padrão 30), `seed` (inteiro de 0 a
+2147483647, opcional: a mesma semente sobre a mesma base devolve a mesma lista; sem ela, sorteia).
+
+```json
+{
+  "mode": "storm",
+  "puzzles": [
+    { "lichess_id": "abc12", "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "moves": ["e2e4", "e7e5"], "rating": 612 }
+  ]
+}
+```
+
+`puzzles` vem em rating crescente, espalhado de 600 a 2400. Menos itens que `count` só quando a base não tem o
+bastante nessa faixa. Os dois modos sorteiam do mesmo jeito.
+
+O formato é o do Lichess, diferente de `GET /puzzles/{id}`: `fen` é a posição **antes** do lance do adversário,
+`moves[0]` é esse lance (a jogar sozinho na tela) e, a partir de `moves[1]`, alternam-se o lance do usuário e a
+resposta. A solução vai junto (é dado público) e o **navegador julga**: vale o lance igual ao gravado; quando o
+gravado dá mate, qualquer outro lance que dê mate também vale.
+
+A rota só lê: não grava tentativa, não entra na revisão nem no rating. No fim da corrida o front envia o placar
+para `POST /api/training/runs`.
+
+**Erros:** `409 user_not_configured`, `409 catalog_not_imported`, `422 invalid_parameter`.
+
+## POST /api/training/runs
+
+Registra uma corrida terminada de Storm ou Streak e diz se o placar é recorde.
+
+```json
+{ "mode": "storm", "score": 23, "today": "2026-12-18" }
+```
+
+`mode`: `storm` ou `streak`. `score`: inteiro de 0 a 10000 (`true`, decimal e texto são recusados). `today`
+(opcional): data local, a no máximo 1 dia da data do servidor.
+
+```json
+{ "mode": "storm", "score": 23, "best": 23, "is_record": true }
+```
+
+`best`: maior placar do usuário nesse modo, já contando esta corrida. `is_record`: `true` só quando o placar passa
+o melhor anterior; igualar não é recorde e a primeira corrida de placar 0 também não. O placar é declarado pelo
+cliente (app local) e cada chamada grava uma corrida: o front envia uma vez por corrida terminada.
+
+**Erros:** `409 user_not_configured`, `422 invalid_parameter` (nada é gravado).
+
+## GET /api/training/themes
+
+Um resumo por tema, sempre os seis.
+
+```json
+{
+  "recent_games": 20,
+  "themes": [
+    { "theme": "hanging", "total": 18, "solved": 4, "accuracy": 0.55, "rating": 1210, "missed_recent": 6, "allowed_recent": 2 }
+  ]
+}
+```
+
+`total`: puzzles prontos do tema; `solved`: com acerto contado. `accuracy`: de todas as tentativas contadas
+(`null` sem tentativa). `rating`: `null` com menos de 5 tentativas no tema. `missed_recent`/`allowed_recent`: de
+`missed_themes` em `GET /stats/diagnosis` nas últimas `recent_games` partidas analisadas.
+
+**Erros:** `409 user_not_configured`.
 
 ## Erros novos desta etapa
 
@@ -1730,7 +2316,7 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
 | índices de `puzzles` | `(status, phase, theme)`; `(epd)`; `(game_id)` |
 | tabela `training_progress` | `puzzle_id` (PK e FK, `CASCADE`); `box` (1 a 5); `due_on` (data); `attempts`, `hits` (só contadas); `first_seen_on`, `last_counted_on` (datas); `updated_at` |
 | índice de `training_progress` | `(due_on)` |
-| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`); `counted` (bool) |
+| tabela `puzzle_attempts` | `id`; `puzzle_id` (FK, `CASCADE`); `attempted_at` (UTC); `attempted_on` (data usada); `move_uci` (nulo em `give_up`); `result` (`correct`\|`wrong`\|`gave_up`\|`hinted`); `counted` (bool); `duration_ms` e `threat_ignored` (nulos; migração `0011`) |
 | índices de `puzzle_attempts` | `(puzzle_id)`; `(attempted_on)` |
 
 - **Colunas de `phase`/`theme`/`status` como texto**, sem enum no banco (mesmo padrão de `moves.phase`);
@@ -1750,6 +2336,55 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
   `config.py` (mais `PUZZLE_MIN_CLASS`, `PUZZLE_MAX_PER_GAME`, `PUZZLE_MARGIN`); `puzzle_engine_factory` opcional em `create_app`.
 
 ---
+
+## GET /api/settings
+
+Só leitura, para a tela de Configurações. Responde `200` sempre, também sem usuário configurado (a tela precisa
+abrir para explicar o `.env`). Não há `PUT`: tudo aqui vem do `.env` e vale depois de reiniciar o back.
+
+```json
+{
+  "account": { "configured": true, "source": "env" },
+  "engine": {
+    "version": "Stockfish 16", "analysis_depth": 12, "analysis_workers": 2, "analysis_mode": "full",
+    "deep_depth": 20, "interactive_threads": 1, "interactive_hash_mb": 128
+  },
+  "data": { "db_size_bytes": 52428800 }
+}
+```
+
+- `engine.version`: a linha `id name` do motor, a mesma de `GET /api/engine/status`; `null` se o motor não está
+  disponível. O caminho do binário não é enviado.
+- `data.db_size_bytes`: arquivo do banco mais o `-wal`, se existir; `null` se o banco não é um arquivo.
+- Sem dados da conta (o nome está em `GET /api/health`) e sem provedor, modelo ou chave do LLM (estão em
+  `GET /api/tips/status`: a tela faz as duas chamadas).
+
+## GET /api/export/games.pgn
+
+Baixa o PGN **como está guardado** (com os cabeçalhos originais do Chess.com) de cada partida do usuário, da mais
+antiga para a mais nova (`end_time`), separadas por linha em branco. Sem partidas: `200` com corpo vazio.
+
+Query (todos opcionais): `from`, `to` (`AAAA-MM-DD`, dias UTC, inclusivos), `time_class` e `color` (a sua cor).
+
+Resposta: `Content-Type: application/x-chess-pgn`, `Content-Disposition: attachment; filename="goldfish-partidas.pgn"`,
+`Cache-Control: no-store`, em fluxo (sem `Content-Length`).
+
+Erros, todos antes do primeiro byte: `409 user_not_configured`, `422 invalid_parameter`. Falha depois do primeiro
+byte **interrompe a conexão** (não há como mandar o envelope de erro): o download fica incompleto e o log leva só o
+tipo do erro.
+
+## GET /api/export/analyses.csv
+
+Uma linha por lance das partidas com análise `done`, na ordem das partidas e dos lances. Mesma query, cabeçalhos,
+erros e comportamento em fluxo de `games.pgn`, com `Content-Type: text/csv; charset=utf-8` e
+`filename="goldfish-analises.csv"`. Sem partidas: só o cabeçalho.
+
+Colunas: `game_id,end_time,ply,move_number,color,san,best_san,eval_before_cp,eval_before_mate,eval_after_cp,eval_after_mate,win_chance_loss,phase`.
+
+- Sem FEN, sem nome de adversário e sem o nome do usuário. `color` é a cor de quem fez o lance.
+- `end_time` em UTC (`2026-12-08T14:30:00Z`); avaliações do ponto de vista das brancas; vazio = não há valor.
+- Números saem como números (`-35` continua `-35`). Só em `san` e `best_san`, um valor que começa com `=`, `+`,
+  `-`, `@`, tabulação ou retorno de carro ganha um apóstrofo na frente, para a planilha não o ler como fórmula.
 
 # Etapa 6 — Dicas com LLM
 
@@ -2728,6 +3363,8 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `multipv` | inteiro de 1 a 5 | 1 |
 | `wait_ms` | inteiro de 0 a 5000: quanto a chamada pode esperar pela busca | 1500 |
 | `priority` | `normal` ou `low` (a barra usa `normal`; avaliar muitos lances filhos de uma vez usa `low`) | `normal` |
+| `prefetch` | booleano; marca o pedido como **pré-cálculo descartável** (a posição que o usuário provavelmente verá a seguir). **Só vale com `priority=low`**: com `normal`, `422 invalid_parameter` | `false` |
+| `panel` | texto de 1 a 32 caracteres (`A-Z`, `a-z`, `0-9`, `_`, `-`): **quem está olhando** (um por tabuleiro e por aba). Cada painel quer **uma posição por vez**; veja "Busca abandonada". Não vale com `prefetch=true` (`422 invalid_parameter`) | — |
 
 `GET /api/engine/eval?fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20e3%200%201&depth=14&multipv=3`
 
@@ -2746,9 +3383,11 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
   "source": "engine",
   "engine": "Stockfish 16",
   "terminal": null,
+  "complete": true,
   "lines": [
     {
       "rank": 1,
+      "depth": 14,
       "eval": { "cp": 36, "mate": null },
       "white_win_chance": 53.3,
       "move": { "uci": "e7e5", "san": "e5" },
@@ -2759,6 +3398,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
     },
     {
       "rank": 2,
+      "depth": 14,
       "eval": { "cp": 36, "mate": null },
       "white_win_chance": 53.3,
       "move": { "uci": "c7c5", "san": "c5" },
@@ -2766,6 +3406,7 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
     },
     {
       "rank": 3,
+      "depth": 14,
       "eval": { "cp": 52, "mate": null },
       "white_win_chance": 54.8,
       "move": { "uci": "d7d6", "san": "d6" },
@@ -2786,6 +3427,8 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `engine` | versão do motor que calculou |
 | `terminal` | `null`, `checkmate` ou `stalemate`; com valor, `lines` é `[]` e `depth` é `0` |
 | `lines` | de 1 a `multipv` linhas, da melhor para a pior (menos se houver poucos lances legais). Lista de variantes distintas: o primeiro lance de cada uma é diferente |
+| `complete` | `true` no `ready`: a busca acabou. **Não quer dizer que chegou à profundidade pedida** (`truncated` diz isso) |
+| `lines[].depth` | profundidade da linha. No `ready` é igual a `depth` (o **mínimo** das linhas quando o limite de tempo truncou a busca); no `pending`, a da lista parcial |
 | `lines[].eval` | `{ cp, mate }` do ponto de vista das **brancas** (mesma regra de `moves`); `mate` positivo: as brancas dão mate em N lances; exatamente um dos dois é nulo |
 | `lines[].white_win_chance` | chance de vitória das **brancas**, de 0 a 100, com 1 casa (mesma fórmula da etapa 2). Em mate: 100 ou 0. Para a cor do usuário: `100 - valor` se ele joga de pretas |
 | `lines[].move` | o primeiro lance da linha (igual a `pv[0]`) |
@@ -2801,8 +3444,36 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
   "turn": "black",
   "requested_depth": 14,
   "requested_multipv": 3,
-  "job": { "state": "queued", "queue_position": 2, "waited_ms": 1500 },
-  "retry_after_ms": 500
+  "job": { "state": "running", "queue_position": null, "waited_ms": 212 },
+  "retry_after_ms": 250,
+  "depth": 12,
+  "complete": false,
+  "lines": [
+    {
+      "rank": 1,
+      "depth": 12,
+      "eval": { "cp": 36, "mate": null },
+      "white_win_chance": 53.3,
+      "move": { "uci": "e7e5", "san": "e5" },
+      "pv": [ { "uci": "e7e5", "san": "e5" }, { "uci": "g1f3", "san": "Nf3" } ]
+    },
+    {
+      "rank": 2,
+      "depth": 12,
+      "eval": { "cp": 36, "mate": null },
+      "white_win_chance": 53.3,
+      "move": { "uci": "c7c5", "san": "c5" },
+      "pv": [ { "uci": "c7c5", "san": "c5" }, { "uci": "g1f3", "san": "Nf3" } ]
+    },
+    {
+      "rank": 3,
+      "depth": 12,
+      "eval": { "cp": 52, "mate": null },
+      "white_win_chance": 54.8,
+      "move": { "uci": "d7d6", "san": "d6" },
+      "pv": [ { "uci": "d7d6", "san": "d6" }, { "uci": "d2d4", "san": "d4" } ]
+    }
+  ]
 }
 ```
 
@@ -2811,7 +3482,16 @@ Contadores `searches_run`, `hits`, `misses`, `restarts` zeram quando o servidor 
 | `job.state` | `queued` (esperando um motor) ou `running` |
 | `job.queue_position` | 1 = a próxima a rodar; **`null` só quando `running`** (um pedido que não coube na fila cheia vem `queued` com a posição depois do fim) |
 | `job.waited_ms` | quanto esta chamada **realmente** esperou (milissegundos medidos no servidor; com `wait_ms=0` é perto de 0, não o valor pedido) |
-| `retry_after_ms` | quando repetir **a mesma chamada** (sempre 500); o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
+| `retry_after_ms` | quando repetir **a mesma chamada**: 250 quando há `lines` ou a chamada traz `panel`, senão 500; o servidor reconhece a busca pelo `epd`, `depth` e `multipv`, sem id |
+| `lines` | o **resultado parcial**: as linhas da última iteração **completa** da busca, todas da mesma profundidade (`min(multipv, lances legais)` linhas, nunca uma lista incompleta). `[]` antes da primeira iteração com profundidade 10 ou mais, e enquanto a busca está na fila |
+| `depth` | a profundidade dessa lista; `null` quando `lines` é `[]`. No mesmo trabalho só sobe, e duas respostas seguidas com o mesmo `depth` trazem as mesmas linhas |
+| `complete` | sempre `false` no `pending` |
+
+Só se publica profundidade de 10 até a anterior à pedida: a iteração final sai como `ready`, nunca como `pending`. Se o motor cair e a busca recomeçar, `lines` volta a `[]` e a profundidade recomeça (guarde o que já mostrou até a nova profundidade passar dela). Uma lista rasa pode trocar a ordem das linhas a cada profundidade e **não é a final**: mostre-a como provisória até o `ready`. Acerto no cache vem direto como `ready`, sem `pending`.
+
+**Busca abandonada.** Uma busca `normal` ou `high` que ninguém consulta há mais de 1,5 s (a chamada que ainda está dentro de `wait_ms` conta como consulta) para quando **outra** busca `normal` ou `high` é criada; juntar-se a uma busca que já existe nunca para ninguém. Repita a chamada no ritmo de `retry_after_ms` enquanto a posição estiver na tela. Um pedido com `prefetch=true` é parado **na hora** por qualquer busca `normal` ou `high` nova, e perde a marca se alguém pedir a mesma posição sem `prefetch`. A árvore de aberturas e qualquer pedido `low` sem `prefetch` nunca são parados por isso.
+
+**Painel (`panel`).** Sem ele, a regra de 1,5 s acima só é testada no instante em que a busca nova nasce, e a posição que o próprio tabuleiro acabou de consultar continua rodando. Com `panel`, quando o mesmo painel pede **outra** busca (posição, `depth` ou `multipv`), a anterior é solta **na hora**, mesmo que a nova venha do cache ou seja mate ou afogamento: se estiver rodando é interrompida, se estiver na fila sai dela. Ela **continua** se outro painel a consultou nos últimos 1,5 s ou se alguém a pediu sem `panel` e sem `prefetch` (a árvore de aberturas, por exemplo). Voltar a uma posição interrompida recomeça a busca. Gere o identificador uma vez por aba e mande-o em toda consulta do tabuleiro; o pré-cálculo não manda. Na resposta só muda o `retry_after_ms` do `pending`: 250 com `panel` ou quando já há `lines`, e 500 sem painel e sem linhas. O servidor lembra de até 64 painéis; ao passar disso esquece o que está sem pedir há mais tempo, e a busca desse painel deixa de ser solta quando ele pedir outra.
 
 Posição terminal (sem motor, `source: "rules"`):
 
@@ -2819,7 +3499,7 @@ Posição terminal (sem motor, `source: "rules"`):
 {
   "status": "ready", "fen": "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "epd": "7k/5Q2/6K1/8/8/8/8/8 b - -", "turn": "black",
   "requested_depth": 14, "requested_multipv": 1, "depth": 0, "truncated": false,
-  "source": "rules", "engine": null, "terminal": "stalemate", "lines": []
+  "source": "rules", "engine": null, "terminal": "stalemate", "complete": true, "lines": []
 }
 ```
 
@@ -2830,7 +3510,7 @@ servidor descartar a busca se ainda estiver na fila) ou após cerca de 60 s. Nã
 
 | HTTP | `code` | Quando |
 |---|---|---|
-| 422 | `invalid_parameter` | `fen` ausente, `depth`/`multipv`/`wait_ms` fora da faixa ou não inteiro, `priority` desconhecido, FEN com mais de 100 caracteres |
+| 422 | `invalid_parameter` | `fen` ausente, `depth`/`multipv`/`wait_ms` fora da faixa ou não inteiro, `priority` desconhecido, `prefetch` com `priority=normal`, `panel` fora do formato ou junto de `prefetch=true`, FEN com mais de 100 caracteres |
 | 422 | `invalid_fen` | a FEN não se lê, ou a posição é ilegal (falta rei, rei demais, peão na primeira ou última fileira, lado que não joga em xeque, ...). A `message` diz o motivo, em português |
 | 503 | `engine_not_found` | o Stockfish não abre (mesma mensagem da etapa 2). O app segue funcionando |
 | 503 | `engine_failed` | o motor caiu duas vezes seguidas **nesta** busca (já houve um reinício). Tentar de novo depois de ~10 s; a falha é lembrada por 10 s para o polling não martelar o motor |
@@ -3172,6 +3852,11 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
     "counts": {
       "user":     { "brilliant": 0, "great": 3, "best": 14, "excellent": 8, "good": 6, "inaccuracy": 3, "missed_opportunity": 1, "mistake": 1, "blunder": 1 },
       "opponent": { "brilliant": 0, "great": 1, "best": 12, "excellent": 9, "good": 8, "inaccuracy": 4, "missed_opportunity": 0, "mistake": 2, "blunder": 0 }
+    },
+    "book": { "user": 4, "opponent": 4 },
+    "counts_off_book": {
+      "user":     { "brilliant": 0, "great": 3, "best": 10, "excellent": 8, "good": 6, "inaccuracy": 3, "missed_opportunity": 1, "mistake": 1, "blunder": 1 },
+      "opponent": { "brilliant": 0, "great": 1, "best": 8, "excellent": 9, "good": 8, "inaccuracy": 4, "missed_opportunity": 0, "mistake": 2, "blunder": 0 }
     }
   },
   "moves": [
@@ -3219,6 +3904,108 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 
 Compatibilidade: `classification`, `errors`, `win_chance_*`, `best`, `eval_*` e `thresholds` são exatamente os de hoje. Partida não analisada: `review: { "available": false, "counts": null }`,
 `move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` (no detalhe e, desde a etapa 10.1, também na lista) e `analysis_version` nulos.
+
+### `GET /api/games/{id}`: livro, frases, efeitos e resumo
+
+```json
+{
+  "review": {
+    "available": true,
+    "counts": { "user": { "...": 0 }, "opponent": { "...": 0 } },
+    "book": { "user": 4, "opponent": 4 },
+    "counts_off_book": { "user": { "...": 0 }, "opponent": { "...": 0 } }
+  },
+  "moves": [
+    {
+      "ply": 27,
+      "in_book": false,
+      "comment": "Esse lance permite Nxe5, que captura a dama em e5.",
+      "effects": [ { "kind": "capture", "from": "c6", "to": "e5" } ],
+      "badge": { "kind": "fork", "square": "e5", "fallback": "best" }
+    }
+  ],
+  "insights": {
+    "headline": "Você jogou abaixo da sua média: precisão 62,4, média 76,4. O ponto mais fraco foi o final.",
+    "highlights": [
+      { "ply": 23, "san": "Nxf7", "uci": "e5f7", "fen_before": "...", "kind": "fork" }
+    ],
+    "phase_grades": {
+      "user": { "opening": "best", "tactics": "good", "strategy": "excellent", "endgame": null },
+      "opponent": { "opening": "excellent", "tactics": "mistake", "strategy": "good", "endgame": null }
+    },
+    "standing": {
+      "games": 212,
+      "items": {
+        "accuracy": { "better_than": 82 },
+        "opening": { "better_than": 64 },
+        "middlegame": { "better_than": 71 },
+        "endgame": { "better_than": null },
+        "blunders": { "better_than": 55 }
+      }
+    }
+  }
+}
+```
+
+**Lance de livro.** `in_book` é verdadeiro quando o meio-lance está dentro do trecho da partida que segue a base de
+teoria, a partida já está indexada e o lance perdeu menos de 10 pontos de chance. Sem análise, vale sem o corte de
+perda. `review.book` conta os lances de livro de cada lado (sempre presente). `review.counts_off_book` são as nove
+classes **sem** os lances de livro, para a tabela da revisão; `counts` não muda. `counts_off_book` é `null` quando
+`review.available` é falso.
+
+**Frase (`comment`).** Só em lance com `classification` (imprecisão, erro, chance perdida ou capivarada), dos dois
+lados; `null` nos demais. Vale a primeira regra: o melhor lance dava mate (imediato ou forçado); o melhor lance
+capturava uma peça (cavalo, bispo, torre ou dama; peão não conta); a melhor resposta do adversário captura uma
+dessas peças (diz qual e a casa); senão, "O melhor lance era X.". Sem melhor lance gravado, `null`.
+
+**Efeitos (`effects`).** Desenho da melhor resposta ao lance com erro: `capture` (captura, inclusive de peão),
+`mate` (a resposta dá xeque-mate) e `fork` (a peça da resposta passa a atacar dois alvos; não vem junto de `mate`).
+`from` e `to` são as casas da resposta. Lista vazia nos demais lances.
+
+**Selo do lance (`badge`).** O ícone final do lance **jogado**, já escolhido pelo servidor; o front não refaz a regra.
+`null` quando não há o que mostrar (sem classe, fora do livro e sem mate). Não confundir com `effects`, que é o que o
+adversário ganha **depois** de um erro e desenha a seta.
+
+| Campo | Significado |
+|---|---|
+| `kind` | `brilliant`, `great`, `best`, `excellent`, `good`, `inaccuracy`, `missed_opportunity`, `mistake`, `blunder` (as nove classes), `book` ou um especial: `mate`, `fork`, `skewer`, `pin`, `hanging`, `queen_sacrifice`, `rook_seventh` (17 valores) |
+| `square` | casa de destino do lance (`uci[2:4]`): no roque, a casa final do rei; na promoção, a casa da promoção; no en passant, a casa do peão que captura |
+| `fallback` | o selo a desenhar quando o front não tem ícone para `kind`: `book` se o lance é de livro, senão a classe (`move_class`), senão `null`. É `null` quando `kind` já é uma classe ou `book` (o próprio `kind` é o selo final). Valores: as nove classes ou `book` (10) |
+
+Prioridade, aplicada no servidor: (1) especial; (2) `book` (`in_book`); (3) a classe; (4) `null`. Regras do especial:
+
+- `mate`: o lance dá xeque-mate. Vale sempre, também em partida sem análise e em lance ruim.
+- `fork`: a peça movida ataca dois alvos **e** não perde material se capturada (cada captura legal no destino é
+  trocada até o fim sem ganho para o adversário; atacante cravado não conta). Só em lance de classe `brilliant`,
+  `great`, `best`, `excellent` ou `good`: nunca em `inaccuracy`, `missed_opportunity`, `mistake` ou `blunder`, e
+  nunca sem `move_class` (partida sem análise ou de versão 1: só `mate` e `book`).
+- Nos lances que estão em `insights.highlights`, `kind` é o `kind` do destaque (inclusive `skewer`, `pin`, `hanging`,
+  `queen_sacrifice` e `rook_seventh`) e `square` é o destino do lance, para a lista "Desta partida" e o tabuleiro
+  dizerem o mesmo. Fora da lista só `mate` e `fork` têm regra própria, então o tabuleiro pode ter ícone em lance que
+  a lista não traz (a lista tem teto de 8 e pula captura óbvia), o `mate` da lista é o forçado e o de fora é o
+  xeque-mate dado, e o `hanging` da lista inclui salvar a própria peça.
+- O front só tem arquivo de ícone para `mate` e `fork`: nos demais especiais desenha o ícone de `fallback`.
+
+**`insights`** é `null` quando `review.available` é falso.
+
+- `headline`: a precisão do usuário na partida contra a média dele (todas as partidas analisadas, inclusive esta):
+  diferença de até 5 pontos para mais ou para menos é "se manteve". Depois, a fase de pior perda média, que é
+  omitida quando a pior já é `best`.
+- `highlights`: até 8 lances do usuário iguais ao melhor do motor, com perda menor que 2 e que não sejam captura
+  óbvia (recaptura, ou captura de dama ou torre). `kind` é o tema tático do lance (`mate`, `fork`, `skewer`, `pin`,
+  `hanging`). `mate` só quando o lance dá mate ou começa um mate forçado: defender uma ameaça de mate não é destaque
+  (o lance ainda entra se tiver outro tema). Sem tema, `queen_sacrifice` (material entregue a partir de 9) ou `rook_seventh` (torre que chega à
+  7ª fileira); sem nenhum deles, o lance não entra. Lances seguidos do mesmo mate forçado contam uma vez.
+- `phase_grades`: a perda média dos lances de cada lado em cada grupo, virada em classe: menos de 1 `best`, menos de
+  2 `excellent`, menos de 5 `good`, menos de 10 `inaccuracy`, menos de 20 `mistake`, senão `blunder`; grupo sem lance,
+  `null`. `opening` e `endgame` são as fases do lance; no meio-jogo, `tactics` quando o melhor lance era captura ou
+  xeque e `strategy` no resto.
+- `standing` ("onde você está"): compara esta partida só com as **outras partidas analisadas do próprio usuário**
+  que têm a precisão calculada; `games` é quantas são. `better_than` é a porcentagem (inteiro) delas que foi pior
+  que esta naquela medida, com empate valendo metade. `accuracy`: maior é melhor. `opening`, `middlegame`,
+  `endgame`: perda média de chance dos lances do usuário na fase, menor é melhor. `blunders`: capivaradas na
+  partida, menor é melhor. `null` com menos de 10 partidas comparáveis naquela medida, ou quando esta partida não
+  tem lance na fase.
 
 ### `POST /api/analysis` (acréscimo)
 

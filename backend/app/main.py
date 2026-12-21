@@ -10,7 +10,7 @@ from datetime import datetime
 from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
-from app.api import analysis, analysis_deep, games, health, openings, puzzles, repertoire, stats, sync, tips, training
+from app.api import analysis, analysis_deep, app_settings, bot, export, games, health, openings, puzzles, repertoire, stats, sync, tips, training
 from app.api import engine as engine_api  # `engine` aqui dentro já é o do banco
 from app.api.errors import register_error_handlers
 from app.clock import utcnow
@@ -23,6 +23,8 @@ from app.services.analise_profunda import DeepAnalysisService
 from app.services.avaliacoes import EvalCache
 from app.services.chesscom import ChessComClient
 from app.services.contagem_classes import ClassCountManager
+from app.services.comparacao import StandingCache
+from app.services.diagnostico import DiagnosisCache
 from app.services.dicas_resumo import SummaryCache
 from app.services.fila_analise import AnalysisManager
 from app.services.geracao_dicas import TipsManager
@@ -31,6 +33,7 @@ from app.services.llm import LLMClient, LLMConfig, make_client, resolve_config
 from app.services.motor_interativo import EngineService
 from app.services.preenchimento import IndexManager
 from app.services.puzzles import PuzzleParams
+from app.services.robo import BotService
 from app.services.sincronizacao import SyncManager
 from app.services.stockfish import ChessEngine, DeepEngine, LineEngine, SearchEngine, StockfishEngine
 
@@ -44,6 +47,7 @@ def create_app(
     llm_client_factory: Callable[[LLMConfig], LLMClient] = make_client,
     interactive_engine_factory: Callable[[], SearchEngine] | None = None,
     deep_engine_factory: Callable[[], DeepEngine] | None = None,
+    bot_engine_factory: Callable[[], object] | None = None,
 ) -> FastAPI:
     """Os parâmetros existem para os testes trocarem configuração, rede, relógio e motor."""
     configure_logging()
@@ -108,6 +112,10 @@ def create_app(
         time_limit=settings.engine_deep_time_limit,
         queue_limit=settings.engine_deep_queue,
     )
+    def open_bot_stockfish() -> StockfishEngine:
+        return StockfishEngine(settings.stockfish_path, settings.analysis_depth, threads=1)
+
+    bot_service = BotService(bot_engine_factory or open_bot_stockfish)
     llm_config = resolve_config(settings)
     tips_manager = TipsManager(session_factory, llm_config, llm_client_factory, settings.tips_max, clock)
 
@@ -121,6 +129,7 @@ def create_app(
         finally:  # vale também se o desligamento for forçado (Ctrl+C duas vezes)
             engine_service.shutdown()  # o interativo é independente dos outros: para primeiro
             deep_service.shutdown()
+            bot_service.shutdown()
             index_manager.stop()
             class_count_manager.stop()
             analysis_manager.shutdown()  # primeiro a análise: é ela quem liga a geração
@@ -133,10 +142,14 @@ def create_app(
     app.state.index_manager = index_manager
     app.state.class_count_manager = class_count_manager
     app.state.engine_service = engine_service
+    app.state.eval_cache = eval_cache
     app.state.deep_service = deep_service
+    app.state.bot_service = bot_service
     app.state.puzzle_manager = puzzle_manager
     app.state.tips_manager = tips_manager
     app.state.summary_cache = SummaryCache()
+    app.state.standing_cache = StandingCache()
+    app.state.diagnosis_cache = DiagnosisCache()
     app.state.puzzle_params = puzzle_params
     app.state.clock = clock
     app.state.settings = settings
@@ -146,6 +159,6 @@ def create_app(
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, extra_hosts=settings.api_allowed_hosts)  # CSRF e DNS rebinding (app/security.py)
     register_error_handlers(app)
-    for module in (health, sync, analysis, analysis_deep, engine_api, stats, games, openings, repertoire, puzzles, training, tips):
+    for module in (health, sync, analysis, analysis_deep, bot, engine_api, stats, games, openings, repertoire, puzzles, training, tips, app_settings, export):
         app.include_router(module.router, prefix="/api")
     return app

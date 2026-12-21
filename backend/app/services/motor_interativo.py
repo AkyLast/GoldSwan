@@ -39,7 +39,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.clock import utcnow
 from app.services.avaliacoes import DEEP_MIN_DEPTH, EvalCache, EvalLine, EvalResult, NewLine
 from app.services.classificador import Evaluation
-from app.services.stockfish import EngineCrashed, EngineNotFound, SearchEngine, StopFlag
+from app.services.stockfish import EngineCrashed, EngineNotFound, SearchEngine, SearchLine, StopFlag
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +51,9 @@ KILL_GRACE = 5.0  # motor que não responde até `time_limit` + isto é morto
 SHUTDOWN_TIMEOUT = 5.0
 DEFAULT_TTL = 10.0  # trabalho de rota que ninguém repete por este tempo é descartado
 FINISHED_LIMIT = 64  # resultados concluídos lembrados ao mesmo tempo (os velhos saem antes)
+LIVE_MIN_DEPTH = 10
+ABANDON_SECONDS = 1.5
+PANEL_LIMIT = 64
 # Textos FIXOS para o `last_error` do status: nada de caminho do Stockfish, FEN ou mensagem de biblioteca.
 NOT_FOUND_MESSAGE = "O Stockfish não foi encontrado ou não iniciou."
 CRASH_MESSAGE = "O motor caiu durante uma busca."
@@ -100,6 +103,11 @@ class Job:
     error: Exception | None = None
     stop: StopFlag = field(default_factory=StopFlag)
     done: threading.Event = field(default_factory=threading.Event)
+    live: bool = False
+    speculative: bool = False
+    anchored: bool = False
+    waiters: int = 0
+    partial: tuple[int, tuple[SearchLine, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +118,7 @@ class Pending:
     state: str  # "queued" | "running"
     queue_position: int | None  # 1 = a próxima a rodar
     job: Job  # quem quiser esperar de verdade pode usar job.done.wait()
+    partial: tuple[int, tuple[SearchLine, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -190,6 +199,7 @@ class EngineService:
 
         self._cond = threading.Condition()  # protege TUDO o que vem abaixo
         self._jobs: dict[Hashable, Job] = {}  # na fila ou rodando (a chave deduplica)
+        self._panels: dict[str, tuple[Hashable, float]] = {}
         self._queue: list[Job] = []
         self._running: set[Job] = set()
         self._failed: dict[Hashable, tuple[Exception, float]] = {}
@@ -218,6 +228,8 @@ class EngineService:
         time_limit: float | None = None,
         ttl: float | None = DEFAULT_TTL,
         exact_depth: bool = False,
+        prefetch: bool = False,
+        panel: str | None = None,
     ) -> "EvalResult | Pending":
         """Avaliação da posição: do cache, ou de uma busca (espera até `wait` s; senão `Pending`).
 
@@ -228,21 +240,25 @@ class EngineService:
         board = parse_position(position)
         epd = board.epd()
         legal = board.legal_moves.count()
-        if legal == 0:  # mate ou afogamento: nem o motor nem o cache
-            terminal = "checkmate" if board.is_check() else "stalemate"
-            return EvalResult(epd, 0, depth, multipv, [], "rules", False, None, terminal)
-
         limit = time_limit or self._time_limit
         key = ("eval", epd, depth, multipv, limit, "exact") if exact_depth else ("eval", epd, depth, multipv, limit)
-        job = self._join(key, priority)
-        if job is None:
-            version = self._engine_version()
-            cached = self._lookup(epd, version, depth, multipv, legal, exact_depth)
-            if cached is not None:
-                self._cache.counters.hit()
-                return EvalResult(epd, cached.depth, depth, multipv, cached.lines, "cache", False, version)
-            task = self._eval_task(epd, depth, multipv, legal, limit, exact_depth)
-            job, _created = self._create(key, task, priority, ttl, limit)
+        anchored = panel is None and not prefetch
+        with self._moving_panel(panel, key):
+            if legal == 0:  # mate ou afogamento: nem o motor nem o cache
+                terminal = "checkmate" if board.is_check() else "stalemate"
+                return EvalResult(epd, 0, depth, multipv, [], "rules", False, None, terminal)
+
+            job = self._join(key, priority, prefetch, anchored)
+            if job is None:
+                version = self._engine_version()
+                cached = self._lookup(epd, version, depth, multipv, legal, exact_depth)
+                if cached is not None:
+                    self._cache.counters.hit()
+                    return EvalResult(epd, cached.depth, depth, multipv, cached.lines, "cache", False, version)
+                task = self._eval_task(epd, depth, multipv, legal, limit, exact_depth)
+                job, _created = self._create(
+                    key, task, priority, ttl, limit, live=True, speculative=prefetch, anchored=anchored
+                )
         return self._wait(job, wait)
 
     def peek(self, position: "chess.Board | str", depth: int, multipv: int = 1) -> EvalResult | None:
@@ -409,19 +425,56 @@ class EngineService:
 
     # ------------------------------------------------------------------ registro e fila (sob _cond)
 
-    def _join(self, key: Hashable, priority: Priority) -> Job | None:
+    @contextmanager
+    def _moving_panel(self, panel: str | None, key: Hashable):
+        released = None if panel is None else self._switch_panel(panel, key)
+        try:
+            yield
+        finally:
+            if released is not None:
+                released.stop.set()
+
+    def _switch_panel(self, panel: str, key: Hashable) -> Job | None:
+        with self._cond:
+            now = self._clock()
+            previous = self._panels.pop(panel, None)
+            self._panels[panel] = (key, now)
+            if len(self._panels) > PANEL_LIMIT:
+                del self._panels[next(iter(self._panels))]
+            if previous is None or previous[0] == key:
+                return None
+            return self._release(previous[0], now)
+
+    def _release(self, key: Hashable, now: float) -> Job | None:
+        job = self._jobs.get(key)
+        if job is None or not job.live or job.anchored:
+            return None
+        if any(other == key and now - seen <= ABANDON_SECONDS for other, seen in self._panels.values()):
+            return None
+        if job.state == "queued":
+            self._queue.remove(job)
+            self._settle(job, "cancelled")
+            return None
+        del self._jobs[key]
+        return job
+
+    def _join(self, key: Hashable, priority: Priority, prefetch: bool = False, anchored: bool = False) -> Job | None:
         with self._cond:
             job = self._jobs.get(key)
             if job is not None:
-                self._touch(job, priority)
+                self._touch(job, priority, prefetch, anchored)
             return job
 
-    def _touch(self, job: Job, priority: Priority) -> None:
+    def _touch(self, job: Job, priority: Priority, prefetch: bool = False, anchored: bool = False) -> None:
         job.last_requested = self._clock()
+        job.anchored = job.anchored or anchored
         job.priority = min(job.priority, priority)
+        if not prefetch:
+            job.speculative = False
 
     def _create(
-        self, key: Hashable, task: Callable, priority: Priority, ttl: float | None, time_limit: float
+        self, key: Hashable, task: Callable, priority: Priority, ttl: float | None, time_limit: float,
+        *, live: bool = False, speculative: bool = False, anchored: bool = False,
     ) -> tuple[Job, bool]:
         """Entra na fila (ou junta-se ao trabalho de mesma chave). Devolve (trabalho, criou)."""
         with self._cond:
@@ -429,7 +482,7 @@ class EngineService:
                 raise EngineFailed("O serviço do motor está desligando.")
             existing = self._jobs.get(key)
             if existing is not None:
-                self._touch(existing, priority)
+                self._touch(existing, priority, speculative, anchored)
                 return existing, False
             now = self._clock()
             finished = self._finished.get(key)
@@ -448,14 +501,29 @@ class EngineService:
                 if now - self._engine_down[1] < self._failure_ttl:
                     raise self._engine_down[0]
                 self._engine_down = None
-            job = Job(key, task, priority, ttl, time_limit, last_requested=now, created=now)
+            job = Job(
+                key, task, priority, ttl, time_limit, last_requested=now, created=now,
+                live=live, speculative=speculative, anchored=anchored,
+            )
             if len(self._queue) >= self._queue_limit and self._make_room_or_reject(job):
                 return job, False  # o próprio pedido era o pior: não entra na fila (volta como pendente)
             self._jobs[key] = job
             self._queue.append(job)
             self._start_workers()
             self._cond.notify()
-            return job, True
+            victims = self._to_stop(job, now)
+        for victim in victims:
+            victim.stop.set()
+        return job, True
+
+    def _to_stop(self, newcomer: Job, now: float) -> list[Job]:
+        if newcomer.priority > Priority.NORMAL:
+            return []
+        return [
+            job for job in self._running
+            if job is not newcomer and job.live and job.ttl is not None and job.waiters == 0
+            and (job.speculative or (job.priority <= Priority.NORMAL and now - job.last_requested > ABANDON_SECONDS))
+        ]
 
     def _make_room_or_reject(self, newcomer: Job) -> bool:
         """Fila cheia: sai o trabalho de pior prioridade e, entre iguais, o mais antigo (só os que expiram).
@@ -517,8 +585,16 @@ class EngineService:
 
     def _wait(self, job: Job, wait: float) -> Any:
         if wait > 0:
-            job.done.wait(wait)
+            with self._cond:
+                job.waiters += 1
+            try:
+                job.done.wait(wait)
+            finally:
+                with self._cond:
+                    job.waiters -= 1
         with self._cond:
+            if job.state in ("queued", "running"):
+                job.last_requested = self._clock()
             if job.state == "done":
                 return job.result
             if job.state == "failed":
@@ -528,7 +604,7 @@ class EngineService:
                     raise EngineFailed("O serviço do motor está desligando.")
                 return Pending(job.key, "queued", len(self._queue) + 1, job)  # expulso/recusado: repetir recria a busca
             if job.state == "running":
-                return Pending(job.key, "running", None, job)
+                return Pending(job.key, "running", None, job, job.partial)
             position = self._order().index(job) + 1
             return Pending(job.key, "queued", position, job)
 
@@ -595,6 +671,7 @@ class EngineService:
                 with self._cond:
                     self._crashed_engine = True  # o próximo processo aberto conta como reinício (em _open_engine)
                     self._note_error("engine_failed", CRASH_MESSAGE)
+                    job.partial = None
                 if attempt == 2:
                     failure = EngineFailed("O motor caiu duas vezes seguidas nesta busca.")
                     with self._cond:
@@ -618,7 +695,13 @@ class EngineService:
         return engine  # inalcançável: o laço sempre retorna
 
     def _execute(self, job: Job, engine: SearchEngine) -> Any:
+        if job.live:
+            return job.task(engine, job.stop, lambda lines: self._publish(job, lines))
         return job.task(engine, job.stop)  # cada tarefa vigia só a sua busca (`_watchdog`), não o banco
+
+    def _publish(self, job: Job, lines: list[SearchLine]) -> None:
+        with self._cond:
+            job.partial = (lines[0].depth, tuple(lines))
 
     @contextmanager
     def _watchdog(self, engine: SearchEngine, limit: float):
@@ -703,14 +786,18 @@ class EngineService:
             return 0
 
     def _eval_task(self, epd: str, depth: int, multipv: int, legal: int, limit: float, exact: bool = False):
-        def task(engine: SearchEngine, stop: StopFlag) -> EvalResult | None:
+        def task(engine: SearchEngine, stop: StopFlag, publish: Callable[[list[SearchLine]], None]) -> EvalResult | None:
             cached = self._lookup(epd, engine.name, depth, multipv, legal, exact)
             if cached is not None:  # outro trabalho acabou de calcular: não roda de novo
                 self._cache.counters.hit()
                 return EvalResult(epd, cached.depth, depth, multipv, cached.lines, "cache", False, engine.name)
             self._cache.counters.miss()
+            def publish_live(found: list[SearchLine]) -> None:
+                if LIVE_MIN_DEPTH <= found[0].depth < depth:
+                    publish(found)
+
             with self._watchdog(engine, limit):
-                lines = engine.search(chess.Board(epd + " 0 1"), depth, multipv, limit, stop)
+                lines = engine.search(chess.Board(epd + " 0 1"), depth, multipv, limit, stop, publish=publish_live)
             if lines is None:
                 return None
             if not lines:

@@ -62,10 +62,14 @@ def test_campos_do_segundo_lance_e_do_sacrificio(tmp_path):
     assert second["eval_second"] is None and second["second_margin"] is None and second["only_move"] is None
 
 
+NO_BOOK = {"user": 0, "opponent": 0}
+
+
 def test_versao_1_nao_tem_classe_e_a_revisao_fica_indisponivel(tmp_path):
     app, game_id = seeded(tmp_path, analysis_version=1, extras={})
     data = detail(app, game_id)
-    assert data["review"] == {"available": False, "counts": None}
+    assert data["review"] == {"available": False, "counts": None, "book": NO_BOOK, "counts_off_book": None}
+    assert data["insights"] is None
     for move in data["moves"]:
         assert move["move_class"] is None and move["is_sacrifice"] is None and move["sacrifice_value"] is None
         assert move["eval_second"] is None and move["second_margin"] is None and move["only_move"] is None
@@ -77,7 +81,8 @@ def test_versao_1_nao_tem_classe_e_a_revisao_fica_indisponivel(tmp_path):
 def test_partida_sem_analise_nao_tem_nada_novo(tmp_path):
     app, game_id = seeded(tmp_path, analysis=None, extras={})
     data = detail(app, game_id)
-    assert data["review"] == {"available": False, "counts": None}
+    assert data["review"] == {"available": False, "counts": None, "book": NO_BOOK, "counts_off_book": None}
+    assert data["insights"] is None
     assert data["game"]["analysis_version"] is None and data["game"]["accuracy"] is None
     assert all(m["move_class"] is None for m in data["moves"])
 

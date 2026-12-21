@@ -14,12 +14,15 @@
 *.pgn
 !backend/tests/**/*.pgn
 backend/data/downloads/
+*.zst
 
 # python
 __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+.pytest_tmp/
+*.egg-info/
 .ruff_cache/
 .coverage
 htmlcov/

@@ -10,8 +10,10 @@ gasta ~0,09 s só para trazer as linhas; o ORM custava quase o dobro). Passar di
 O detalhe de UM puzzle não carrega os 10 mil: `load_single` pergunta ao banco só a posição dele na trilha.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from statistics import median
 
 import chess
 from sqlalchemy import and_, case, func, or_, select, update
@@ -21,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.db.models import Game, GameAnalysis, Move, Puzzle, PuzzleAttempt, TrainingProgress
 from app.schemas import (
     DayStats,
+    ErrorReason,
     MapCoverage,
     MapTotals,
     MoveRef,
@@ -29,23 +32,58 @@ from app.schemas import (
     PuzzleItem,
     PuzzleOpening,
     PuzzleProgress,
+    PuzzleRating,
     Trail,
     TrailStates,
     TrainingMap,
     TrainingStats,
     ThemeStats,
+    BoxStats,
+    DailyPuzzle,
+    GoalProgress,
+    Journey,
+    JourneyNode,
+    PhaseStats,
+    ThemeOverview,
+    ThemePhaseStats,
+    TrainingRating,
+    TrainingThemes,
     UnlockRule,
 )
 from app.services.aberturas import Theory
-from app.services.classificador import classify
+from app.services.ameaca import ignores_threat
+from app.services.classificador import PHASES, classify
+from app.services.rating import (
+    BASE_RATING,
+    CATALOG_KIND,
+    MAX_BOX,
+    Attempt,
+    current_rating,
+    difficulty_of,
+    load_attempts,
+    load_catalog_attempts,
+    points_of,
+    preview,
+    rating_summary,
+    ratings_by,
+)
+from app.services.recordes import records_of
+from app.services.temas import THEMES
 
 # Dias até a próxima revisão, por caixa.
 INTERVALS = {1: 1, 2: 3, 3: 7, 4: 14, 5: 30}
-MAX_BOX = 5
 NEW_PER_DAY = 5
 UNLOCK_INITIAL = 5  # puzzles liberados numa trilha nova
 UNLOCK_STEP = 5  # quantos a mais a cada...
 UNLOCK_PER_SOLVED = 3  # ...3 puzzles resolvidos
+
+DAILY_GOAL = 8
+WEEK_CHALLENGE = 20
+NODES_DONE = 5
+NODES_AHEAD = 10
+
+ERROR_REASONS = ("too_fast", "ignored_threat", "short_calc")
+MIN_CORRECT_FOR_FAST = 5
 
 STATE_OF_BOX = {1: "learning", 2: "reviewing", 3: "reviewing", 4: "reviewing", 5: "mastered"}
 
@@ -77,6 +115,8 @@ class PuzzleRow:
     hits: int
     first_seen_on: date | None
     last_on: date | None  # último dia com tentativa contada
+    difficulty: str
+    rating: int
 
     @property
     def state(self) -> str:
@@ -123,6 +163,7 @@ def ready_rows_query(username: str):
             Game.opening_family, Game.end_time,
             TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
             TrainingProgress.hits, TrainingProgress.first_seen_on, TrainingProgress.last_counted_on,
+            Puzzle.color, Puzzle.eval_best_mate, Game.user_rating,
         )
         .select_from(Puzzle)
         .join(Game, Game.id == Puzzle.game_id)
@@ -133,7 +174,10 @@ def ready_rows_query(username: str):
 
 
 def to_row(values) -> PuzzleRow:
-    return PuzzleRow(*values[:11], values[11] or 0, values[12] or 0, *values[13:15])
+    difficulty = difficulty_of(values[4], values[15], values[16])
+    return PuzzleRow(
+        *values[:11], values[11] or 0, values[12] or 0, *values[13:15], difficulty, points_of(values[17], difficulty)
+    )
 
 
 def load_overview(session: Session, username: str) -> Overview:
@@ -202,6 +246,7 @@ class ListFilters:
     kind: str | None = None
     family: str | None = None
     epd: str | None = None
+    difficulty: str | None = None
 
 
 def filter_rows(overview: Overview, filters: ListFilters, today: date) -> list[PuzzleRow]:
@@ -216,6 +261,7 @@ def filter_rows(overview: Overview, filters: ListFilters, today: date) -> list[P
             and (filters.kind is None or row.kind == filters.kind)
             and (filters.family is None or row.family == filters.family)
             and (filters.epd is None or row.epd == filters.epd)
+            and (filters.difficulty is None or row.difficulty == filters.difficulty)
         )
 
     return [row for row in overview.rows if keep(row)]
@@ -229,12 +275,14 @@ def sort_rows(rows: list[PuzzleRow], sort: str) -> list[PuzzleRow]:
     return sorted(rows, key=trail_order)  # "loss": maior perda primeiro
 
 
-def build_queue(overview: Overview, today: date, limit: int) -> tuple[dict, list[PuzzleRow]]:
+def build_queue(
+    overview: Overview, today: date, limit: int, reviews: list[PuzzleRow]
+) -> tuple[dict, list[PuzzleRow]]:
     """Vencidos primeiro, depois novos desbloqueados até a cota do dia."""
     rank = overview.theme_rank
     due = sorted(
-        (row for row in overview.rows if row.is_due(today)),
-        key=lambda row: (rank[row.theme], row.due_on, row.box, row.id),
+        (row for row in [*overview.rows, *reviews] if row.is_due(today)),
+        key=lambda row: (rank.get(row.theme, len(rank)), row.due_on, row.box, row.id),
     )
     new_today = sum(1 for row in overview.rows if row.first_seen_on == today)
     new = sorted(
@@ -314,6 +362,9 @@ def build_items(
                 ),
                 locked=row.id in locked,
                 progress=progress_of(row),
+                difficulty=row.difficulty,
+                rating=row.rating,
+                tags=puzzle.tags.split() if puzzle.tags else None,
             )
         )
     return items
@@ -327,22 +378,78 @@ def puzzle_game(game: Game) -> PuzzleGame:
         opponent=game.opponent,
         result=game.result,
         time_class=game.time_class,
+        user_rating=game.user_rating,
+        opponent_rating=game.opponent_rating,
+        time_control=game.time_control,
     )
+
+
+def puzzle_rating(session: Session, username: str, row: PuzzleRow, game: Game | None, today: date) -> PuzzleRating:
+    attempts = load_attempts(session, username)
+    if row.last_on is not None and row.last_on >= today:
+        return PuzzleRating(current=current_rating(attempts), gain=None, loss=None)
+    start = (game.user_rating if game else None) or BASE_RATING
+    gain, loss = preview(attempts, row.rating, start)
+    return PuzzleRating(current=current_rating(attempts), gain=gain, loss=loss)
 
 
 # --- tentativas ---
 
 
-def parse_move(puzzle: Puzzle, text: str) -> tuple[chess.Board, chess.Move]:
-    """Lance em UCI validado contra a posição do puzzle."""
-    try:
-        move = chess.Move.from_uci(text.strip().lower())
-    except ValueError:
-        raise MalformedMove(text) from None
+@dataclass(frozen=True)
+class Judged:
+    board: chess.Board
+    move: chess.Move
+    correct: bool
+    finished: bool
+    reply: str | None = None
+
+
+def read_moves(texts: list[str]) -> list[chess.Move]:
+    moves = []
+    for text in texts:
+        try:
+            moves.append(chess.Move.from_uci(text.strip().lower()))
+        except ValueError:
+            raise MalformedMove(text) from None
+    return moves
+
+
+def judge(puzzle: Puzzle, texts: list[str]) -> Judged:
+    moves = read_moves(texts)
     board = chess.Board(puzzle.fen)
-    if move not in board.legal_moves:
-        raise IllegalMove(text)
-    return board, move
+    line = puzzle.line_uci.split() if puzzle.kind == CATALOG_KIND else [puzzle.solution_uci]
+    expected = line[::2]
+    for step, move in enumerate(moves):
+        if move not in board.legal_moves:
+            raise IllegalMove(move.uci())
+        if not accepts(puzzle, board, move, expected[step]):
+            return Judged(board, move, correct=False, finished=True)
+        if step == len(expected) - 1:
+            if step < len(moves) - 1:
+                raise MalformedMove("lances além da solução")
+            return Judged(board, move, correct=True, finished=True)
+        if step == len(moves) - 1:
+            return Judged(board, move, correct=True, finished=False, reply=line[2 * step + 1])
+        board.push(move)
+        board.push(chess.Move.from_uci(line[2 * step + 1]))
+    raise MalformedMove("sem lances")
+
+
+def gives_mate(board: chess.Board, move: chess.Move) -> bool:
+    after = board.copy(stack=False)
+    after.push(move)
+    return after.is_checkmate()
+
+
+def accepts(puzzle: Puzzle, board: chess.Board, move: chess.Move, expected: str) -> bool:
+    if move.uci() == expected:
+        return True
+    return (
+        puzzle.kind == CATALOG_KIND
+        and gives_mate(board, move)
+        and gives_mate(board, chess.Move.from_uci(expected))
+    )
 
 
 def san_line(fen: str, ucis: list[str]) -> list[MoveRef]:
@@ -356,15 +463,25 @@ def san_line(fen: str, ucis: list[str]) -> list[MoveRef]:
 
 
 def register_attempt(
-    session: Session, puzzle: Puzzle, move: chess.Move | None, today: date, now: datetime
+    session: Session,
+    puzzle: Puzzle,
+    judged: Judged | None,
+    today: date,
+    now: datetime,
+    hinted: bool = False,
+    duration_ms: int | None = None,
 ) -> PuzzleAttemptResult:
     """Grava a tentativa e, se for a primeira do dia deste puzzle, move a caixa.
 
-    `move` None = "ver solução" (conta como erro). Quem chama faz o commit.
+    `judged` None = "ver solução" (conta como erro). Acerto parcial não grava nada. Quem chama faz o commit.
     """
-    board = chess.Board(puzzle.fen)
-    correct = move is not None and move.uci() == puzzle.solution_uci
-    result = "gave_up" if move is None else "correct" if correct else "wrong"
+    board = chess.Board(puzzle.fen) if judged is None else judged.board
+    move = None if judged is None else judged.move
+    correct = judged is not None and judged.correct
+    if judged is not None and not judged.finished:
+        return partial_result(session, puzzle, judged, today)
+    result = "gave_up" if move is None else "wrong" if not correct else "hinted" if hinted else "correct"
+    hit = result == "correct"
 
     current = session.execute(
         select(TrainingProgress.box, TrainingProgress.last_counted_on).where(
@@ -372,7 +489,8 @@ def register_attempt(
         )
     ).first()
     # Um puzzle novo conta como caixa 1: acertar de primeira leva à 2.
-    box = min((current.box if current else 1) + 1, MAX_BOX) if correct else 1
+    previous_box = current.box if current else 1
+    box = min(previous_box + 1, MAX_BOX) if hit else previous_box if result == "hinted" else 1
     due_on = today + timedelta(days=INTERVALS[box])
 
     # Só a primeira tentativa do dia conta, e a gravação é atômica: com duas abas mandando ao mesmo tempo,
@@ -381,7 +499,7 @@ def register_attempt(
         written = session.execute(
             insert(TrainingProgress)
             .values(
-                puzzle_id=puzzle.id, box=box, due_on=due_on, attempts=1, hits=1 if correct else 0,
+                puzzle_id=puzzle.id, box=box, due_on=due_on, attempts=1, hits=1 if hit else 0,
                 first_seen_on=today, last_counted_on=today, updated_at=now,
             )
             .on_conflict_do_nothing()
@@ -395,25 +513,22 @@ def register_attempt(
             )
             .values(
                 box=box, due_on=due_on, attempts=TrainingProgress.attempts + 1,
-                hits=TrainingProgress.hits + (1 if correct else 0), last_counted_on=today, updated_at=now,
+                hits=TrainingProgress.hits + (1 if hit else 0), last_counted_on=today, updated_at=now,
             )
         ).rowcount
     else:
         written = 0
     counted = written == 1
+    threat_ignored = ignores_threat(board, move) if result == "wrong" and counted else None
 
     session.add(
         PuzzleAttempt(
             puzzle_id=puzzle.id, attempted_at=now, attempted_on=today,
             move_uci=None if move is None else move.uci(), result=result, counted=counted,
+            duration_ms=duration_ms, threat_ignored=threat_ignored,
         )
     )
-    progress = session.execute(
-        select(
-            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
-            TrainingProgress.hits, TrainingProgress.last_counted_on,
-        ).where(TrainingProgress.puzzle_id == puzzle.id)
-    ).first()
+    progress = current_progress(session, puzzle.id)
 
     reveal = correct or move is None  # errar não revela: dá para tentar de novo
     return PuzzleAttemptResult(
@@ -429,19 +544,48 @@ def register_attempt(
             if reveal and puzzle.mistake_uci
             else None
         ),
-        progress=(
-            PuzzleProgress(
-                state=STATE_OF_BOX[progress.box],
-                box=progress.box,
-                due_on=progress.due_on,
-                attempts=progress.attempts,
-                hits=progress.hits,
-                last_on=progress.last_counted_on,
-            )
-            if progress is not None
-            else None
-        ),
+        progress=progress,
         today=today,
+        finished=True,
+        reply=None,
+    )
+
+
+def current_progress(session: Session, puzzle_id: int) -> PuzzleProgress | None:
+    progress = session.execute(
+        select(
+            TrainingProgress.box, TrainingProgress.due_on, TrainingProgress.attempts,
+            TrainingProgress.hits, TrainingProgress.last_counted_on,
+        ).where(TrainingProgress.puzzle_id == puzzle_id)
+    ).first()
+    if progress is None:
+        return None
+    return PuzzleProgress(
+        state=STATE_OF_BOX[progress.box],
+        box=progress.box,
+        due_on=progress.due_on,
+        attempts=progress.attempts,
+        hits=progress.hits,
+        last_on=progress.last_counted_on,
+    )
+
+
+def partial_result(session: Session, puzzle: Puzzle, judged: Judged, today: date) -> PuzzleAttemptResult:
+    after = judged.board.copy(stack=False)
+    after.push(judged.move)
+    return PuzzleAttemptResult(
+        puzzle_id=puzzle.id,
+        correct=True,
+        gave_up=False,
+        counted=False,
+        move=MoveRef(san=judged.board.san(judged.move), uci=judged.move.uci()),
+        solution=None,
+        line=None,
+        mistake=None,
+        progress=current_progress(session, puzzle.id),
+        today=today,
+        finished=False,
+        reply=MoveRef(san=after.san(chess.Move.from_uci(judged.reply)), uci=judged.reply),
     )
 
 
@@ -468,8 +612,16 @@ def build_map(overview: Overview, today: date, coverage: MapCoverage, generation
                 solved=trail.solved,
                 states=TrailStates(**states),
                 due=sum(1 for row in trail.rows if row.is_due(today)),
+                status="done" if trail.solved == len(trail.rows) else "open",
+                order=0,
             )
         )
+    for phase in PHASES:
+        same_phase = sorted(
+            (t for t in trails if t.phase == phase), key=lambda t: (t.theme == "other", -t.total, t.theme)
+        )
+        for position, trail in enumerate(same_phase, start=1):
+            trail.order = position
     trails.sort(key=lambda t: (-t.errors, -(t.avg_loss or 0), t.phase, t.theme))
     return TrainingMap(
         generation=generation,
@@ -509,6 +661,76 @@ def coverage_of(session: Session, username: str, min_loss: float, puzzles: int) 
     return MapCoverage(errors=errors, puzzles=puzzles, discarded=discarded)
 
 
+def journey_order(overview: Overview, today: date) -> list[PuzzleRow]:
+    rank = overview.theme_rank
+    solved = sorted((r for r in overview.rows if r.hits > 0), key=lambda r: (r.first_seen_on or date.max, r.id))
+    pending = [r for r in overview.rows if r.hits == 0]
+
+    def ahead(row: PuzzleRow) -> tuple:
+        if row.id in overview.locked:
+            return (3, rank[row.theme], *trail_order(row))
+        if row.is_due(today):
+            return (0, rank[row.theme], row.due_on, row.box, row.id)
+        return (1 if row.box is None else 2, rank[row.theme], *trail_order(row))
+
+    return solved + sorted(pending, key=ahead)
+
+
+def daily_puzzle(session: Session, username: str, today: date) -> DailyPuzzle:
+    query = ready_rows_query(username).where(Puzzle.generated_at < datetime.combine(today, time.min))
+    rows = [to_row(values) for values in session.connection().execute(query)]
+    if not rows:
+        return DailyPuzzle(puzzle_id=None, theme=None, phase=None, difficulty=None, done=False)
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.theme] = counts.get(row.theme, 0) + 1
+    theme = min(counts, key=lambda name: (name == "other", -counts[name], name))
+    pool = sorted((row for row in rows if row.theme == theme), key=lambda row: row.id)
+    return daily_of(session, pool[today.toordinal() % len(pool)], today)
+
+
+def daily_of(session: Session, chosen: PuzzleRow, today: date) -> DailyPuzzle:
+    done = session.scalar(
+        select(func.count())
+        .select_from(PuzzleAttempt)
+        .where(
+            PuzzleAttempt.puzzle_id == chosen.id, PuzzleAttempt.attempted_on == today,
+            PuzzleAttempt.result == "correct",
+        )
+    )
+    return DailyPuzzle(
+        puzzle_id=chosen.id, theme=chosen.theme, phase=chosen.phase, difficulty=chosen.difficulty, done=done > 0
+    )
+
+
+def build_journey(session: Session, username: str, today: date) -> Journey:
+    overview = load_overview(session, username)
+    ordered = journey_order(overview, today)
+    solved = sum(1 for row in overview.rows if row.hits > 0)
+    start = max(0, solved - NODES_DONE)
+    nodes = []
+    for index, row in enumerate(ordered[start : solved + 1 + NODES_AHEAD], start=start):
+        if index < solved:
+            state = "done"
+        elif index == solved:
+            state = "current"
+        else:
+            state = "locked" if row.id in overview.locked else "open"
+        theme = None if state == "current" else row.theme
+        nodes.append(JourneyNode(position=index + 1, puzzle_id=row.id, state=state, theme=theme))
+    days = [a.day for a in load_attempts(session, username) + load_catalog_attempts(session, username)]
+    monday = today - timedelta(days=today.weekday())
+    return Journey(
+        level=solved + 1,
+        total=len(overview.rows),
+        nodes=nodes,
+        daily=daily_puzzle(session, username, today),
+        goal=GoalProgress(done=days.count(today), target=DAILY_GOAL),
+        week_challenge=GoalProgress(done=sum(monday <= day <= today for day in days), target=WEEK_CHALLENGE),
+        records=records_of(session, username),
+    )
+
+
 # --- estatísticas ---
 
 
@@ -539,12 +761,26 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
     reviewed = sum(day[0] for day in per_day.values())
     correct = sum(day[1] for day in per_day.values())
 
+    practiced.update(attempt.day for attempt in load_catalog_attempts(session, username))
+
     # Sequência: dias seguidos com treino, terminando hoje (ou ontem, se hoje ainda não treinou).
     cursor = today if today in practiced else today - timedelta(days=1)
     streak = 0
     while cursor in practiced:
         streak += 1
         cursor -= timedelta(days=1)
+
+    best_streak = run = 0
+    previous = None
+    for day in sorted(practiced):
+        run = run + 1 if previous == day - timedelta(days=1) else 1
+        best_streak = max(best_streak, run)
+        previous = day
+
+    attempts = load_attempts(session, username)
+    window = [a for a in attempts if first_day <= a.day <= today]
+    previous_first = first_day - timedelta(days=days)
+    previous_window = [a for a in attempts if previous_first <= a.day < first_day]
 
     return TrainingStats(
         generation=generation,
@@ -553,9 +789,94 @@ def build_stats(session: Session, username: str, today: date, days: int, generat
         correct=correct,
         accuracy=round(correct / reviewed, 4) if reviewed else None,
         streak_days=streak,
+        best_streak_days=best_streak,
         by_day=[DayStats(date=day, reviewed=v[0], correct=v[1]) for day, v in sorted(per_day.items())],
         by_theme=[
             ThemeStats(theme=theme, reviewed=v[0], correct=v[1], accuracy=round(v[1] / v[0], 4))
             for theme, v in sorted(per_theme.items(), key=lambda item: (-item[1][0], item[0]))
         ],
+        solved_total=len({a.puzzle_id for a in attempts if a.hit}),
+        previous_accuracy=tally(previous_window)["accuracy"],
+        rating=TrainingRating(**rating_summary(attempts, today, first_day)),
+        by_theme_phase=theme_phase_stats(attempts, window),
+        by_phase=phase_stats(attempts, window),
+        by_box=[
+            BoxStats(box=box, **tally([a for a in window if a.box == box])) for box in range(1, MAX_BOX + 1)
+        ],
+        avg_duration_ms=average_duration(window, ("correct", "wrong")),
+        avg_correct_ms=average_duration(window, ("correct",)),
+        avg_wrong_ms=average_duration(window, ("wrong",)),
+        error_reasons=error_reasons(window),
     )
+
+
+def tally(attempts: list[Attempt]) -> dict:
+    reviewed = len(attempts)
+    correct = sum(a.hit for a in attempts)
+    return {"reviewed": reviewed, "correct": correct, "accuracy": round(correct / reviewed, 4) if reviewed else None}
+
+
+def average_duration(attempts: list[Attempt], results: tuple[str, ...]) -> int | None:
+    durations = [a.duration_ms for a in attempts if a.result in results and a.duration_ms is not None]
+    if not durations:
+        return None
+    return (2 * sum(durations) + len(durations)) // (2 * len(durations))
+
+
+def error_reasons(window: list[Attempt]) -> list[ErrorReason]:
+    right = [a.duration_ms for a in window if a.result == "correct" and a.duration_ms is not None]
+    fast_below = median(right) / 2 if len(right) >= MIN_CORRECT_FOR_FAST else None
+    counts = Counter(error_reason(a, fast_below) for a in window if a.result == "wrong" and a.duration_ms is not None)
+    total = counts.total()
+    return [
+        ErrorReason(reason=reason, count=counts[reason], share=(20_000 * counts[reason] + total) // (2 * total) / 10_000)
+        for reason in sorted(ERROR_REASONS, key=lambda reason: -counts[reason])
+        if counts[reason]
+    ]
+
+
+def error_reason(attempt: Attempt, fast_below: float | None) -> str:
+    if fast_below is not None and attempt.duration_ms < fast_below:
+        return "too_fast"
+    return "ignored_threat" if attempt.threat_ignored else "short_calc"
+
+
+def theme_phase_stats(attempts: list[Attempt], window: list[Attempt]) -> list[ThemePhaseStats]:
+    ratings = ratings_by(attempts, lambda a: (a.theme, a.phase))
+    cells = sorted(
+        {(a.theme, a.phase) for a in window}, key=lambda cell: (THEMES.index(cell[0]), PHASES.index(cell[1]))
+    )
+    return [
+        ThemePhaseStats(
+            theme=theme, phase=phase, rating=ratings.get((theme, phase)),
+            **tally([a for a in window if (a.theme, a.phase) == (theme, phase)]),
+        )
+        for theme, phase in cells
+    ]
+
+
+def phase_stats(attempts: list[Attempt], window: list[Attempt]) -> list[PhaseStats]:
+    ratings = ratings_by(attempts, lambda a: a.phase)
+    return [
+        PhaseStats(phase=phase, rating=ratings.get(phase), **tally([a for a in window if a.phase == phase]))
+        for phase in PHASES
+        if any(a.phase == phase for a in window)
+    ]
+
+
+def build_themes(
+    session: Session, username: str, overview: Overview, recent: list, recent_games: int
+) -> TrainingThemes:
+    attempts = load_attempts(session, username)
+    ratings = ratings_by(attempts, lambda a: a.theme)
+    missed = {item.theme: item for item in recent}
+    themes = []
+    for theme in THEMES:
+        rows = [row for row in overview.rows if row.theme == theme]
+        found = missed.get(theme)
+        themes.append(ThemeOverview(
+            theme=theme, total=len(rows), solved=sum(row.hits > 0 for row in rows),
+            accuracy=tally([a for a in attempts if a.theme == theme])["accuracy"], rating=ratings.get(theme),
+            missed_recent=found.missed if found else 0, allowed_recent=found.allowed if found else 0,
+        ))
+    return TrainingThemes(recent_games=recent_games, themes=themes)

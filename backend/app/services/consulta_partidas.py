@@ -4,21 +4,27 @@
 lidos ANTES do banco.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
 
+import chess
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, defer
 
 from app.db.models import Game, GameAnalysis, Move
 from app.schemas import (
     Accuracy,
+    BookCounts,
     ClassCounts,
     ClassesIndex,
     ClassRulesOut,
     EngineUsed,
     EvaluationOut,
+    GameAnalysisFailure,
+    GameAnalysisPlies,
+    GameAnalysisState,
     GameDetail,
     GameItem,
     GameList,
@@ -29,7 +35,7 @@ from app.schemas import (
     Thresholds,
     UserErrors,
 )
-from app.services.analise import read_pgn
+from app.services.analise import GameWork, read_pgn
 from app.services.classes import (
     CLASS_ORDER,
     SACRIFICE_MIN_VALUE,
@@ -43,8 +49,15 @@ from app.services.classes import (
 )
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
 from app.services.chave_classes import accuracy_key, read_accuracy, read_counts, rules_key
+from app.services.comparacao import StandingCache
 from app.services.estatisticas import Filters
 from app.services.estatisticas_erros import KINDS, loss_condition
+from app.services.indice import INDEX_VERSION
+from app.services.revisao import add_badges, annotate, insights
+
+PGN_TAIL = 400
+PGN_COMMENT = re.compile(r"\{[^}]*\}")
+PGN_MOVE_NUMBER = re.compile(r"(\d+)\.")
 
 
 @dataclass(frozen=True)
@@ -55,6 +68,7 @@ class GameFilters:
     opening_group: str = "family"
     analyzed: bool | None = None
     opponent: str | None = None
+    q: str | None = None
 
     def conditions(self) -> list:
         """Supõe a consulta com outer join em GameAnalysis."""
@@ -71,12 +85,63 @@ class GameFilters:
         if self.opponent:
             # autoescape: "%" e "_" digitados são texto, não curingas do LIKE.
             conditions.append(Game.opponent.icontains(self.opponent, autoescape=True))
+        if self.q:
+            columns = (Game.opponent, Game.opening_name, Game.opening_family)
+            conditions.append(or_(*[column.icontains(self.q, autoescape=True) for column in columns]))
         return conditions
+
+
+def last_move_number(tail: str) -> int:
+    text = PGN_COMMENT.sub(" ", tail)
+    text = text[text.rfind("}") + 1 :]
+    text = text[text.rfind("]") + 1 :]
+    numbers = PGN_MOVE_NUMBER.findall(text)
+    return int(numbers[-1]) if numbers else 0
 
 
 def analysis_state(game_id: int, db_status: str | None, queue: dict[int, str]) -> str:
     """A fila em memória vale mais que o banco (ex.: partida com falha pedida de novo)."""
     return queue.get(game_id) or db_status or "pending"
+
+
+ETA_MIN_PLIES = 3
+FAILURES = (
+    ("o motor falhou", "engine_failed", "O motor falhou durante a análise."),
+    ("PGN", "invalid_game", "A partida não pôde ser lida para análise."),
+)
+UNKNOWN_FAILURE = ("analysis_failed", "A análise não terminou.")
+
+
+def failure_of(stored: str | None) -> GameAnalysisFailure:
+    for prefix, code, message in FAILURES:
+        if (stored or "").startswith(prefix):
+            return GameAnalysisFailure(code=code, message=message)
+    return GameAnalysisFailure(code=UNKNOWN_FAILURE[0], message=UNKNOWN_FAILURE[1])
+
+
+def eta_of(work: GameWork) -> int | None:
+    if work.plies_done is None or work.elapsed is None or work.plies_done < ETA_MIN_PLIES:
+        return None
+    return round(work.elapsed / work.plies_done * (work.plies_total - work.plies_done) * 1000)
+
+
+def get_game_analysis(session: Session, game_id: int, work: GameWork | None) -> GameAnalysisState:
+    analysis = session.get(GameAnalysis, game_id)
+    stored = analysis.status if analysis else None
+    status = work.state if work and not work.completing else stored or "pending"
+    progress = None
+    if work and work.plies_total is not None:
+        progress = GameAnalysisPlies(plies_done=work.plies_done, plies_total=work.plies_total)
+    return GameAnalysisState(
+        game_id=game_id,
+        analysis_status=status,
+        reanalysis=work.state if work and work.completing else None,
+        review_available=status == "done" and analysis.analysis_version >= 2,
+        queue_position=work.position if work else None,
+        progress=progress,
+        eta_ms=eta_of(work) if work else None,
+        error=failure_of(analysis.error) if status == "failed" else None,
+    )
 
 
 def user_errors(session: Session, game_ids: Iterable[int]) -> dict[int, UserErrors]:
@@ -107,6 +172,7 @@ def to_item(
     reanalysis: str | None = None,
     classes: ClassCounts | None = None,
     accuracy: Accuracy | None = None,
+    move_count: int = 0,
 ) -> GameItem:
     counts = None
     if status == "done":  # partida analisada sem lances do usuário: tudo zero
@@ -126,6 +192,7 @@ def to_item(
         eco=game.eco,
         opening_name=game.opening_name,
         opening_family=game.opening_family,
+        move_count=move_count,
         analysis_status=status,
         errors=counts,
         analysis_version=version if status == "done" else None,
@@ -154,6 +221,7 @@ def list_games(
             Game, GameAnalysis.status, GameAnalysis.analysis_version,
             GameAnalysis.class_counts, GameAnalysis.class_counts_key,
             GameAnalysis.accuracy_user, GameAnalysis.accuracy_opponent, GameAnalysis.accuracy_key,
+            func.substr(Game.pgn, -PGN_TAIL),
         )
         .outerjoin(GameAnalysis)
         .where(*conditions)
@@ -173,8 +241,9 @@ def list_games(
                 game, analysis_state(game.id, status, queue), errors, version, completion.get(game.id),
                 read_counts(stored, key, current_key) if (version or 1) >= 2 else None,
                 read_accuracy(user_accuracy, opponent_accuracy, stored_accuracy_key, current_accuracy_key),
+                last_move_number(tail),
             )
-            for game, status, version, stored, key, user_accuracy, opponent_accuracy, stored_accuracy_key in rows
+            for game, status, version, stored, key, user_accuracy, opponent_accuracy, stored_accuracy_key, tail in rows
         ],
         classes_index=classes_index or ClassesIndex(state="idle", pending_games=0),
     )
@@ -183,6 +252,7 @@ def list_games(
 def get_game_detail(
     session: Session, game: Game, queue: dict[int, str],
     rules: ClassRules = ClassRules(), completion: dict[int, str] | None = None,
+    standing_cache: StandingCache | None = None,
 ) -> GameDetail:
     analysis = session.get(GameAnalysis, game.id)
     status = analysis_state(game.id, analysis.status if analysis else None, queue)
@@ -196,17 +266,29 @@ def get_game_detail(
         engine = EngineUsed(version=analysis.engine_version, depth=analysis.depth)
         version = analysis.analysis_version
 
-    moves = build_moves(game, analyzed, version or 1, rules)
+    boards: list[chess.Board] = []
+    moves = build_moves(game, analyzed, version or 1, rules, boards)
+    annotate(moves, boards, analyzed, game.theory_plies if game.index_version == INDEX_VERSION else 0)
     review = build_review(moves, available=version is not None and version >= 2)
     classes = ClassCounts(**review.counts.model_dump()) if review.counts else None  # a mesma conta da lista
-    item = to_item(game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes)
+    item = to_item(
+        game, status, user_errors(session, [game.id]), version, (completion or {}).get(game.id), classes,
+        move_count=last_move_number(game.pgn[-PGN_TAIL:]),
+    )
+    accuracy = accuracy_of(game, analyzed) if status == "done" else None
+    summary = None
+    if review.available:
+        others = (standing_cache or StandingCache()).others(session, game.username, game.id)
+        summary = insights(moves, boards, analyzed, game.color, accuracy.user, others)
+    add_badges(moves, boards, summary.highlights if summary else [])
     return GameDetail(
-        game=item.model_copy(update={"accuracy": accuracy_of(game, analyzed) if status == "done" else None}),
+        game=item.model_copy(update={"accuracy": accuracy}),
         engine=engine,
         thresholds=Thresholds(**THRESHOLDS),
         class_rules=ClassRulesOut(order=list(CLASS_ORDER), **vars(rules)),
         review=review,
         moves=moves,
+        insights=summary,
     )
 
 
@@ -217,18 +299,31 @@ def accuracy_of(game: Game, analyzed: dict[int, Move]) -> Accuracy:
 
 
 def build_review(moves: list[GameMove], available: bool) -> Review:
+    book = BookCounts(
+        user=sum(move.in_book for move in moves if move.by_user),
+        opponent=sum(move.in_book for move in moves if not move.by_user),
+    )
     if not available:
-        return Review(available=False, counts=None)
+        return Review(available=False, counts=None, book=book, counts_off_book=None)
     return Review(
         available=True,
-        counts=ReviewCounts(
-            user=count_classes([move.move_class for move in moves if move.by_user and move.move_class]),
-            opponent=count_classes([move.move_class for move in moves if not move.by_user and move.move_class]),
-        ),
+        counts=review_counts(moves),
+        book=book,
+        counts_off_book=review_counts([move for move in moves if not move.in_book]),
     )
 
 
-def build_moves(game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules()) -> list[GameMove]:
+def review_counts(moves: list[GameMove]) -> ReviewCounts:
+    return ReviewCounts(
+        user=count_classes([move.move_class for move in moves if move.by_user and move.move_class]),
+        opponent=count_classes([move.move_class for move in moves if not move.by_user and move.move_class]),
+    )
+
+
+def build_moves(
+    game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules(),
+    boards: list[chess.Board] | None = None,
+) -> list[GameMove]:
     """Lances e FENs vêm do PGN; avaliações, das linhas já analisadas (se houver)."""
     board, moves, _readable = read_pgn(game.pgn)
     result = []
@@ -243,6 +338,8 @@ def build_moves(game: Game, analyzed: dict[int, Move], version: int = 1, rules: 
             "fen_before": board.fen(),
             "phase": game_phase(board),
         }
+        if boards is not None:
+            boards.append(board.copy(stack=False))
         obvious = is_obvious_capture(board, move, previous_capture)
         previous_capture = move.to_square if board.is_capture(move) else None
         board.push(move)

@@ -288,7 +288,7 @@ def test_fila_cheia_expulsa_o_de_pior_prioridade_e_mais_antigo(make):
     clock = FakeClock()
     service, engines, _ = make(clock=clock, queue_limit=2)
     engines.block()
-    service.evaluate(_fen(0), 12, 1, wait=0)
+    service.evaluate(_fen(0), 12, 1, wait=0, ttl=None)
     engines.wait_calls(1)
     low = service.evaluate(_fen(1), 12, 1, wait=0, priority=Priority.LOW)
     clock.advance(1)

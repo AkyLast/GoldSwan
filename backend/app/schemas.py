@@ -3,11 +3,15 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, StrictInt
+
+from app.services.lichess_temas import CATALOG_THEMES
 
 Color = Literal["white", "black"]
 TimeClass = Literal["bullet", "blitz", "rapid", "daily"]
 GroupBy = Literal["family", "variation"]
+Granularity = Literal["auto", "day", "week", "month"]
+DeltaState = Literal["ok", "short_history", "few_games", "no_recent"]
 
 
 class Health(BaseModel):
@@ -59,8 +63,107 @@ class ByColor(BaseModel):
     black: ColorSummary
 
 
+class TimeClassRecord(Record):
+    time_class: str
+
+
+class AccuracySummary(BaseModel):
+    average: float | None
+    games: int
+    recent: float | None
+    recent_games: int
+    previous: float | None
+    previous_games: int
+    delta: float | None
+    delta_state: DeltaState
+
+
 class Summary(ColorSummary):
     by_color: ByColor
+    first_game_at: datetime | None
+    last_game_at: datetime | None
+    by_time_class: list[TimeClassRecord]
+    accuracy: AccuracySummary
+
+
+class TimelinePoint(BaseModel):
+    start: date
+    end: date
+    games: int
+    score: float | None
+    analyzed_games: int
+    accuracy: float | None
+    partial: bool
+
+
+class Timeline(BaseModel):
+    granularity: Literal["day", "week", "month"] | None
+    date_from: date | None = Field(serialization_alias="from")
+    date_to: date | None = Field(serialization_alias="to")
+    games: int
+    points: list[TimelinePoint]
+    weeks: list[TimelinePoint]
+
+
+class BasedOn(BaseModel):
+    games: int
+    analyzed: int
+    date_from: date | None = Field(serialization_alias="from")
+    date_to: date | None = Field(serialization_alias="to")
+
+
+class DiagnosisTarget(BaseModel):
+    theme: str | None = None
+    phase: str | None = None
+    family: str | None = None
+    color: str | None = None
+    game_id: int | None = None
+    ply: int | None = None
+
+
+class DiagnosisAction(BaseModel):
+    type: Literal["puzzles", "opening", "game"]
+    target: DiagnosisTarget
+
+
+class DiagnosisPractice(BaseModel):
+    label: str
+    done: int | None
+    goal: int | None
+
+
+class DiagnosisItem(BaseModel):
+    id: Literal["hanging", "missed_fork", "endgame", "low_time", "left_theory", "conversion"]
+    category: Literal["opening", "middlegame", "endgame", "time"]
+    priority: Literal["high", "medium", "low"]
+    severity: float
+    occurrences: int
+    out_of: int
+    value: float | None
+    previous: float | None
+    move_from: int | None
+    move_to: int | None
+    opening_family: str | None
+    color: str | None
+    title: str
+    summary: str
+    what: str
+    why: str
+    do: str
+    action: DiagnosisAction
+    practice: DiagnosisPractice
+
+
+class MissedTheme(BaseModel):
+    theme: str
+    missed: int
+    allowed: int
+
+
+class Diagnosis(BaseModel):
+    based_on: BasedOn
+    items: list[DiagnosisItem]
+    missed_themes: list[MissedTheme]
 
 
 class OpeningRow(BaseModel):
@@ -72,6 +175,8 @@ class OpeningRow(BaseModel):
     draws: int
     losses: int
     score: float
+    accuracy: float | None
+    theory_until_move: int | None
 
 
 class OpeningList(BaseModel):
@@ -244,6 +349,7 @@ class GameItem(BaseModel):
     eco: str | None
     opening_name: str
     opening_family: str
+    move_count: int
     analysis_status: AnalysisState
     errors: UserErrors | None
     analysis_version: int | None = None
@@ -275,6 +381,23 @@ class EvaluationOut(BaseModel):
     mate: int | None
 
 
+HighlightKind = Literal["mate", "fork", "skewer", "pin", "hanging", "rook_seventh", "queen_sacrifice"]
+BadgeKind = Literal[MoveClass, "book", HighlightKind]
+BadgeFallback = Literal[MoveClass, "book"]
+
+
+class MoveBadge(BaseModel):
+    kind: BadgeKind
+    square: str
+    fallback: BadgeFallback | None
+
+
+class MoveEffect(BaseModel):
+    kind: Literal["capture", "mate", "fork"]
+    from_square: str = Field(serialization_alias="from")
+    to_square: str = Field(serialization_alias="to")
+
+
 class GameMove(BaseModel):
     ply: int
     move_number: int
@@ -300,6 +423,10 @@ class GameMove(BaseModel):
     eval_second: EvaluationOut | None = None
     second_margin: float | None = None
     only_move: bool | None = None
+    in_book: bool = False
+    comment: str | None = None
+    effects: list[MoveEffect] = Field(default_factory=list)
+    badge: MoveBadge | None = None
 
 
 class ClassRulesOut(BaseModel):
@@ -318,9 +445,60 @@ class ReviewCounts(BaseModel):
     opponent: dict[MoveClass, int]
 
 
+class BookCounts(BaseModel):
+    user: int
+    opponent: int
+
+
 class Review(BaseModel):
     available: bool
     counts: ReviewCounts | None
+    book: BookCounts
+    counts_off_book: ReviewCounts | None
+
+
+class Highlight(BaseModel):
+    ply: int
+    san: str
+    uci: str
+    fen_before: str
+    kind: HighlightKind
+
+
+class PhaseGrades(BaseModel):
+    opening: MoveClass | None
+    tactics: MoveClass | None
+    strategy: MoveClass | None
+    endgame: MoveClass | None
+
+
+class SideGrades(BaseModel):
+    user: PhaseGrades
+    opponent: PhaseGrades
+
+
+class StandingValue(BaseModel):
+    better_than: int | None
+
+
+class StandingItems(BaseModel):
+    accuracy: StandingValue
+    opening: StandingValue
+    middlegame: StandingValue
+    endgame: StandingValue
+    blunders: StandingValue
+
+
+class Standing(BaseModel):
+    games: int
+    items: StandingItems
+
+
+class Insights(BaseModel):
+    headline: str
+    highlights: list[Highlight]
+    phase_grades: SideGrades
+    standing: Standing
 
 
 class GameDetail(BaseModel):
@@ -330,12 +508,34 @@ class GameDetail(BaseModel):
     class_rules: ClassRulesOut
     review: Review
     moves: list[GameMove]
+    insights: Insights | None
 
 
 class GameAnalysisRequest(BaseModel):
     game_id: int
     analysis_status: Literal["queued", "analyzing", "done"]
     analysis: AnalysisStatus
+
+
+class GameAnalysisPlies(BaseModel):
+    plies_done: int
+    plies_total: int
+
+
+class GameAnalysisFailure(BaseModel):
+    code: Literal["invalid_game", "engine_failed", "analysis_failed"]
+    message: str
+
+
+class GameAnalysisState(BaseModel):
+    game_id: int
+    analysis_status: AnalysisState
+    reanalysis: Literal["queued", "analyzing"] | None
+    review_available: bool
+    queue_position: int | None
+    progress: GameAnalysisPlies | None
+    eta_ms: int | None
+    error: GameAnalysisFailure | None
 
 
 # --- Etapa 4: árvore de aberturas e repertório ---
@@ -377,11 +577,20 @@ class RankedOpening(BaseModel):
     line: list[MoveRef]
     fen: str  # a posição depois de `line`, para a miniatura
     repertoire: FamilyRepertoire | None  # None: nenhuma marca nesta cor
+    accuracy: float | None
+    theory_until_move: int | None
+
+
+class RankingTheory(BaseModel):
+    games: int
+    avg_moves: float | None
+    left_before_move_6: int
 
 
 class Ranking(IndexResponse):
     color: Color
     openings: list[RankedOpening]
+    theory: RankingTheory
 
 
 class PositionStats(BaseModel):
@@ -627,7 +836,9 @@ class DeviationList(IndexResponse):
 
 Phase = Literal["opening", "middlegame", "endgame"]
 Theme = Literal["mate", "fork", "skewer", "pin", "hanging", "other"]
-PuzzleKind = Literal["own_mistake"]
+Difficulty = Literal["easy", "medium", "hard"]
+PuzzleKind = Literal["own_mistake", "lichess"]
+OwnPuzzleKind = Literal["own_mistake"]
 Day = date  # apelido: um campo chamado "date" não pode ter o tipo "date" na mesma classe
 PuzzleState = Literal["new", "learning", "reviewing", "mastered"]
 
@@ -674,6 +885,9 @@ class PuzzleItem(BaseModel):
     opening: PuzzleOpening | None
     locked: bool
     progress: PuzzleProgress | None
+    difficulty: Difficulty
+    rating: int
+    tags: list[str] | None
 
 
 class PuzzleList(BaseModel):
@@ -691,6 +905,20 @@ class PuzzleGame(BaseModel):
     opponent: str
     result: Literal["win", "draw", "loss"]
     time_class: TimeClass
+    user_rating: int | None
+    opponent_rating: int | None
+    time_control: str
+
+
+class PuzzleRating(BaseModel):
+    current: int | None
+    gain: int | None
+    loss: int | None
+
+
+class PuzzleHint(BaseModel):
+    puzzle_id: int
+    square: str
 
 
 class PuzzleDetail(BaseModel):
@@ -700,12 +928,16 @@ class PuzzleDetail(BaseModel):
     puzzle: PuzzleItem
     game: PuzzleGame | None
     engine: EngineUsed | None
+    rating: PuzzleRating
 
 
 class AttemptRequest(BaseModel):
     move: str | None = Field(default=None, max_length=10)
+    moves: list[Annotated[str, Field(max_length=10)]] | None = Field(default=None, min_length=1, max_length=20)
     give_up: StrictBool = False  # só o JSON true/false: "yes", "on", 1 e "true" (texto) são 422
     today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    hinted: StrictBool = False
+    duration_ms: StrictInt | None = Field(default=None, ge=0, le=3_600_000)
 
 
 class PuzzleAttemptResult(BaseModel):
@@ -719,6 +951,8 @@ class PuzzleAttemptResult(BaseModel):
     mistake: MoveRef | None
     progress: PuzzleProgress | None
     today: date
+    finished: bool
+    reply: MoveRef | None
 
 
 class QueueCounts(BaseModel):
@@ -752,6 +986,8 @@ class Trail(BaseModel):
     solved: int
     states: TrailStates
     due: int
+    status: Literal["done", "open"]
+    order: int
 
 
 class MapTotals(TrailStates):
@@ -781,6 +1017,57 @@ class TrainingMap(BaseModel):
     trails: list[Trail]
 
 
+class JourneyNode(BaseModel):
+    position: int
+    puzzle_id: int | None
+    state: Literal["done", "current", "open", "locked"]
+    theme: Theme | None
+
+
+class DailyPuzzle(BaseModel):
+    puzzle_id: int | None
+    theme: Theme | None
+    phase: Phase | None
+    difficulty: Difficulty | None
+    done: bool
+
+
+class GoalProgress(BaseModel):
+    done: int
+    target: int
+
+
+RunMode = Literal["storm", "streak"]
+
+
+class TrainingRunRequest(BaseModel):
+    mode: RunMode
+    score: StrictInt = Field(ge=0, le=10_000)
+    today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class TrainingRunResult(BaseModel):
+    mode: RunMode
+    score: int
+    best: int
+    is_record: bool
+
+
+class TrainingRecords(BaseModel):
+    storm: int | None
+    streak: int | None
+
+
+class Journey(BaseModel):
+    level: int
+    total: int
+    nodes: list[JourneyNode]
+    daily: DailyPuzzle
+    goal: GoalProgress
+    week_challenge: GoalProgress
+    records: TrainingRecords
+
+
 class DayStats(BaseModel):
     date: Day
     reviewed: int
@@ -794,6 +1081,62 @@ class ThemeStats(BaseModel):
     accuracy: float | None
 
 
+class RatingPoint(BaseModel):
+    date: Day
+    rating: int | None
+
+
+class TrainingRating(BaseModel):
+    current: int | None
+    delta: int | None
+    weekly: list[RatingPoint]
+
+
+class ThemePhaseStats(BaseModel):
+    theme: Theme
+    phase: Phase
+    reviewed: int
+    correct: int
+    accuracy: float | None
+    rating: int | None
+
+
+class PhaseStats(BaseModel):
+    phase: Phase
+    reviewed: int
+    correct: int
+    accuracy: float | None
+    rating: int | None
+
+
+class BoxStats(BaseModel):
+    box: int
+    reviewed: int
+    correct: int
+    accuracy: float | None
+
+
+class ThemeOverview(BaseModel):
+    theme: Theme
+    total: int
+    solved: int
+    accuracy: float | None
+    rating: int | None
+    missed_recent: int
+    allowed_recent: int
+
+
+class TrainingThemes(BaseModel):
+    recent_games: int
+    themes: list[ThemeOverview]
+
+
+class ErrorReason(BaseModel):
+    reason: Literal["too_fast", "ignored_threat", "short_calc"]
+    count: int
+    share: float
+
+
 class TrainingStats(BaseModel):
     generation: PuzzleGeneration
     today: date
@@ -801,8 +1144,19 @@ class TrainingStats(BaseModel):
     correct: int
     accuracy: float | None
     streak_days: int
+    best_streak_days: int
     by_day: list[DayStats]
     by_theme: list[ThemeStats]
+    solved_total: int
+    previous_accuracy: float | None
+    rating: TrainingRating
+    by_theme_phase: list[ThemePhaseStats]
+    by_phase: list[PhaseStats]
+    by_box: list[BoxStats]
+    avg_duration_ms: int | None
+    avg_correct_ms: int | None
+    avg_wrong_ms: int | None
+    error_reasons: list[ErrorReason]
 
 
 # --- etapa 6: dicas com LLM ---
@@ -966,6 +1320,10 @@ class EngineLine(BaseModel):
     pv: list[EngineMove]
 
 
+class EngineEvalLine(EngineLine):
+    depth: int | None
+
+
 class EngineEvalReady(BaseModel):
     status: Literal["ready"] = "ready"
     fen: str
@@ -978,7 +1336,8 @@ class EngineEvalReady(BaseModel):
     source: Literal["cache", "engine", "rules"]
     engine: str | None
     terminal: Literal["checkmate", "stalemate"] | None
-    lines: list[EngineLine]
+    lines: list[EngineEvalLine]
+    complete: Literal[True] = True
 
 
 class EngineJobInfo(BaseModel):
@@ -996,6 +1355,9 @@ class EngineEvalPending(BaseModel):
     requested_multipv: int
     job: EngineJobInfo
     retry_after_ms: int = 500
+    depth: int | None = None
+    lines: list[EngineEvalLine] = Field(default_factory=list)
+    complete: Literal[False] = False
 
 
 class EngineLastError(BaseModel):
@@ -1083,3 +1445,104 @@ class DeepAnalysisActive(DeepAnalysis):
 
 class DeepAnalysisFinished(DeepAnalysis):
     status: Literal["done", "cancelled", "failed"]
+
+
+class BotMoveRequest(BaseModel):
+    start_fen: str | None = Field(default=None, max_length=100)
+    moves: list[Annotated[str, Field(max_length=5)]] = Field(max_length=1000)
+    level: StrictInt | str
+    color: Literal["white", "black"]
+    seed: int | None = None
+
+
+class BotMove(BaseModel):
+    uci: str
+    thinking_ms: int
+
+
+class EngineCacheRemoved(BaseModel):
+    removed: int
+
+
+CatalogTheme = Literal[CATALOG_THEMES]
+CatalogGroup = Literal["tactics", "mates", "middlegame", "endgames"]
+
+
+class CatalogThemeItem(BaseModel):
+    theme: CatalogTheme
+    group: CatalogGroup
+    total: int
+    solved: int
+    missed_recent: int
+
+
+class CatalogStats(BaseModel):
+    rating: int | None
+    attempts: int
+    solved: int
+    accuracy: float | None
+
+
+class Catalog(BaseModel):
+    available: bool
+    imported_at: datetime | None
+    stats: CatalogStats
+    themes: list[CatalogThemeItem]
+
+
+class CatalogPuzzleRequest(BaseModel):
+    today: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class OpeningCatalogItem(BaseModel):
+    family: str
+    total: int
+    solved: int
+    games: int
+
+
+class OpeningCatalog(BaseModel):
+    available: bool
+    imported_at: datetime | None
+    openings: list[OpeningCatalogItem]
+
+
+class OpeningPuzzleRequest(CatalogPuzzleRequest):
+    family: str = Field(min_length=1, max_length=100)
+
+
+class RunPuzzle(BaseModel):
+    lichess_id: str
+    fen: str
+    moves: list[str]
+    rating: int
+
+
+class RunPuzzles(BaseModel):
+    mode: RunMode
+    puzzles: list[RunPuzzle]
+
+
+class SettingsAccount(BaseModel):
+    configured: bool
+    source: Literal["env"] = "env"
+
+
+class SettingsEngine(BaseModel):
+    version: str | None
+    analysis_depth: int
+    analysis_workers: int
+    analysis_mode: AnalysisMode
+    deep_depth: int
+    interactive_threads: int
+    interactive_hash_mb: int
+
+
+class SettingsData(BaseModel):
+    db_size_bytes: int | None
+
+
+class AppSettings(BaseModel):
+    account: SettingsAccount
+    engine: SettingsEngine
+    data: SettingsData

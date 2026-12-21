@@ -47,6 +47,19 @@ def test_empty_database_and_unconfigured_user_stats(tmp_path):
                     "most_played_opening": None,
                 },
             },
+            "first_game_at": None,
+            "last_game_at": None,
+            "by_time_class": [],
+            "accuracy": {
+                "average": None,
+                "games": 0,
+                "recent": None,
+                "recent_games": 0,
+                "previous": None,
+                "previous_games": 0,
+                "delta": None,
+                "delta_state": "no_recent",
+            },
         }
 
         openings = client.get("/api/stats/openings")
@@ -206,6 +219,8 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
             "draws": 1,
             "losses": 1,
             "score": 0.5,
+            "accuracy": None,
+            "theory_until_move": 3,
         }
         unknown_row = next(r for r in openings_family if r["name"] == "Desconhecida")
         assert unknown_row["eco"] is None
@@ -224,6 +239,8 @@ def test_stats_sums_filters_group_by_and_eco_mode(tmp_path):
                 "draws": 0,
                 "losses": 1,
                 "score": 0.5,
+                "accuracy": None,
+                "theory_until_move": 3,
             }
         ]
 

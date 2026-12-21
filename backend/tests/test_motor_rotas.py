@@ -57,7 +57,8 @@ def test_eval_pronto_traz_o_formato_do_contrato(api):
     }
     assert [line["rank"] for line in body["lines"]] == [1, 2, 3]
     first = body["lines"][0]
-    assert set(first) == {"rank", "eval", "white_win_chance", "move", "pv"}
+    assert set(first) == {"rank", "depth", "eval", "white_win_chance", "move", "pv"}
+    assert body["complete"] is True and first["depth"] == 14
     assert first["eval"] == {"cp": 30, "mate": None} and first["white_win_chance"] == 52.8
     board = chess.Board(E4_FEN)
     assert first["move"] == {"uci": first["pv"][0]["uci"], "san": board.san(chess.Move.from_uci(first["move"]["uci"]))}
@@ -128,7 +129,7 @@ def test_pending_e_depois_ready_repetindo_a_mesma_chamada(api):
         "status": "pending", "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", "epd": E4_EPD,
         "turn": "black", "requested_depth": 16, "requested_multipv": 2,
         "job": {"state": body["job"]["state"], "queue_position": body["job"]["queue_position"], "waited_ms": waited},
-        "retry_after_ms": 500,
+        "retry_after_ms": 500, "depth": None, "complete": False, "lines": [],
     }
     assert (body["job"]["state"], body["job"]["queue_position"]) in (("queued", 1), ("running", None))
     engines.wait_calls(1)
