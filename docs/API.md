@@ -2172,7 +2172,7 @@ Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada p
 Em `moves`, o roque vale como `e1g1` e também como "rei sobre a própria torre" (`e1h1`).
 Na `start_fen` os contadores têm limite, porque o Stockfish 19 encerra o processo com valores absurdos (o 16 aceitava):
 meio-lance sem captura ou peão (`halfmove`) de 0 a 99 e número do lance (`fullmove`) de 1 a 9999; fora disso,
-`422 invalid_position` sem abrir o motor. FEN de 4 campos (sem contadores) continua valendo.
+`422 invalid_position` sem abrir o motor. FEN de 5 campos (só `halfmove`) também tem o `halfmove` conferido e vale `fullmove` 1; sem contadores (4 campos) continua valendo.
 
 ```json
 { "uci": "g1f3", "thinking_ms": 140 }
@@ -3325,8 +3325,8 @@ As cinco frentes que usam o motor (análise das partidas, geração de puzzles, 
 abrem **o mesmo binário**: o de `STOCKFISH_PATH` (vazio: `stockfish` no `PATH` e depois `/usr/games/stockfish`). Com
 `STOCKFISH_FALLBACK_PATH` definido, a reserva só é usada **na abertura** do processo e só quando o principal não abre
 (arquivo ausente ou sem permissão, CPU sem as instruções do binário, resposta `uci` que falha). Uma busca em andamento
-nunca troca de motor, e um motor que morre numa entrada é tratado como antes (`engine_failed`). O log avisa, sem
-caminho nem posição, quando a reserva entra. Voltar ao Stockfish anterior é só apontar `STOCKFISH_PATH` para ele.
+nunca troca de motor, e um motor que morre numa entrada é tratado como antes (`engine_failed`). O log avisa quando a reserva entra, e nenhuma
+linha de log do motor traz o caminho do binário nem posição (só o tipo da falha). Voltar ao Stockfish anterior é só apontar `STOCKFISH_PATH` para ele.
 
 Nenhum código ou campo novo: `503 engine_not_found` continua cobrindo "não abre". Quando o motivo é o processador, a
 mensagem do **log** é "O Stockfish não roda nesta CPU: use o binário universal." (o `message` das respostas continua
@@ -3634,7 +3634,7 @@ do front; esta etapa só entrega os dados.
 
 Guardar, para cada lance, **três fatos a mais** (quanto o 2º melhor lance perde, se o lance foi um sacrifício e a versão da análise) e
 calcular **na consulta** a classe de cada lance (brilhante, ótimo, melhor, excelente, bom, imprecisão, erro, capivarada, oportunidade perdida);
-as partidas já analisadas são **completadas** sem refazer a análise nem mexer nos números que já existem.
+as partidas já analisadas são **completadas** sem refazer a análise nem mexer nos números que já existem (se a versão do motor mudou desde a análise, a partida é refeita por inteiro; ver `POST /api/analysis/complete`).
 
 ## Decisões e por quê
 

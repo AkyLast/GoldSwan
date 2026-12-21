@@ -73,7 +73,9 @@ def _call_safely(callback: Callable[[], None]) -> None:
 
 
 class EngineNotFound(Exception):
-    pass
+    def __init__(self, message: str = "", reason: str | None = None):
+        super().__init__(message)
+        self.reason = reason
 
 
 class EngineCrashed(Exception):
@@ -190,14 +192,15 @@ class IterationBuilder:
         return lines
 
 
-def _cause_name(error: Exception) -> str:
-    return type(error.__cause__ or error).__name__
+def _cause_name(error: EngineNotFound) -> str:
+    return error.reason or type(error).__name__
 
 
-def _not_found(path: str, error: Exception) -> EngineNotFound:
+def _not_found(error: Exception) -> EngineNotFound:
+    reason = type(error).__name__
     if CPU_HINT in str(error):
-        return EngineNotFound(CPU_MESSAGE)
-    return EngineNotFound(f"{path}: {error}")
+        return EngineNotFound(CPU_MESSAGE, reason)
+    return EngineNotFound(f"O Stockfish não abriu ({reason}).", reason)
 
 
 def _on_engine_loop_error(loop: asyncio.AbstractEventLoop, context: dict) -> None:
@@ -239,18 +242,20 @@ class StockfishEngine:
         # depois só atinge a thread principal; a thread de busca, criada no setoption Threads, ficava em 0).
         nice_binary = shutil.which("nice") if nice > 0 else None
         command = [nice_binary, "-n", str(nice), path] if nice_binary else [path]
+        if shutil.which(path) is None:
+            raise _not_found(PermissionError() if os.path.exists(path) else FileNotFoundError())
         try:
             # setpgrp: o Ctrl+C no terminal não mata o motor antes de o app parar a análise.
             self._engine = chess.engine.SimpleEngine.popen_uci(command, setpgrp=True)
         except (OSError, chess.engine.EngineError, TimeoutError) as error:
-            raise _not_found(path, error) from error
+            raise _not_found(error) from None
         loop = self._engine.protocol.loop
         loop.call_soon_threadsafe(loop.set_exception_handler, _on_engine_loop_error)
         try:
             self._engine.configure({"Threads": threads, "Hash": hash_mb})
         except (chess.engine.EngineError, TimeoutError) as error:
             self.close()
-            raise _not_found(path, error) from error
+            raise _not_found(error) from None
         if nice > 0 and nice_binary is None:
             self._nice_every_thread(nice)  # sem o programa `nice` (raro): baixa uma por uma as threads que já existem
 

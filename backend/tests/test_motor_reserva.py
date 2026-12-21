@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.config import load_settings
+from app.config import Settings, load_settings
 from app.main import create_app
 from app.services.stockfish import CPU_MESSAGE, EngineCrashed, EngineNotFound, StockfishEngine
 from tests import uci_falso
@@ -117,12 +117,17 @@ def test_reserva_igual_ao_principal_nao_tenta_duas_vezes(tmp_path):
     assert uci_falso.starts(principal_file) == 1
 
 
-def test_principal_e_reserva_falhando_levanta_o_erro_do_principal(tmp_path):
-    missing_principal = str(tmp_path / "principal_ausente")
-    missing_reserva = str(tmp_path / "reserva_ausente")
-    with pytest.raises(EngineNotFound) as caught:
-        StockfishEngine(missing_principal, 8, fallback_path=missing_reserva)
-    assert "principal_ausente" in str(caught.value) and "reserva_ausente" not in str(caught.value)
+def test_principal_e_reserva_falhando_levanta_o_erro_do_principal_nas_duas_ordens(tmp_path, caplog):
+    cpu, _ = uci_falso.install(tmp_path / "cpu", uci_falso.SIGILL)
+    missing = str(tmp_path / "ausente")
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(EngineNotFound) as principal_cpu:
+            StockfishEngine(cpu, 8, fallback_path=missing)
+        with pytest.raises(EngineNotFound) as principal_ausente:
+            StockfishEngine(missing, 8, fallback_path=cpu)
+    assert str(principal_cpu.value) == CPU_MESSAGE
+    assert str(principal_ausente.value) != CPU_MESSAGE and "FileNotFoundError" in str(principal_ausente.value)
+    assert str(tmp_path) not in caplog.text
 
 
 def test_motor_do_principal_que_morre_numa_busca_nao_troca_para_a_reserva(tmp_path):
@@ -171,3 +176,29 @@ def test_app_com_a_reserva_em_uso_mostra_a_versao_dela_e_nenhum_caminho(tmp_path
         status = client.get("/api/engine/status").json()
     assert body["engine"]["version"] == RESERVA == status["interactive"]["version"]
     assert str(tmp_path) not in str(body)
+
+
+@pytest.mark.parametrize("nice", [0, 10])
+def test_nenhuma_mensagem_nem_log_de_abertura_traz_o_caminho_do_binario(tmp_path, caplog, nice):
+    missing = str(tmp_path / "pasta_pessoal" / "stockfish")
+    plain = tmp_path / "sem_permissao"
+    plain.write_text("nada")
+    cpu, _ = uci_falso.install(tmp_path / "cpu", uci_falso.SIGILL)
+    texts = []
+    with caplog.at_level(logging.DEBUG):
+        for path in (missing, str(plain), cpu, str(tmp_path)):
+            with pytest.raises(EngineNotFound) as caught:
+                StockfishEngine(path, 8, nice=nice, fallback_path=missing)
+            texts.append(str(caught.value))
+    assert str(tmp_path) not in " ".join(texts) + caplog.text
+    assert "PermissionError" in texts[1]
+
+
+def test_app_com_binario_ausente_loga_o_motivo_sem_caminho_na_analise_e_no_interativo(tmp_path, caplog):
+    missing = str(tmp_path / "pasta_pessoal" / "stockfish")
+    app = create_app(Settings(username="alice", database_url=f"sqlite:///{tmp_path / 'app.db'}", stockfish_path=missing))
+    with caplog.at_level(logging.DEBUG), TestClient(app) as client:
+        assert client.post("/api/analysis").status_code == 503
+        assert client.get("/api/engine/eval", params={"fen": MIDDLE_FEN}).status_code == 503
+    assert "Stockfish não encontrado" in caplog.text
+    assert str(tmp_path) not in caplog.text
