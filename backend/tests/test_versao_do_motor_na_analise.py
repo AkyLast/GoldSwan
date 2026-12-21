@@ -4,7 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.db.models import GameAnalysis
+from app.db.models import Game, GameAnalysis, Move
+from app.services.stockfish import EngineCrashed
+from tests.conftest import make_pgn
 from tests.puzzle_support import seed_game
 from tests.test_completar import UCIS, PUZZLE_VERSION, RecordingEngine, build, new_columns, wait_idle
 
@@ -90,3 +92,46 @@ def test_analise_gravada_continua_com_o_nome_do_motor_que_a_fez_ate_ser_refeita(
     assert body["engine"]["version"] == OLD_VERSION
     with app.state.session_factory() as session:
         assert list(session.scalars(select(GameAnalysis.engine_version))) == [OLD_VERSION]
+
+
+class CrashingNewEngine(NewEngine):
+    def evaluate(self, board):
+        raise EngineCrashed("caiu")
+
+
+def moves_of(app, game_id):
+    with app.state.session_factory() as session:
+        return list(session.scalars(select(Move.uci).where(Move.game_id == game_id).order_by(Move.ply)))
+
+
+def test_motor_novo_que_cai_duas_vezes_no_complemento_deixa_a_analise_antiga_como_estava(tmp_path):
+    app = build(tmp_path, engine_factory=CrashingNewEngine)
+    game_id = seed_quick(app, "velha", OLD_VERSION, 3)
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+        status = client.get("/api/analysis").json()
+    assert status["progress"]["games_failed"] == 1
+    assert analysis_of(app, game_id) == (OLD_VERSION, 1, "done")
+    assert moves_of(app, game_id) == UCIS
+
+
+def test_partida_ilegivel_no_complemento_de_outra_versao_deixa_a_analise_antiga_como_estava(tmp_path):
+    app = build(tmp_path, engine_factory=NewEngine)
+    game_id = seed_quick(app, "velha", OLD_VERSION, 3)
+    with app.state.session_factory.begin() as session:
+        session.get(Game, game_id).pgn = make_pgn(moves="e4 e5 Ke5")
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+    assert analysis_of(app, game_id) == (OLD_VERSION, 1, "done")
+    assert moves_of(app, game_id) == UCIS
+
+
+def test_motor_novo_que_cai_numa_partida_sem_analise_grava_a_falha_como_antes(tmp_path):
+    app = build(tmp_path, engine_factory=CrashingNewEngine)
+    game_id = seed_game(app, UCIS, uuid="nova", analysis=None)
+    with TestClient(app) as client:
+        client.post("/api/analysis")
+        wait_idle(app)
+    assert analysis_of(app, game_id)[2] == "failed"
