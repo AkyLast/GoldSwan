@@ -118,7 +118,7 @@ def build(tmp_path, engine_factory=RecordingEngine, workers=1, **settings):
 def seed_old(app, count=1, **options):
     options.setdefault("losses", {2: 7.5, 3: 12.25})
     return [
-        seed_game(app, UCIS, uuid=f"g{n}", end_time=datetime(2026, 12, n + 1, 12, 0), puzzle_version=PUZZLE_VERSION, **options)
+        seed_game(app, UCIS, uuid=f"g{n}", end_time=datetime(2026, 12, n + 1, 12, 0), puzzle_version=PUZZLE_VERSION, engine_version=RecordingEngine.name, **options)
         for n in range(count)
     ]
 

@@ -454,6 +454,10 @@ class AnalysisManager:
         for attempt in (1, 2):
             try:
                 engine = slot.get()
+                if completing and analysis.engine_version != engine.name:
+                    completing, mode = False, "full"
+                    with self._lock:
+                        self._completing.discard(game_id)
                 if completing:
                     extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set, record_progress)
                 else:

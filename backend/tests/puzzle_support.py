@@ -115,6 +115,7 @@ def seed_game(
     analysis_version: int = 1,
     evals: dict[int, tuple[int, int]] | None = None,
     extras: dict[int, dict] | None = None,
+    engine_version: str = "FakeStockfish",
 ) -> int:
     """Partida com lances reais. `losses[ply]` é a perda; `best[ply]` o melhor lance gravado
     (padrão: o próprio lance jogado, que nunca é candidato). `evals[ply]` é (cp antes, cp depois) das
@@ -150,7 +151,7 @@ def seed_game(
         if analysis:
             session.add(
                 GameAnalysis(
-                    game_id=game.id, status=analysis, engine_version="FakeStockfish", depth=12,
+                    game_id=game.id, status=analysis, engine_version=engine_version, depth=12,
                     analyzed_at=datetime(2026, 12, 2), puzzle_version=puzzle_version,
                     analysis_version=analysis_version,
                 )
