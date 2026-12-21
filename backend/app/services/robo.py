@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import chess
 
 from app.services.classificador import win_chance
+from app.services.motor_interativo import KILL_GRACE, _kill_quietly
 from app.services.stockfish import EngineCrashed, SearchLine, StopFlag
 from app.services.temas import mates_in_one
 
@@ -133,8 +134,11 @@ def choose_move(engine, board: chess.Board, level: int | str, seed: int | None) 
 
 
 class BotService:
-    def __init__(self, engine_factory: Callable[[], object], idle_seconds: float = IDLE_SECONDS):
+    def __init__(
+        self, engine_factory: Callable[[], object], idle_seconds: float = IDLE_SECONDS, kill_grace: float | None = None
+    ):
         self._engine_factory = engine_factory
+        self._kill_grace = KILL_GRACE if kill_grace is None else kill_grace
         self._idle_seconds = idle_seconds
         self._lock = threading.Lock()
         self._engine = None
@@ -161,7 +165,15 @@ class BotService:
     def _choose(self, board: chess.Board, level: int | str, seed: int | None) -> chess.Move:
         if self._engine is None:
             self._engine = self._engine_factory()
-        return choose_move(self._engine, board, level, seed)
+        engine = self._engine
+        limit = LIMITED_SECONDS if level != "max" and level >= ENGINE_ELO_FROM else SEARCH_SECONDS
+        watchdog = threading.Timer(limit + self._kill_grace, _kill_quietly, args=(engine,))
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            return choose_move(engine, board, level, seed)
+        finally:
+            watchdog.cancel()
 
     def _schedule_close(self) -> None:
         if self._timer:
