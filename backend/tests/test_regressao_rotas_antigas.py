@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app import security
 from tests.orcamento_support import semear_em_massa
 from tests.puzzle_support import MutableClock, build_app
-from tests.roteiro_regressao import PARTIDAS, ausencias, carregar, executar
+from tests.roteiro_regressao import PARTIDAS, ausencias, carregar, executar, sem_versao_do_motor
 from tests.test_treino import CURRENT
 
 ANTES = carregar()
@@ -41,6 +41,21 @@ def test_golden_da_main_tem_dados_de_verdade_e_so_status_200_nas_leituras():
 
 @pytest.mark.parametrize("nome", list(ANTES))
 def test_rota_antiga_devolve_os_mesmos_valores_e_so_acrescenta_campos(depois, nome):
-    achados = ausencias(ANTES[nome]["corpo"], depois[nome]["corpo"])
+    achados = ausencias(sem_versao_do_motor(ANTES[nome]["corpo"]), sem_versao_do_motor(depois[nome]["corpo"]))
     assert depois[nome]["status"] == ANTES[nome]["status"]
     assert not achados, "\n".join(achados[:20])
+
+
+def test_a_versao_do_motor_e_ambiente_mas_o_resto_do_motor_ainda_e_comparado():
+    gravado = {"engine": {"available": True, "depth": 12, "version": "Stockfish 16"}, "total": 3}
+
+    def achados(**troca):
+        atual = {"engine": {**gravado["engine"], **troca.pop("motor", {})}, **troca}
+        return ausencias(sem_versao_do_motor(gravado), sem_versao_do_motor(atual))
+
+    assert achados(total=3, motor={"version": "Stockfish 19"}) == []
+    assert achados(total=4, motor={"version": "Stockfish 19"})
+    assert achados(total=3, motor={"depth": 14})
+    assert achados(total=3, motor={"available": False})
+    assert achados(total=3, motor={"version": None})
+    assert achados(total=3, motor={"version": "Outro motor 1"})
