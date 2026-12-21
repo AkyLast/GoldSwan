@@ -184,6 +184,18 @@ def test_arquivo_que_nao_serve_cancela_e_preserva_o_catalogo(tmp_path, monkeypat
     assert "Nada foi gravado" in error and "ruim.csv" not in error
 
 
+def test_linha_de_4001_caracteres_sem_quebra_cancela_e_preserva_o_catalogo(tmp_path, monkeypatch, capsys):
+    url = database(tmp_path, monkeypatch)
+    assert run(write_csv(tmp_path, [row("antes")])) == 0
+    limite = lichess_importacao.MAX_LINE_CHARS
+    bad = tmp_path / "grande.csv"
+    bad.write_text(csv_text([row("ok001"), row("ok002")]) + "x" * (limite + 1) + "\n", encoding="utf-8")
+    assert run(bad) == 2
+    assert set(catalog(create_db_engine(url))) == {"antes"}
+    error = capsys.readouterr().err
+    assert "linha grande demais" in error and "Nada foi gravado" in error
+
+
 def test_teto_de_bytes_descomprimidos(tmp_path, monkeypatch):
     database(tmp_path, monkeypatch)
     monkeypatch.setattr(lichess_importacao, "MAX_BYTES", 200)

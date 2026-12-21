@@ -316,6 +316,18 @@ def test_desistir_no_meio_mostra_a_linha_inteira(tmp_path):
     assert result["gave_up"] and result["finished"] and len(result["line"]) == 5
 
 
+def test_desistir_ou_errar_no_catalogo_nao_conta_como_resolvido(tmp_path):
+    client, app = setup(tmp_path, source("a"), source("b"))
+    first = serve(client)["puzzle"]["id"]
+    assert attempt(client, first, give_up=True)["gave_up"]
+    body = client.get(CATALOG).json()
+    assert body["stats"]["attempts"] == 1 and body["stats"]["solved"] == 0 and body["stats"]["accuracy"] == 0.0
+    assert theme_of(body, "fork")["solved"] == 0
+    with app.state.session_factory() as session:
+        assert session.scalar(select(TrainingProgress.attempts).where(TrainingProgress.puzzle_id == first)) == 1
+        assert session.scalar(select(TrainingProgress.hits).where(TrainingProgress.puzzle_id == first)) == 0
+
+
 def test_mate_alternativo_so_no_ultimo_passo(tmp_path):
     fen = "6k1/5ppp/8/8/8/8/5PPP/RR4K1 b - - 0 1"
     client, _ = setup(tmp_path, source("m", "mateIn2", fen=fen, moves="g8h8 a1a7 h8g8 b1b8", tags="mate mateIn2"))

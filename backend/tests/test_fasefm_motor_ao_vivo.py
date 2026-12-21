@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import chess
+import chess.engine
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,7 +17,7 @@ from app.main import create_app
 from app.services.avaliacoes import EvalCache
 from app.services.motor_interativo import EngineService, Pending, Priority
 from app.services.robo import searched
-from app.services.stockfish import SearchLine, StockfishEngine, StopFlag
+from app.services.stockfish import IterationBuilder, SearchLine, StockfishEngine, StopFlag
 from tests.contrato_support import diferencas_de, exemplo_de
 from tests.motor_support import (
     E4_EPD, E4_FEN, FIXED_NOW, MIDDLE_FEN, START_EPD, STALEMATE_FEN, FakeClock, make_service, make_session_factory,
@@ -48,8 +49,8 @@ def posicao(numero):
 
 
 @pytest.fixture
-def api(tmp_path):
-    fabrica = FabricaEmPassos()
+def api(tmp_path, request):
+    fabrica = FabricaEmPassos(profundidades=request.param) if hasattr(request, "param") else FabricaEmPassos()
     app = create_app(make_settings(tmp_path), interactive_engine_factory=fabrica)
     with TestClient(app) as client:
         wait_until(lambda: app.state.puzzle_manager.state() == "idle" and app.state.analysis_manager.state() == "idle")
@@ -112,6 +113,18 @@ def test_iteracao_rasa_abaixo_de_dez_nao_aparece(api):
     corpo = consultar(client)
     assert corpo["status"] == "pending" and corpo["lines"] == [] and corpo["depth"] is None
     assert corpo["retry_after_ms"] == 500
+
+
+@pytest.mark.parametrize("api", [(8, 9, 12)], indirect=True)
+def test_iteracao_de_profundidade_nove_nao_aparece_e_a_de_doze_sim(api):
+    client, fabrica = api
+    iniciar(client, fabrica)
+    fabrica.liberar(2)
+    time.sleep(0.15)
+    corpo = consultar(client)
+    assert corpo["status"] == "pending" and corpo["lines"] == [] and corpo["depth"] is None
+    fabrica.liberar(1)
+    assert esperar_lista(client)["depth"] == 12
 
 
 def test_primeira_lista_de_profundidade_dez_traz_as_linhas_no_formato_do_ready_mais_a_profundidade(api):
@@ -976,3 +989,74 @@ def test_meta_de_aceite_primeira_lista_do_motor_em_ate_400_ms_na_mediana(tmp_pat
         service.shutdown()
     mediana = statistics.median(tempos)
     assert mediana <= meta, f"mediana {mediana * 1000:.0f} ms (meta {meta * 1000:.0f} ms; carga {carga:.1f} em {nucleos} núcleos; {sorted(round(t * 1000) for t in tempos)})"
+
+
+def info_da_linha(rank, depth, uci):
+    return {
+        "pv": [chess.Move.from_uci(uci)], "score": chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE),
+        "depth": depth, "multipv": rank,
+    }
+
+
+def test_iteracao_com_dois_multipv_de_mesmo_primeiro_lance_nao_e_publicada():
+    builder = IterationBuilder(2)
+    assert builder.add(info_da_linha(1, 12, "e2e4")) is None
+    assert builder.add(info_da_linha(2, 12, "e2e4")) is None
+    assert builder.add(info_da_linha(1, 13, "e2e4")) is None
+    publicada = builder.add(info_da_linha(2, 13, "d2d4"))
+    assert publicada is not None and [linha.pv[0].uci() for linha in publicada] == ["e2e4", "d2d4"]
+    assert {linha.depth for linha in publicada} == {13}
+
+
+class AnaliseFalsa:
+    def __init__(self, infos):
+        self.infos = infos
+        self.multipv = infos
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def __iter__(self):
+        return iter(self.infos)
+
+    def stop(self):
+        pass
+
+    def wait(self):
+        pass
+
+
+class MotorFalso:
+    def __init__(self, infos):
+        self.infos = infos
+
+    def analysis(self, *_, **__):
+        return AnaliseFalsa(self.infos)
+
+
+def buscar_com_infos(time_limit, stop):
+    engine = StockfishEngine.__new__(StockfishEngine)
+    engine._engine = MotorFalso([info_da_linha(1, 10, "e2e4"), info_da_linha(1, 11, "d2d4")])
+    publicadas = []
+    resultado = engine.search(chess.Board(), 14, 1, time_limit, stop, publish=publicadas.append)
+    return resultado, publicadas
+
+
+def test_busca_publica_cada_iteracao_enquanto_ha_tempo_e_nao_ha_parada():
+    resultado, publicadas = buscar_com_infos(60.0, StopFlag())
+    assert [linhas[0].depth for linhas in publicadas] == [10, 11] and resultado is not None
+
+
+def test_busca_nao_publica_depois_do_limite_de_tempo():
+    resultado, publicadas = buscar_com_infos(0.0, StopFlag())
+    assert publicadas == [] and [linha.depth for linha in resultado] == [10, 11]
+
+
+def test_busca_nao_publica_com_a_parada_pedida_e_devolve_none():
+    parada = StopFlag()
+    parada.set()
+    resultado, publicadas = buscar_com_infos(60.0, parada)
+    assert publicadas == [] and resultado is None

@@ -63,3 +63,15 @@ def test_tamanho_do_banco_em_arquivo_e_nulo_em_memoria(tmp_path):
     assert database_size(make_url("sqlite:///:memory:")) is None
     assert database_size(make_url("sqlite://")) is None
     assert database_size(make_url(f"sqlite:///{tmp_path / 'nao-existe.db'}")) is None
+
+
+def test_tamanho_do_banco_soma_o_wal_quando_ele_existe(tmp_path):
+    from app.api.app_settings import database_size
+    from sqlalchemy.engine import make_url
+
+    banco = tmp_path / "soma.db"
+    banco.write_bytes(b"x" * 100)
+    url = make_url(f"sqlite:///{banco}")
+    assert database_size(url) == 100
+    (tmp_path / "soma.db-wal").write_bytes(b"y" * 23)
+    assert database_size(url) == 123

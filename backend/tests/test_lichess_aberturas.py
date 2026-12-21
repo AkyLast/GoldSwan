@@ -161,6 +161,19 @@ def test_lista_vem_na_ordem_das_suas_partidas(tmp_path):
     ]
 
 
+def test_ordem_e_mais_partidas_depois_mais_puzzles_e_so_por_fim_o_nome(tmp_path):
+    client, app = setup(
+        tmp_path, source("c1", "Caro-Kann_Defense"), source("s1", SICILIAN), source("f1", "French_Defense"),
+        source("i1", "Italian_Game"), source("i2", "Italian_Game"),
+    )
+    games(app, "Caro-Kann Defense", 1)
+    games(app, "Sicilian Defense", 2)
+    ordem = [(item["family"], item["games"], item["total"]) for item in listed(client)["openings"]]
+    assert ordem == [
+        ("Sicilian Defense", 2, 1), ("Caro-Kann Defense", 1, 1), ("Italian Game", 0, 2), ("French Defense", 0, 1),
+    ]
+
+
 def test_sem_puzzle_com_abertura_a_lista_vem_vazia(tmp_path):
     client, _ = setup(tmp_path, source("x", None, "fork"))
     body = listed(client)

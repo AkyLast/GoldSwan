@@ -10,6 +10,14 @@ from app.main import create_app
 API_MD = Path(__file__).resolve().parents[2] / "docs" / "API.md"
 
 ROTAS = {
+    "/api/settings": {
+        "secoes": ["## GET /api/settings"],
+        "anulaveis": {"data.db_size_bytes", "engine.version"},
+    },
+    "/api/training/openings": {
+        "secoes": ["## GET /api/training/openings"],
+        "anulaveis": {"imported_at"},
+    },
     "/api/stats/summary": {
         "secoes": ["## GET /api/stats/summary"],
         "anulaveis": {

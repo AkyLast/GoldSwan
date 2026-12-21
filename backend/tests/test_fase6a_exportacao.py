@@ -171,6 +171,14 @@ def test_csv_tem_uma_linha_por_lance_so_das_partidas_do_usuario_com_analise_conc
     assert ordem_das_partidas == [ids["cedo"], ids["meio"], ids["tarde"]]
 
 
+def test_csv_traz_o_end_time_em_utc_com_t_e_z(tmp_path):
+    client, app = montar_exportacao(tmp_path)
+    add_game(app, LANCES, end_time=datetime(2026, 12, 8, 14, 30))
+    with client:
+        _, linhas = tabela(client.get("/api/export/analyses.csv"))
+    assert {linha["end_time"] for linha in linhas} == {"2026-12-08T14:30:00Z"}
+
+
 @pytest.mark.parametrize(
     "san,celula",
     [

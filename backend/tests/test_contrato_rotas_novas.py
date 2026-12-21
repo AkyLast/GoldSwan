@@ -79,6 +79,14 @@ ROTAS = {
         "blocos": [("## GET /api/training/catalog", 0, None)],
         "anulaveis": {"imported_at", "stats.accuracy", "stats.rating"},
     },
+    ("get", "/api/training/openings"): {
+        "blocos": [("## GET /api/training/openings", 0, None)],
+        "anulaveis": {"imported_at"},
+    },
+    ("get", "/api/settings"): {
+        "blocos": [("## GET /api/settings", 0, None)],
+        "anulaveis": {"data.db_size_bytes", "engine.version"},
+    },
     ("delete", "/api/engine/cache"): {
         "blocos": [("## DELETE /api/engine/cache", 0, None)],
         "anulaveis": set(),
@@ -110,6 +118,8 @@ ROTAS = {
         } | {f"moves[].{campo}" for campo in CAMPOS_DE_LANCE_ANULAVEIS},
     },
 }
+
+ROTAS[("post", "/api/training/openings/puzzle")] = ROTAS[("get", "/api/puzzles/{puzzle_id}")]
 
 ids = [f"{metodo}-{rota.strip('/').replace('/', '_')}" for metodo, rota in ROTAS]
 
