@@ -251,6 +251,7 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `CHESSCOM_USERNAME` | vazio | **Obrigatória.** Usuário público do Chess.com cujas partidas serão baixadas. Sem ele, o app sobe mas não sincroniza. |
 | `DATABASE_URL` | `sqlite:///data/treinador.db` | Onde fica o banco (relativo a `backend/`). **No Docker é ignorada**: o banco fica no volume `data`. |
 | `STOCKFISH_PATH` | vazio | Caminho do motor. Vazio procura `stockfish` no PATH e em `/usr/games/stockfish`. **No Docker é ignorada** (usa o da imagem). |
+| `STOCKFISH_FALLBACK_PATH` | vazio | Caminho de um segundo Stockfish, usado só quando o de `STOCKFISH_PATH` não abre (arquivo ausente, sem permissão ou CPU sem as instruções do binário). Vazio: sem reserva. |
 | `ANALYSIS_DEPTH` | `12` | Profundidade da análise (1 a 20). 12 leva cerca de 3 s por partida; 15, cerca de 16 s. Mais fundo = mais preciso e bem mais lento. |
 | `ANALYSIS_WORKERS` | `2` | Partidas analisadas em paralelo (1 a 16), um Stockfish de 1 thread cada. Use no máximo o número de núcleos; acima de 2 ou 4 o ganho é pequeno. |
 | `ANALYSIS_MODE` | `full` | `full` (nove classes de lance, cerca de 1,3 vez o custo da análise) ou `fast` (só imprecisão, erro e capivarada). Partidas já analisadas se completam em **Reanalisar com a classificação completa**, sem refazer a análise. |
