@@ -21,6 +21,7 @@ MUDO = "mudo"
 MUDO_NO_UCI = "mudo_no_uci"
 MORRE_EM = "morre_em:"
 MORRE_UMA_VEZ_EM = "morre_uma_vez_em:"
+MORRE_NO_SETOPTION = MORRE_EM + "setoption"
 NOME = "Stockfish 99"
 
 

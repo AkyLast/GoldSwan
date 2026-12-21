@@ -254,6 +254,7 @@ class StockfishEngine:
         loop.call_soon_threadsafe(loop.set_exception_handler, _on_engine_loop_error)
         try:
             self._engine.configure({"Threads": threads, "Hash": hash_mb})
+            self._engine.ping()
         except (chess.engine.EngineError, TimeoutError, CancelledError) as error:
             self.close()
             raise _not_found(error) from None
