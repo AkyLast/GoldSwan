@@ -23,10 +23,11 @@ services:
     # Ele entra só em tempo de execução: não é copiado para a imagem (veja .dockerignore).
     env_file: .env
     environment:
-      # Estes dois valem só aqui dentro e vencem o que estiver no .env:
-      # o banco fica no volume `data` (e não em backend/data/) e o Stockfish é o instalado na imagem.
+      # Estes três valem só aqui dentro e vencem o que estiver no .env: o banco fica no volume `data` (e não em
+      # backend/data/) e o Stockfish é o da imagem (vazio = o 19 em x86-64), com o pacote do Debian de reserva.
       DATABASE_URL: sqlite:////data/treinador.db
       STOCKFISH_PATH: ""
+      STOCKFISH_FALLBACK_PATH: /usr/games/stockfish
     volumes:
       - data:/data
     expose:

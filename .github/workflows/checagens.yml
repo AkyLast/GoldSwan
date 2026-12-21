@@ -102,19 +102,40 @@ jobs:
       - uses: actions/setup-python@v6.0.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - name: Instalar Stockfish e uv
+      - name: SHA256 do Stockfish fixado
+        id: motor
+        run: echo "sha256=$(bash scripts/ci/stockfish.sh sha256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5.0.5
+        with:
+          path: ${{ runner.temp }}/stockfish-pacote
+          key: stockfish-${{ steps.motor.outputs.sha256 }}
+      - name: Instalar o Stockfish fixado, a reserva do Ubuntu e o uv
         run: |
+          bash scripts/ci/stockfish.sh instalar "$RUNNER_TEMP/stockfish-pacote" "$RUNNER_TEMP/stockfish"
+          echo "$RUNNER_TEMP/stockfish" >> "$GITHUB_PATH"
           sudo apt-get update -qq || echo "apt-get update com aviso; segue com os índices obtidos"
           sudo apt-get install -y -qq stockfish || { sleep 15; sudo apt-get update -qq || true; sudo apt-get install -y -qq stockfish; }
-          echo "/usr/games" >> "$GITHUB_PATH"
+          test -x /usr/games/stockfish
           python -m pip install --disable-pip-version-check "uv==$UV_VERSION"
       - name: Dependências do back
         working-directory: backend
         run: |
-          command -v stockfish
+          test "$(command -v stockfish)" = "$RUNNER_TEMP/stockfish/stockfish"
           uv sync --frozen --python "$PYTHON_VERSION"
+      - name: Reserva real com o Stockfish do Ubuntu
+        if: matrix.grupo == 1
+        working-directory: backend
+        env:
+          STOCKFISH_PATH: /usr/games/stockfish
+          GOLDFISH_STOCKFISH_MAJOR: "16"
+        run: |
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/reserva.db"
+          uv run --frozen --no-sync python -m pytest -q -p no:cacheprovider --basetemp="$RUNNER_TEMP/pytest-reserva" \
+            tests/test_motor_stockfish_real.py -k "reserva_real or nome_do_motor or faixa_do_elo"
       - name: Testes do grupo
         working-directory: backend
+        env:
+          GOLDFISH_STOCKFISH_MAJOR: "19"
         run: |
           export DATABASE_URL="sqlite:///$RUNNER_TEMP/checagem.db"
           uv run --frozen --no-sync python ../scripts/ci/grupos_pytest.py ${{ matrix.grupo }} 4 tests --conferir
@@ -178,7 +199,7 @@ jobs:
         id: mudou
         run: |
           base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          padrao='^(backend/Dockerfile|frontend/Dockerfile|frontend/nginx\.conf|docker-compose[^/]*\.ya?ml|\.dockerignore|\.env\.example|backend/(pyproject\.toml|uv\.lock|\.python-version|requirements[^/]*\.txt)|frontend/package(-lock)?\.json|\.github/workflows/|scripts/ci/(imagens\.sh|icones_neutros\.py)$)'
+          padrao='^(backend/Dockerfile|frontend/Dockerfile|frontend/nginx\.conf|docker-compose[^/]*\.ya?ml|\.dockerignore|\.env\.example|backend/(pyproject\.toml|uv\.lock|\.python-version|requirements[^/]*\.txt)|frontend/package(-lock)?\.json|\.github/workflows/|scripts/ci/(imagens\.sh|stockfish\.sh|icones_neutros\.py)$)'
           if git diff --name-only "$base" "$HEAD_SHA" | grep -E "$padrao"; then
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           else

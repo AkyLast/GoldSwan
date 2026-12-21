@@ -94,5 +94,17 @@ def ausencias(esperado, obtido, caminho=""):
     return []
 
 
+def sem_versao_do_motor(corpo):
+    if isinstance(corpo, list):
+        return [sem_versao_do_motor(item) for item in corpo]
+    if not isinstance(corpo, dict):
+        return corpo
+    copia = {chave: sem_versao_do_motor(valor) for chave, valor in corpo.items()}
+    motor = copia.get("engine")
+    if isinstance(motor, dict) and str(motor.get("version", "")).startswith("Stockfish "):
+        copia["engine"] = {**motor, "version": "Stockfish"}
+    return copia
+
+
 def carregar():
     return json.loads(FIXTURE.read_text(encoding="utf-8"))

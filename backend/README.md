@@ -9,11 +9,11 @@ O contrato com o front está em [`../docs/API.md`](../docs/API.md).
 
 > **Só quer usar o app?** Use o Docker: `docker compose up -d --build` na raiz (guia no [`../README.md`](../README.md)).
 > Esta seção é para desenvolver o back sem Docker. No Docker a imagem é a [`Dockerfile`](Dockerfile) desta pasta
-> (Python 3.12, Stockfish do Debian, uv com `--frozen --no-dev`, usuário sem privilégios); o `DATABASE_URL` e o
-> `STOCKFISH_PATH` do `.env` são ignorados lá (o `docker-compose.yml` fixa o banco em `/data` e usa o motor da imagem).
+> (Python 3.12, Stockfish 19 oficial com o do Debian de reserva, uv com `--frozen --no-dev`, usuário sem privilégios); o `DATABASE_URL` e o
+> `STOCKFISH_PATH` e o `STOCKFISH_FALLBACK_PATH` do `.env` são ignorados lá (o `docker-compose.yml` fixa o banco em `/data` e usa o motor da imagem).
 
 Precisa do [uv](https://docs.astral.sh/uv/) (ele instala o Python 3.12 se faltar) e, para a análise, do
-Stockfish (no Ubuntu: `sudo apt install stockfish`). Sem ele o resto funciona normalmente.
+Stockfish: o 19 oficial ([como instalar](../README.md#o-motor-stockfish)) ou o do sistema (`sudo apt install stockfish`). Sem ele o resto funciona normalmente.
 
 ```bash
 cp ../.env.example ../.env      # na raiz: preencha CHESSCOM_USERNAME
@@ -138,6 +138,7 @@ O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md).
 | Variável | Padrão | Uso |
 |---|---|---|
 | `STOCKFISH_PATH` | vazio | caminho do motor; vazio procura `stockfish` no PATH e depois `/usr/games/stockfish` |
+| `STOCKFISH_FALLBACK_PATH` | vazio | reserva, usada só quando o principal não abre |
 | `ANALYSIS_DEPTH` | `12` | profundidade da busca, de 1 a 20 (15 leva quase 4 vezes mais que 12) |
 | `ANALYSIS_WORKERS` | `2` | motores em paralelo, 1 thread cada (nesta máquina de 4 núcleos, mais que 2 quase não ajuda) |
 | `ANALYSIS_MODE` | `full` | `full` (versão de análise 2: nove classes) ou `fast` (versão 1); `?mode=` da rota vale mais |

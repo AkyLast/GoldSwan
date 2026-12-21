@@ -4,7 +4,7 @@ from fastapi import APIRouter, Request
 from app.api.errors import ApiError
 from app.schemas import BotMove, BotMoveRequest
 from app.services.motor_interativo import InvalidPosition, parse_position
-from app.services.robo import MAX_LEVEL, MIN_LEVEL, GameOver, IllegalGame, NotBotTurn, replay_game
+from app.services.robo import MAX_LEVEL, MIN_LEVEL, GameOver, IllegalGame, NotBotTurn, check_counters, replay_game
 from app.services.stockfish import EngineCrashed, EngineNotFound
 
 router = APIRouter(prefix="/bot")
@@ -18,6 +18,7 @@ def bot_move(request: Request, body: BotMoveRequest) -> BotMove:
     try:
         start = body.start_fen or chess.STARTING_FEN
         parse_position(start)
+        check_counters(start)
         board = replay_game(chess.Board(start), body.moves, body.color)
     except (InvalidPosition, IllegalGame):
         raise ApiError(422, "invalid_position", "Posição ou lance inválido.") from None

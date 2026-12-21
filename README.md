@@ -70,14 +70,72 @@ reconstruir as imagens. O backup é um comando ([Dados e backup](#dados-e-backup
 ```bash
 git pull
 docker compose up -d --build      # reconstrói só o que mudou; o banco migra sozinho ao subir
-docker compose build --pull       # (de vez em quando) traz as imagens base atualizadas: Python, Node, nginx e o Stockfish do Debian
+docker compose build --pull       # (de vez em quando) traz as imagens base atualizadas: Python, Node, nginx e o Stockfish de reserva
 ```
 
 As versões base estão fixadas até a série nos `Dockerfile`s (`python:3.12-slim-trixie`, `node:24-bookworm-slim`,
-`nginxinc/nginx-unprivileged:1.27-alpine`). O Stockfish vem do `apt` do Debian da imagem (a versão que o
-Debian trixie traz; para ver qual: `docker compose exec api sh -c 'echo quit | stockfish'`). Para uma versão mais nova, troque a base para um Debian mais novo no
-[`backend/Dockerfile`](backend/Dockerfile) ou copie o binário oficial do Stockfish para a imagem e aponte
-`STOCKFISH_PATH` (no `docker-compose.yml`, em `environment`).
+`nginxinc/nginx-unprivileged:1.27-alpine`). O Stockfish 19 também é fixo: vem do
+[release oficial `sf_19`](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19), com o endereço e o SHA256 escritos no
+[`backend/Dockerfile`](backend/Dockerfile); se o arquivo não conferir ou o motor não responder "Stockfish 19", a
+construção falha. Veja [O motor (Stockfish)](#o-motor-stockfish) para a reserva e para trocar de versão.
+
+### No Windows (Docker Desktop)
+
+> Este caminho **ainda não foi testado num Windows de verdade**. Os arquivos foram preparados para ele: o git entrega
+> tudo com fim de linha LF, também no Windows (`.gitattributes`), e o banco fica num volume do Docker, sem depender de
+> pasta nem de permissão do Windows.
+
+Instale o [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) com o WSL 2 e use o
+**PowerShell** na pasta do projeto. Vale o mesmo aviso dos ícones do [Início rápido](#início-rápido-com-docker):
+
+```powershell
+Copy-Item .env.example .env
+notepad .env                      # preencha CHESSCOM_USERNAME e salve
+docker compose up -d --build
+```
+
+Os outros comandos `docker compose` deste README são iguais no PowerShell. Edite o `.env` no Bloco de Notas, e não com
+`>>`: no Windows PowerShell 5.1 ele grava em UTF-16 e estraga o arquivo.
+
+O `scripts/db-docker.sh` é um script de bash. No PowerShell, use estes comandos. **Backup**, com o app ligado:
+
+```powershell
+New-Item -ItemType Directory -Force backups
+docker compose exec -T api python -c "import sqlite3; a = sqlite3.connect('/data/treinador.db'); b = sqlite3.connect('/tmp/copia.db'); a.backup(b); b.close(); a.close()"
+docker compose cp api:/tmp/copia.db backups/meu-backup.db
+```
+
+Não faça o backup com `>`: o PowerShell 5.1 estraga arquivos binários.
+
+**Restaurar** apaga o banco atual, então faça um backup dele antes, com outro nome. O arquivo é conferido antes da troca:
+
+```powershell
+docker compose stop api
+docker compose run --rm --no-deps -v "${PWD}\backups:/in:ro" api python -c "import os, shutil, sqlite3; o = '/in/meu-backup.db'; d = '/data/treinador.db'; assert sqlite3.connect('file:' + o + '?mode=ro&immutable=1', uri=True).execute('PRAGMA integrity_check').fetchone()[0] == 'ok'; shutil.copyfile(o, d + '.novo'); [os.remove(d + s) for s in ('-wal', '-shm') if os.path.exists(d + s)]; os.replace(d + '.novo', d); print('Banco restaurado.')"
+docker compose up -d
+```
+
+### Puzzles do Lichess no Docker (opcional)
+
+O app não baixa o catálogo. Baixe `lichess_db_puzzle.csv.zst` (CC0) em <https://database.lichess.org/> para uma pasta
+qualquer. Ela entra no container só para leitura e o arquivo não vai para a imagem. Pare a `api` antes, para ela não
+disputar o banco com a importação:
+
+```bash
+docker compose stop api
+docker compose run --rm --no-deps -v "$HOME/Downloads:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst
+docker compose up -d
+```
+
+```powershell
+docker compose stop api
+docker compose run --rm --no-deps -v "${HOME}\Downloads:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst
+docker compose up -d
+```
+
+No Linux, o arquivo precisa ser legível por outros usuários (`chmod a+r`), assim como a pasta (`chmod a+rx`). As opções
+de filtro e o modo `--ensaio`, que só conta, estão em
+[`backend/README.md`](backend/README.md#catálogo-de-puzzles-do-lichess-opcional).
 
 ### Instalar uma versão publicada
 
@@ -136,10 +194,11 @@ As linhas `# no .env:` acima são para editar o arquivo, não para colar no term
 
 **O que vem nas imagens.** Os **ícones saem em branco**: a imagem `web` é construída com ícones neutros (um pixel
 transparente), porque os ícones do app não estão no repositório; para os seus, construa a imagem você mesmo com o
-`docker-compose.yml` ([Início rápido](#início-rápido-com-docker)). A imagem `api` traz o **Stockfish** (o pacote
-`stockfish` do Debian trixie, código em <https://github.com/official-stockfish/Stockfish> e o pacote-fonte em
-<https://packages.debian.org/source/trixie/stockfish>) e o **python-chess** (o pacote `chess`, versão do
-`backend/uv.lock`, código em <https://github.com/niklasf/python-chess>), ambos sob a licença **GPL-3.0**. As duas
+`docker-compose.yml` ([Início rápido](#início-rápido-com-docker)). As imagens publicadas são
+para x86-64. A imagem `api` traz o **Stockfish 19** oficial (código em
+<https://github.com/official-stockfish/Stockfish/tree/sf_19>, licença em `/opt/stockfish/Copying.txt` dentro da imagem), o **Stockfish
+do Debian trixie** como reserva (pacote-fonte em <https://packages.debian.org/source/trixie/stockfish>) e o **python-chess** (o pacote `chess`, versão do
+`backend/uv.lock`, código em <https://github.com/niklasf/python-chess>), todos sob a licença **GPL-3.0**. As duas
 imagens não trazem `.env`, banco, backups nem arquivos internos do projeto; o `.env` entra só em execução pelo
 `env_file`.
 
@@ -203,8 +262,9 @@ Dois detalhes:
 
 ## Rodar sem Docker, para desenvolver
 
-Precisa de [uv](https://docs.astral.sh/uv/) (instala o Python 3.12 sozinho), Node 22.22 ou mais e do Stockfish
-(no Ubuntu/Debian: `sudo apt install stockfish`; sem ele tudo funciona, menos a análise e os puzzles).
+Precisa de [uv](https://docs.astral.sh/uv/) (instala o Python 3.12 sozinho), Node 22.22 ou mais e do Stockfish.
+O recomendado é o 19 oficial ([como instalar](#o-motor-stockfish)); o do sistema (`sudo apt install stockfish`, uma
+versão mais antiga) também serve. Sem nenhum, tudo funciona, menos a análise e os puzzles.
 
 ```bash
 cp .env.example .env                                   # preencha CHESSCOM_USERNAME
@@ -250,10 +310,11 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 |---|---|---|
 | `CHESSCOM_USERNAME` | vazio | **Obrigatória.** Usuário público do Chess.com cujas partidas serão baixadas. Sem ele, o app sobe mas não sincroniza. |
 | `DATABASE_URL` | `sqlite:///data/treinador.db` | Onde fica o banco (relativo a `backend/`). **No Docker é ignorada**: o banco fica no volume `data`. |
-| `STOCKFISH_PATH` | vazio | Caminho do motor. Vazio procura `stockfish` no PATH e em `/usr/games/stockfish`. **No Docker é ignorada** (usa o da imagem). |
+| `STOCKFISH_PATH` | vazio | Caminho do motor. Vazio procura `stockfish` no PATH e em `/usr/games/stockfish`. **No Docker é ignorada** (usa o da imagem). Veja [O motor](#o-motor-stockfish). |
+| `STOCKFISH_FALLBACK_PATH` | vazio | Caminho de um segundo Stockfish, usado só quando o de `STOCKFISH_PATH` não abre (arquivo ausente, sem permissão ou CPU sem as instruções do binário). Vazio: sem reserva. **No Docker é ignorada** (a reserva é o do Debian). |
 | `ANALYSIS_DEPTH` | `12` | Profundidade da análise (1 a 20). 12 leva cerca de 3 s por partida; 15, cerca de 16 s. Mais fundo = mais preciso e bem mais lento. |
 | `ANALYSIS_WORKERS` | `2` | Partidas analisadas em paralelo (1 a 16), um Stockfish de 1 thread cada. Use no máximo o número de núcleos; acima de 2 ou 4 o ganho é pequeno. |
-| `ANALYSIS_MODE` | `full` | `full` (nove classes de lance, cerca de 1,3 vez o custo da análise) ou `fast` (só imprecisão, erro e capivarada). Partidas já analisadas se completam em **Reanalisar com a classificação completa**, sem refazer a análise. |
+| `ANALYSIS_MODE` | `full` | `full` (nove classes de lance, cerca de 1,3 vez o custo da análise) ou `fast` (só imprecisão, erro e capivarada). Partidas já analisadas se completam em **Reanalisar com a classificação completa**, sem refazer a análise quando o Stockfish é o mesmo da análise; se a versão do motor mudou, a partida é analisada de novo por inteiro. |
 | `CLASS_EXCELLENT_LOSS` | `2` | Perda máxima (pontos de chance de vitória) de `excellent`, `great` e `brilliant`, de 0,1 a 4,9. |
 | `CLASS_GREAT_MARGIN` | `10` | Quanto o 2º melhor lance precisa perder para o melhor ser `great` (ótimo), de 1 a 100. |
 | `CLASS_BRILLIANT_BAND` | `5` | `brilliant` só em posição não decidida: chance de vitória antes do lance entre este valor e 100 menos ele (0 a 49). |
@@ -299,6 +360,60 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 
 Mudar qualquer `PUZZLE_*` refaz os puzzles (sem baixar nada). Valores inválidos fazem o app recusar a subir com uma
 mensagem dizendo qual variável corrigir.
+
+### O motor (Stockfish)
+
+O app usa o motor de `STOCKFISH_PATH`. Se ele **não abrir**, usa o de `STOCKFISH_FALLBACK_PATH` e deixa um aviso no log.
+A troca só acontece ao abrir o motor, nunca no meio de uma análise. A versão em uso aparece em `GET /api/settings`
+(`engine.version`) e fica gravada em cada análise. Avaliações de versões diferentes não se misturam, e as partidas já
+analisadas não são refeitas sozinhas.
+
+| Onde | Principal | Reserva |
+|---|---|---|
+| Docker em x86-64 | Stockfish 19 oficial (`/opt/stockfish/stockfish`) | o do Debian (`/usr/games/stockfish`, o 17 no trixie) |
+| Docker em arm64 | o do Debian (17), **não o 19** | nenhuma |
+| Sem Docker | o que você instalar | a que você indicar |
+
+A imagem para arm64 ainda não foi construída nem testada.
+
+**Instalar o 19 sem Docker (Linux x86-64).** O binário vem do
+[release oficial `sf_19`](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) (cerca de 81 MB):
+
+```bash
+mkdir -p ~/.local/share/goldfish && cd ~/.local/share/goldfish
+curl -fLO https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz
+echo "9defc0d4e55d49c65a6d042f3e571a39fcea499ade6dbe741b53b8c65e03611f  stockfish-linux-x86-64-universal.tar.gz" | sha256sum -c -
+tar -xzf stockfish-linux-x86-64-universal.tar.gz
+echo uci | ./stockfish/stockfish-linux-x86-64-universal | grep "id name"      # id name Stockfish 19
+```
+
+Só siga se o `sha256sum` responder `OK` (ou `SUCESSO`). No `.env`, use o caminho completo, sem `~`, e reinicie o back.
+O do sistema fica de reserva:
+
+```bash
+STOCKFISH_PATH=/home/voce/.local/share/goldfish/stockfish/stockfish-linux-x86-64-universal
+STOCKFISH_FALLBACK_PATH=/usr/games/stockfish
+```
+
+**Voltar ao motor do sistema** (o 16 no Ubuntu 24.04): `STOCKFISH_PATH=/usr/games/stockfish` no `.env`, e reinicie. No
+Docker, o motor do Debian é o **17**, e não o 16. Para usá-lo, crie um `docker-compose.override.yml` ao lado do
+`docker-compose.yml` e rode `docker compose up -d`:
+
+```yaml
+services:
+  api:
+    environment:
+      STOCKFISH_PATH: /usr/games/stockfish
+```
+
+Se você usa as imagens publicadas (`COMPOSE_FILE` no `.env`), o Compose não lê esse arquivo sozinho: ponha
+`COMPOSE_FILE=docker-compose.images.yml:docker-compose.override.yml` (no Windows, `;` no lugar de `:`). Para voltar ao
+19, apague o arquivo e rode `docker compose up -d`.
+
+**CPU sem as instruções do motor.** O binário oficial é universal: ele escolhe sozinho o código que serve para a sua CPU.
+Se mesmo assim ele não rodar, a reserva assume. Sem reserva, a tela mostra o erro `engine_not_found` e o log diz
+"O Stockfish não roda nesta CPU: use o binário universal.". Nesse caso, confira se baixou o arquivo `universal` da
+arquitetura certa ou aponte `STOCKFISH_PATH` para o do sistema.
 
 ### CPU e memória (Docker)
 
@@ -419,7 +534,7 @@ ou captura de tela com dados de alguém.
 
 | Sintoma | O que fazer |
 |---|---|
-| **"Stockfish não encontrado"** (erro `engine_not_found`) | Sem Docker: instale (`sudo apt install stockfish`) ou ponha o caminho em `STOCKFISH_PATH`. No Docker o motor já vem na imagem; se aparecer, o `.env` pode estar com um `STOCKFISH_PATH` errado (o compose o ignora) ou a imagem não foi reconstruída: `docker compose build --pull`. |
+| **"Stockfish não encontrado"** (erro `engine_not_found`) | Sem Docker: instale o motor ([como](#o-motor-stockfish)) ou confira o caminho em `STOCKFISH_PATH`; o log diz o motivo. No Docker o motor já vem na imagem e o `STOCKFISH_PATH` do `.env` é ignorado: reconstrua com `docker compose build --pull` e veja `docker compose logs api`. |
 | **Porta ocupada** (`address already in use`) | Docker: ponha `GOLDFISH_PORT=8081` no `.env` e rode `docker compose up -d`. Sem Docker: a 8000 (back) ou a 5173 (front) está em uso por outro programa. |
 | **`docker compose` reclama que não acha `.env`** | Rode `cp .env.example .env` na raiz do projeto. |
 | **"Defina CHESSCOM_USERNAME"** (`user_not_configured`) | Preencha `CHESSCOM_USERNAME` no `.env` e rode `docker compose up -d` (ou reinicie o back). |
@@ -440,7 +555,9 @@ ou captura de tela com dados de alguém.
   atualizar em [`ORIGEM.md`](backend/app/aberturas_base/ORIGEM.md); texto da licença em
   [`COPYING.txt`](backend/app/aberturas_base/COPYING.txt). O app a lê do disco, sem chamadas externas.
 - **Stockfish:** motor de xadrez livre, licença **GPL v3** (<https://stockfishchess.org>). O GoldFish **não o inclui** no
-  repositório: usa o programa instalado na máquina (ou o pacote do Debian na imagem Docker) como um processo separado.
+  repositório: usa, como um processo separado, o programa instalado na máquina ou os que vão na imagem Docker (o 19
+  oficial, código em <https://github.com/official-stockfish/Stockfish/tree/sf_19>, e o pacote do Debian). Quem distribui a imagem
+  distribui também o Stockfish e precisa cumprir a GPL v3, inclusive a oferta do código-fonte.
 - **API pública do Chess.com:** as partidas são do jogador e vêm da API de dados públicos do Chess.com
   (<https://www.chess.com/news/view/published-data-api>), usada com um User-Agent genérico e respeitando o limite de
   requisições. O GoldFish **não é afiliado nem endossado** pelo Chess.com.

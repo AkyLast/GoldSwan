@@ -52,6 +52,7 @@ def montar(tmp_path, controle, workers=1, **settings):
 
 
 def semear(app, quantas=1, **opcoes):
+    opcoes.setdefault("engine_version", MotorPassoAPasso.name)
     return [
         seed_game(app, UCIS, uuid=f"g{n}", end_time=datetime(2026, 12, n + 1, 12, 0), **opcoes) for n in range(quantas)
     ]

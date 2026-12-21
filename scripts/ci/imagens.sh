@@ -14,6 +14,7 @@ revisao="$(git rev-parse HEAD)"
 criada="$(git show -s --format=%cI HEAD)"
 api="$repositorio-api:$versao"
 web="$repositorio-web:$versao"
+motor="$(bash scripts/ci/stockfish.sh versao)"
 tempos=()
 
 etapa() {
@@ -114,7 +115,7 @@ subir() {
 }
 
 conferir_servicos() {
-    local base="http://127.0.0.1:$porta" saude pagina avaliacao portas_web portas_api
+    local base="http://127.0.0.1:$porta" saude pagina ajustes avaliacao log portas_web portas_api
     portas_web="$(docker port "$("${compose[@]}" ps -q web)")"
     portas_api="$(docker port "$("${compose[@]}" ps -q api)")"
     echo "portas do web: $portas_web"
@@ -132,25 +133,50 @@ conferir_servicos() {
     curl -fsS -o /dev/null "$base/treino" || falha "rota do front não cai no index.html"
 
     "${compose[@]}" exec -T api python -c '
+import shutil
+import sys
 import chess
 import chess.engine
-with chess.engine.SimpleEngine.popen_uci("/usr/games/stockfish") as motor:
-    info = motor.analyse(chess.Board(), chess.engine.Limit(depth=10))
-    lance = motor.play(chess.Board(), chess.engine.Limit(depth=6)).move
-    print(motor.id.get("name"), "profundidade", info.get("depth"), "avaliação", info["score"].white(), "lance", lance)
-    assert info.get("depth", 0) >= 10 and lance is not None
-'
+esperado = sys.argv[1]
+principal = shutil.which("stockfish")
+nomes = []
+for caminho in (principal, "/usr/games/stockfish"):
+    with chess.engine.SimpleEngine.popen_uci(caminho) as motor:
+        info = motor.analyse(chess.Board(), chess.engine.Limit(depth=10))
+        lance = motor.play(chess.Board(), chess.engine.Limit(depth=6)).move
+        nomes.append(motor.id.get("name"))
+        print(caminho, nomes[-1], "profundidade", info.get("depth"), "avaliação", info["score"].white(), "lance", lance)
+        assert info.get("depth", 0) >= 10 and lance is not None
+assert principal == "/opt/stockfish/stockfish" and nomes[0] == esperado and nomes[1] != esperado, nomes
+' "$motor" || falha "o motor da api não é o $motor com a reserva do Debian"
+
+    ajustes="$(curl -fsS "$base/api/settings")"
+    python3 -c 'import json, sys; v = json.loads(sys.argv[1])["engine"]["version"]; print("motor em /api/settings:", v); sys.exit(0 if v == sys.argv[2] else 1)' \
+        "$ajustes" "$motor" || falha "/api/settings não mostra $motor"
 
     avaliacao="$(curl -fsS --get "$base/api/engine/eval" \
         --data-urlencode "fen=rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" \
         --data-urlencode "depth=8" --data-urlencode "wait_ms=5000")"
-    python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print("motor pelo web:", d.get("engine"), "profundidade", d.get("depth")); sys.exit(0 if d.get("lines") else 1)' \
-        "$avaliacao" || falha "/api/engine/eval pelo web não trouxe linhas do Stockfish"
+    python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print("motor pelo web:", d.get("engine"), "profundidade", d.get("depth")); sys.exit(0 if d.get("lines") and d.get("engine") == sys.argv[2] else 1)' \
+        "$avaliacao" "$motor" || falha "/api/engine/eval pelo web não trouxe linhas do $motor"
 
-    if "${compose[@]}" logs --no-color | grep -q 'fen='; then
+    log="$("${compose[@]}" logs --no-color)" || falha "não consegui ler o log da api e do web"
+    if grep -q 'fen=' <<< "$log"; then
         falha "o log da api ou do web registrou a posição"
     fi
     "${compose[@]}" exec -T api sh -c 'test -s /data/treinador.db' || falha "a api não criou o banco no volume"
+}
+
+conferir_importacao() {
+    local entrada="$pasta/lichess"
+    mkdir -m 755 "$entrada"
+    printf '%s\n' \
+        'PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl,OpeningTags,DailyDate' \
+        'teste,rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1,e2e4 e7e5,1500,75,95,5000,fork middlegame,,,' \
+        | zstd -q -o "$entrada/puzzles.csv.zst"
+    chmod 644 "$entrada/puzzles.csv.zst"
+    "${compose[@]}" run --rm --no-deps -T -v "$entrada:/in:ro" api \
+        python -m app.importar_lichess /in/puzzles.csv.zst --ensaio
 }
 
 etapa "Ícones neutros" conferir_icones
@@ -161,6 +187,7 @@ etapa "Conteúdo das imagens" conferir_conteudo
 trap limpar EXIT
 etapa "Subir com docker-compose.images.yml" subir
 etapa "Saúde, front e Stockfish" conferir_servicos
+etapa "Importação do Lichess com arquivo montado" conferir_importacao
 
 printf '%s\n' "${tempos[@]}"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

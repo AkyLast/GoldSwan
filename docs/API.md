@@ -2170,6 +2170,9 @@ Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada p
 `start_fen`: posição inicial (padrão a de sempre); `moves`: os lances em UCI desde ela; `level`: inteiro de 400 a
 3190 (rótulo aproximado) ou `"max"`; `color`: a cor que o robô joga. Campos a mais (como `clock`) são ignorados.
 Em `moves`, o roque vale como `e1g1` e também como "rei sobre a própria torre" (`e1h1`).
+Na `start_fen` os contadores têm limite, porque o Stockfish 19 encerra o processo com valores absurdos (o 16 aceitava):
+meio-lance sem captura ou peão (`halfmove`) de 0 a 99 e número do lance (`fullmove`) de 1 a 9999; fora disso,
+`422 invalid_position` sem abrir o motor. FEN de 5 campos (só `halfmove`) também tem o `halfmove` conferido e vale `fullmove` 1; sem contadores (4 campos) continua valendo.
 
 ```json
 { "uci": "g1f3", "thinking_ms": 140 }
@@ -2354,7 +2357,9 @@ abrir para explicar o `.env`). Não há `PUT`: tudo aqui vem do `.env` e vale de
 ```
 
 - `engine.version`: a linha `id name` do motor, a mesma de `GET /api/engine/status`; `null` se o motor não está
-  disponível. O caminho do binário não é enviado.
+  disponível. Se o binário principal não abriu e a reserva (`STOCKFISH_FALLBACK_PATH`) entrou, é a versão da reserva. O
+  caminho do binário não é enviado. O front compara com `engine.version` da análise de cada partida
+  (`GET /api/games/{id}`) para saber se ela foi feita por outro motor.
 - `data.db_size_bytes`: arquivo do banco mais o `-wal`, se existir; `null` se o banco não é um arquivo.
 - Sem dados da conta (o nome está em `GET /api/health`) e sem provedor, modelo ou chave do LLM (estão em
   `GET /api/tips/status`: a tela faz as duas chamadas).
@@ -3314,6 +3319,21 @@ Uma linha por `(epd, depth, rank, engine_version)`.
 Nenhuma exige `CHESSCOM_USERNAME`: funcionam sem usuário configurado, sem partidas e com o banco vazio. Ambas respondem com `Cache-Control: no-store`.
 Com o Stockfish ausente **só estas rotas** falham (`503 engine_not_found`); o resto do app não muda.
 
+### Qual Stockfish é aberto
+
+As cinco frentes que usam o motor (análise das partidas, geração de puzzles, motor interativo, análise profunda e robô)
+abrem **o mesmo binário**: o de `STOCKFISH_PATH` (vazio: `stockfish` no `PATH` e depois `/usr/games/stockfish`). Com
+`STOCKFISH_FALLBACK_PATH` definido, a reserva só é usada **na abertura** do processo e só quando o principal não abre
+(arquivo ausente ou sem permissão, CPU sem as instruções do binário, resposta `uci` que falha). Uma busca em andamento
+nunca troca de motor, e um motor que morre numa entrada é tratado como antes (`engine_failed`). O log avisa quando a reserva entra, e nenhuma
+linha de log do motor traz posição. O caminho do binário também não vai ao log (só o tipo da falha), **exceto** quando o arquivo é
+executável mas não roda (outra arquitetura, biblioteca ausente, ELF inválido, quase sempre com `nice`): aí a mensagem do próprio
+sistema entra no log, com o caminho, para o dono ter o diagnóstico. Voltar ao Stockfish anterior é só apontar `STOCKFISH_PATH` para ele.
+
+Nenhum código ou campo novo: `503 engine_not_found` continua cobrindo "não abre". Quando o motivo é o processador, a
+mensagem do **log** é "O Stockfish não roda nesta CPU: use o binário universal." (o `message` das respostas continua
+fixo por `code`).
+
 ### GET /api/engine/status
 
 Sem parâmetros. **Nunca** abre um motor de busca: a primeira chamada abre e fecha **um** Stockfish só para ler a versão (como `GET /api/analysis`, ~0,3 s) e guarda o nome em memória se
@@ -3616,7 +3636,7 @@ do front; esta etapa só entrega os dados.
 
 Guardar, para cada lance, **três fatos a mais** (quanto o 2º melhor lance perde, se o lance foi um sacrifício e a versão da análise) e
 calcular **na consulta** a classe de cada lance (brilhante, ótimo, melhor, excelente, bom, imprecisão, erro, capivarada, oportunidade perdida);
-as partidas já analisadas são **completadas** sem refazer a análise nem mexer nos números que já existem.
+as partidas já analisadas são **completadas** sem refazer a análise nem mexer nos números que já existem (se a versão do motor mudou desde a análise, a partida é refeita por inteiro; ver `POST /api/analysis/complete`).
 
 ## Decisões e por quê
 
@@ -3778,7 +3798,7 @@ Como a fila de análise e a de puzzles rodam com `nice 10`, o computador continu
 
 ## Completar as partidas já analisadas
 
-O botão **"Reanalisar com a classificação completa"** do front chama `POST /api/analysis/complete` (todas) ou `POST /api/games/{id}/analysis?mode=full` (uma). **Não se refaz a análise:**
+O botão **"Reanalisar com a classificação completa"** do front chama `POST /api/analysis/complete` (todas) ou `POST /api/games/{id}/analysis?mode=full` (uma). **Com o mesmo motor da análise original, não se refaz a análise** (com outro, ver o último item da lista):
 
 - Candidatas: partidas `done` com `analysis_version` **1**, da mais recente para a mais antiga (mesma ordem da fila). Cada partida é gravada **em uma transação**: as colunas novas, `analysis_version = 2`; **nada mais é escrito**.
 - O trabalho por partida: lê as avaliações **já gravadas**; para os lances em que o jogador jogou o melhor lance (`uci == best_uci`), uma busca restrita aos outros lances na profundidade `ANALYSIS_DEPTH`;
@@ -3787,8 +3807,12 @@ O botão **"Reanalisar com a classificação completa"** do front chama `POST /a
 - **Sem apagar nada até concluir** (e nem depois): as colunas antigas nunca são reescritas. **Falha** (motor caiu, PGN ilegível): conta em `games_failed`, **a partida continua como estava** (versão 1, análise `done`; ao contrário da análise nova, não vira `failed`) e entra de novo na próxima chamada.
 - Se a partida for **analisada de novo** enquanto o motor trabalha nela (`POST /api/games/{id}/analysis` com `failed`), o resultado do complemento é descartado (compara `analyzed_at`, como a geração de puzzles).
 - A mesma fila e o mesmo `ANALYSIS_WORKERS` da análise: **só uma execução por vez** (`409 analysis_in_progress`). `params.kind` diz o que está rodando (`new` ou `complete`).
-- **Não mexe em puzzles, estatísticas, árvore nem dicas**: os números que eles usam não mudam. O `outdated` das dicas só muda se a regra do resumo usar algo novo (não usa).
-- Um motor de outra versão do Stockfish pode ter sido instalado desde a análise original; a margem do 2º lance vem do motor de agora e as demais avaliações do de antes (diferença sem efeito prático; `engine.version` do detalhe continua sendo o da análise original).
+- **Com o mesmo motor, não mexe em puzzles, estatísticas, árvore nem dicas**: os números que eles usam não mudam. O `outdated` das dicas só muda se a regra do resumo usar algo novo (não usa).
+- **Motor de outra versão:** o complemento só vale se `engine.version` gravado na análise for o do motor aberto agora, para não misturar
+  avaliações de dois motores sob o nome de um. Se a versão mudou (por exemplo, do Stockfish 16 para o 19), a partida entra na mesma fila como
+  **análise nova completa**: é refeita inteira, `engine.version` do detalhe passa a ser o do motor que a analisou e os puzzles dela são gerados
+  de novo (como em `POST /api/games/{id}/analysis` com `mode=full`); `params.kind` continua `complete` e a partida conta em `progress` como as outras.
+  Se o motor novo falhar nessa partida ou o PGN estiver ilegível, a análise antiga **fica como estava** (nada é apagado).
 
 ## Precisão da partida
 
@@ -4027,6 +4051,12 @@ Completa a classificação das partidas `done` na versão 1. Responde na hora, `
 | `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
 
 O front do botão manda `limit=10000`. Sem partidas na versão 1: `202` já com `state: "completed"` e `games_total: 0` (como a análise sem pendências).
+**Só com a mesma versão do motor:** o complemento grava as buscas extras do motor que está aberto agora, então só vale para a
+partida cuja análise guardada (`engine.version` de `GET /api/games/{id}`) é dessa mesma versão. Uma partida rápida feita por
+outra versão (por exemplo, depois de trocar o Stockfish 16 pelo 19) entra na mesma fila como **análise nova completa**: é
+refeita inteira, passa a mostrar a versão do motor novo, e os puzzles dela são gerados de novo. O contrato (`202`, `params.kind`,
+`progress`) não muda. O app **não reanalisa em massa** ao trocar de motor: partidas já `done` ficam como estão, cada uma com o
+nome do motor que a analisou, e o cache de avaliações guarda a versão na chave (o motor novo nunca lê linha do antigo).
 **Erros:** `409 user_not_configured`, `409 analysis_in_progress` (inclui `stopping`), `422 invalid_parameter`, `503 engine_not_found`.
 
 ### `GET /api/analysis` (acréscimo)
@@ -4096,7 +4126,7 @@ Relógio, comparação com o histórico e táticas no tabuleiro (etapa 16); "Exp
 **Decisões que peço para confirmar** (todas respondidas e aprovadas pelo dono, com o ajuste da dúvida 7):
 
 1. `mode=full` como **padrão** (1,32 × o custo de hoje) ou `fast`? Recomendo `full`.
-2. **Completar** (não refaz nada, ⅓ do custo, números antigos intactos) em vez de **reanalisar** de verdade (refaz tudo; mudaria ≈ 8 % das classes de erro e os puzzles). Recomendo completar.
+2. **Completar** (com o mesmo motor, não refaz nada, ⅓ do custo, números antigos intactos) em vez de **reanalisar** de verdade (refaz tudo; mudaria ≈ 8 % das classes de erro e os puzzles). Recomendo completar.
 3. **Busca restrita** no lugar de MultiPV 2 (1,32 × contra 2,06 ×) e **não gravar `is_only_move`** (gravar o valor do 2º lance). Desvio do spec.
 4. **`great` sem recaptura e sem captura de dama ou torre** (35 % + 21 % dos "ótimos" do spec eram jogadas óbvias). Desvio do spec.
 5. **`brilliant` exige chance depois ≥ 50**, além de "não decidida" e "não termina perdida" (conservador: um sacrifício que deixa a posição pior que igual não é brilhante).

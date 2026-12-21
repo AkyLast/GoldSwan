@@ -454,6 +454,10 @@ class AnalysisManager:
         for attempt in (1, 2):
             try:
                 engine = slot.get()
+                if completing and analysis.engine_version != engine.name:
+                    completing, mode = False, "full"
+                    with self._lock:
+                        self._completing.discard(game_id)
                 if completing:
                     extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set, record_progress)
                 else:
@@ -462,7 +466,7 @@ class AnalysisManager:
                 return None  # a partida em andamento é descartada
             except InvalidGame as error:
                 logger.warning("Partida %s não analisada: %s", game_id, error)
-                if not completing:
+                if analysis is None:
                     self._save(game_id, engine.name, [], error=str(error))
                 return "failed"
             except EngineCrashed as error:
@@ -474,7 +478,7 @@ class AnalysisManager:
                     game_id, attempt, type(error.__cause__ or error).__name__, _hide(str(error)),
                 )
                 if attempt == 2:
-                    if not completing:
+                    if analysis is None:
                         self._save(game_id, engine.name, [], error=f"o motor falhou: {error}")
                     self._count_crash()
                     return "failed"

@@ -14,6 +14,8 @@ from app.services.temas import mates_in_one
 MIN_LEVEL = 400
 MAX_LEVEL = 3190
 ENGINE_ELO_FROM = 1320
+MAX_HALFMOVE = 99
+MAX_FULLMOVE = 9999
 MAX_DEPTH = 18
 SEARCH_SECONDS = 1.5
 LIMITED_SECONDS = 0.5
@@ -57,6 +59,18 @@ def strength_of(level: int) -> Strength:
             return Strength(round(depth), round(lines), temperature, miss)
     _, *last = LEVELS[-1]
     return Strength(*last)
+
+
+def check_counters(fen: str) -> None:
+    fields = fen.split()
+    if len(fields) < 5:
+        return
+    try:
+        halfmove, fullmove = int(fields[4]), (int(fields[5]) if len(fields) > 5 else 1)
+    except ValueError:
+        raise IllegalGame from None
+    if not 0 <= halfmove <= MAX_HALFMOVE or not 1 <= fullmove <= MAX_FULLMOVE:
+        raise IllegalGame
 
 
 def replay_game(start: chess.Board, moves: list[str], color: str) -> chess.Board:

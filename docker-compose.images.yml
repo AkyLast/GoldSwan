@@ -7,6 +7,7 @@ services:
     environment:
       DATABASE_URL: sqlite:////data/treinador.db
       STOCKFISH_PATH: ""
+      STOCKFISH_FALLBACK_PATH: /usr/games/stockfish
     volumes:
       - data:/data
     expose:

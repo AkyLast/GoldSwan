@@ -4,8 +4,10 @@ Pulados se o Stockfish não está instalado (como test_stockfish_real.py).
 """
 
 import os
+import re
 import shutil
 import signal
+import subprocess
 import threading
 import time
 from datetime import UTC, datetime
@@ -19,6 +21,7 @@ from app.config import Settings
 from app.main import create_app
 from app.services.chesscom import ChessComClient
 from app.services.motor_interativo import EngineFailed, Pending
+from app.services.robo import ENGINE_ELO_FROM, MAX_LEVEL, choose_move
 from app.services.stockfish import EngineCrashed, StockfishEngine, StopFlag
 from tests.conftest import make_pgn, make_raw_game
 from tests.motor_support import E4_FEN, MIDDLE_FEN, child_pids, make_service, nices_of, wait_until
@@ -279,3 +282,59 @@ def test_fila_puzzles_e_interativo_juntos_sem_travar_sem_vazar_e_com_nice(tmp_pa
         status = client.get("/api/engine/status").json()
         assert status["interactive"]["last_error"] is None and status["interactive"]["restarts"] == 0
     assert child_pids() == []  # nenhum processo vazou
+
+
+def test_nome_do_motor_tem_forma_de_versao_e_o_servico_mostra_o_mesmo(tmp_path):
+    sf = engine()
+    try:
+        name = sf.name
+        assert re.fullmatch(r"Stockfish (\d+(\.\d+)?|dev-.+)", name)
+        major = os.environ.get("GOLDFISH_STOCKFISH_MAJOR")
+        if major:
+            assert name == f"Stockfish {major}"
+        lines = sf.search(chess.Board(), 8, 1, 20, StopFlag())
+        assert lines[0].pv[0] in chess.Board().legal_moves
+    finally:
+        sf.close()
+    service, _, _ = make_service(tmp_path, engine, probe=False)
+    try:
+        assert service.version() == service.status().version == name
+    finally:
+        service.shutdown(timeout=5)
+
+
+def test_faixa_do_elo_do_motor_cobre_a_do_robo_e_os_dois_extremos_jogam():
+    sf = engine()
+    try:
+        option = sf._engine.options["UCI_Elo"]
+        assert option.min <= ENGINE_ELO_FROM and option.max >= MAX_LEVEL
+        board = chess.Board()
+        for level in (ENGINE_ELO_FROM, MAX_LEVEL):
+            assert choose_move(sf, board, level, 1) in board.legal_moves
+    finally:
+        sf.close()
+
+
+def test_bench_do_stockfish_19_confere_com_o_numero_de_nos_de_referencia():
+    sf = engine()
+    name = sf.name
+    sf.close()
+    if name != "Stockfish 19":
+        pytest.skip("o número de referência é do Stockfish 19")
+    result = subprocess.run(
+        [STOCKFISH_PATH, "bench", "128", "1", "13"], capture_output=True, text=True, timeout=600, check=True
+    )
+    assert re.search(r"Nodes searched\s*:\s*2769412\b", result.stdout + result.stderr)
+
+
+def test_reserva_real_abre_quando_o_principal_nao_existe_e_busca_normalmente(tmp_path):
+    direct = engine()
+    expected = direct.name
+    direct.close()
+    sf = StockfishEngine(str(tmp_path / "nao_existe"), 12, fallback_path=STOCKFISH_PATH)
+    try:
+        assert sf.name == expected
+        lines = sf.search(chess.Board(), 8, 1, 20, StopFlag())
+        assert lines[0].pv[0] in chess.Board().legal_moves
+    finally:
+        sf.close()
