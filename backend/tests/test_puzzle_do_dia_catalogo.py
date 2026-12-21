@@ -115,3 +115,20 @@ def test_reimportar_o_catalogo_no_mesmo_dia_mantem_o_puzzle_do_dia_e_o_feito(tmp
         save_catalog(app.state.session_factory, Selection(ImportParams(), chosen=outro), relogio().replace(tzinfo=None))
         assert diario(client, relogio) == {**hoje, "done": True}
     assert copias(app) == 1
+
+
+def test_dois_usuarios_no_mesmo_banco_cada_um_tem_a_propria_copia_do_puzzle_do_dia(tmp_path):
+    primeiro, relogio = montar(tmp_path, username="alice")
+    catalogo(primeiro, [1500, 1600])
+    with TestClient(primeiro) as client:
+        da_alice = diario(client, relogio)
+        client.post(f"/api/puzzles/{da_alice['puzzle_id']}/attempts", json={"moves": ["e7e5"]})
+        assert diario(client, relogio)["done"] is True
+    segundo = build_app(tmp_path, clock=relogio, username="bruna")
+    with TestClient(segundo) as client:
+        da_bruna = diario(client, relogio)
+        assert da_bruna["puzzle_id"] != da_alice["puzzle_id"] and da_bruna["done"] is False
+        assert diario(client, relogio) == da_bruna
+    with segundo.state.session_factory() as session:
+        donos = dict(session.execute(select(Puzzle.id, Puzzle.owner).where(Puzzle.kind == "lichess")).all())
+    assert donos == {da_alice["puzzle_id"]: "alice", da_bruna["puzzle_id"]: "bruna"}
