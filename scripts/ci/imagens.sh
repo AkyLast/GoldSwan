@@ -115,7 +115,7 @@ subir() {
 }
 
 conferir_servicos() {
-    local base="http://127.0.0.1:$porta" saude pagina ajustes avaliacao portas_web portas_api
+    local base="http://127.0.0.1:$porta" saude pagina ajustes avaliacao log portas_web portas_api
     portas_web="$(docker port "$("${compose[@]}" ps -q web)")"
     portas_api="$(docker port "$("${compose[@]}" ps -q api)")"
     echo "portas do web: $portas_web"
@@ -160,7 +160,8 @@ assert principal == "/opt/stockfish/stockfish" and nomes[0] == esperado and nome
     python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print("motor pelo web:", d.get("engine"), "profundidade", d.get("depth")); sys.exit(0 if d.get("lines") and d.get("engine") == sys.argv[2] else 1)' \
         "$avaliacao" "$motor" || falha "/api/engine/eval pelo web não trouxe linhas do $motor"
 
-    if "${compose[@]}" logs --no-color | grep -q 'fen='; then
+    log="$("${compose[@]}" logs --no-color)" || falha "não consegui ler o log da api e do web"
+    if grep -q 'fen=' <<< "$log"; then
         falha "o log da api ou do web registrou a posição"
     fi
     "${compose[@]}" exec -T api sh -c 'test -s /data/treinador.db' || falha "a api não criou o banco no volume"
