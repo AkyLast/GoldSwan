@@ -129,6 +129,18 @@ O motor também é injetável: `create_app(..., engine_factory=MotorFalso)`, com
 `EngineCrashed` em `evaluate`; para motor ausente, `EngineNotFound` na fábrica. Depois do
 `POST /api/analysis`, espere com `app.state.analysis_manager.wait()`.
 
+### Medida de desempenho com bancos grandes (opcional)
+
+Os testes de tempo do índice (`tests/test_fase3_indice.py`) precisam de bancos SQLite sintéticos grandes
+(`m900.db` e `m3000.db`) que não ficam no repositório. Para rodá-los, aponte a variável de ambiente
+`GOLDFISH_MEDIDA_DIR` para a pasta que contém esses arquivos; o teste só abre cópias de leitura deles.
+Sem a variável (como no CI do GitHub, que nunca a define) esses testes são pulados, e o resto da suíte
+não depende deles.
+
+```bash
+GOLDFISH_MEDIDA_DIR=/pasta/com/os/bancos .venv/bin/python -m pytest tests/test_fase3_indice.py -q
+```
+
 ## Análise com Stockfish
 
 O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md).
