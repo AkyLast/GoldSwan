@@ -48,6 +48,21 @@ def test_excecao_sem_mensagem_nem_busca_em_andamento_so_e_registrada(loop, root_
     assert "EngineError" in root_log.text and "NoneType" in root_log.text
 
 
+def test_erro_que_nao_e_do_motor_nao_encerra_a_busca_em_andamento(loop, root_log):
+    analysis = FakeAnalysis()
+    for error in (ValueError(f"posição {E4_FEN}"), KeyError("score"), RuntimeError("falha do código")):
+        _on_engine_loop_error(loop, context_for(error, analysis))
+
+    assert analysis.errors == []
+
+
+def test_erro_do_motor_encerra_a_busca_em_andamento_uma_vez_por_erro(loop, root_log):
+    analysis = FakeAnalysis()
+    _on_engine_loop_error(loop, context_for(chess.engine.EngineTerminatedError("morreu"), analysis))
+
+    assert len(analysis.errors) == 1 and type(analysis.errors[0]) is chess.engine.EngineError
+
+
 @pytest.mark.skipif(STOCKFISH_BIN is None, reason="Stockfish não encontrado no ambiente")
 def test_motor_real_segue_utilizavel_depois_de_erro_que_nao_e_do_motor(root_log):
     engine = StockfishEngine(STOCKFISH_BIN, 6)
