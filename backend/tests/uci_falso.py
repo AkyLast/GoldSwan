@@ -16,6 +16,7 @@ BOM = "bom"
 MORRE_NO_POSITION = "morre_no_position"
 SIGILL = "sigill"
 MUDO = "mudo"
+MUDO_NO_UCI = "mudo_no_uci"
 NOME = "Stockfish 99"
 
 
@@ -29,6 +30,11 @@ def current_mode(mode_file: str) -> str:
 
 def engine_name(mode_file: str) -> str:
     return Path(mode_file).read_text().splitlines()[1]
+
+
+def options_received(mode_file: Path) -> list[str]:
+    marker = Path(f"{mode_file}.opcoes")
+    return marker.read_text().splitlines() if marker.exists() else []
 
 
 def starts(mode_file: Path) -> int:
@@ -52,7 +58,12 @@ def run(mode_file: str) -> None:
         command = line.strip()
         word = command.split(" ", 1)[0]
         mode = current_mode(mode_file)
-        if word == "uci":
+        if word == "setoption":
+            with Path(f"{mode_file}.opcoes").open("a") as marker:
+                marker.write(command + "\n")
+        if word == "uci" and mode == MUDO_NO_UCI:
+            time.sleep(60)
+        elif word == "uci":
             say(f"id name {engine_name(mode_file)}")
             for option in OPTIONS:
                 say(option)
