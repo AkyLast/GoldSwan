@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.db.models import LichessPuzzle, Puzzle
+from app.services.lichess_importacao import ImportParams, Selection, save_catalog
 from tests.lichess_support import QUIET_FEN, QUIET_MOVES
 from tests.puzzle_support import MutableClock, build_app, make_puzzle, seed_game
 
@@ -94,3 +95,22 @@ def test_sem_catalogo_e_sem_erro_proprio_continua_nulo(tmp_path):
         assert diario(client, relogio) == {
             "puzzle_id": None, "theme": None, "phase": None, "difficulty": None, "done": False,
         }
+
+
+def test_reimportar_o_catalogo_no_mesmo_dia_mantem_o_puzzle_do_dia_e_o_feito(tmp_path):
+    app, relogio = montar(tmp_path)
+    catalogo(app, [1300, 1400, 1500, 1600, 1700])
+    with TestClient(app) as client:
+        hoje = diario(client, relogio)
+        client.post(f"/api/puzzles/{hoje['puzzle_id']}/attempts", json={"moves": ["e7e5"]})
+        assert diario(client, relogio) == {**hoje, "done": True}
+        outro = [
+            {
+                "lichess_id": f"nov{numero:03d}", "fen": QUIET_FEN, "moves": TRES_LANCES, "rating": 1450 + numero,
+                "popularity": 90, "nb_plays": 1000, "tags": "pin middlegame", "catalog_theme": "pin", "opening": None,
+            }
+            for numero in range(7)
+        ]
+        save_catalog(app.state.session_factory, Selection(ImportParams(), chosen=outro), relogio().replace(tzinfo=None))
+        assert diario(client, relogio) == {**hoje, "done": True}
+    assert copias(app) == 1

@@ -6,7 +6,7 @@ from datetime import date, datetime
 from itertools import pairwise
 
 import chess
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,7 @@ RATING_WINDOWS = (100, 200, 400, None)
 EASY_BELOW = 1200
 HARD_FROM = 1800
 DAILY_STEP = 1_000_003
+DAILY_MARK = "daily:"
 RUN_LOW = 600
 RUN_HIGH = 2400
 APP_THEME_TAGS = (("fork", "fork"), ("skewer", "skewer"), ("pin", "pin"), ("hangingPiece", "hanging"))
@@ -206,16 +207,15 @@ def daily_source(session: Session, today: date) -> LichessPuzzle | None:
 
 
 def daily_catalog_row(session: Session, username: str, today: date, now: datetime) -> PuzzleRow | None:
-    source = daily_source(session, today)
-    if source is None:
-        return None
-    puzzle_id = session.scalar(
-        select(Puzzle.id).where(
-            Puzzle.kind == KIND, Puzzle.owner == username.lower(), Puzzle.lichess_id == source.lichess_id
-        )
-    )
+    owner = username.lower()
+    mark = f"{DAILY_MARK}{today.isoformat()}"
+    puzzle_id = session.scalar(select(Puzzle.id).where(Puzzle.kind == KIND, Puzzle.owner == owner, Puzzle.generation == mark))
     if puzzle_id is None:
+        source = daily_source(session, today)
+        if source is None:
+            return None
         puzzle_id = copy_puzzle(session, username, source, now).id
+        session.execute(update(Puzzle).where(Puzzle.id == puzzle_id).values(generation=mark))
     return catalog_rows(session, Puzzle.id == puzzle_id)[0]
 
 

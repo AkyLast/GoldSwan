@@ -2209,8 +2209,10 @@ tema; por último os trancados. `state` `locked` é só de exibição: não impe
 `daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
 depois de acertá-lo hoje sem dica (acerto `hinted` não conta). Sem puzzle seu gerado antes de `today`, o puzzle do dia
 vem do catálogo do Lichess (`GET /api/puzzles/{id}` devolve `kind: "lichess"`): um de rating 1200 a 1799 (sem nenhum
-nessa faixa, qualquer um), escolhido pela data e o mesmo o dia todo, mesmo depois de resolvido. Nesse caso este `GET`
-grava a cópia do puzzle no banco na primeira chamada. Sem puzzle seu anterior a hoje e sem catálogo importado,
+nessa faixa, qualquer um), escolhido pela data e o mesmo o dia todo, mesmo depois de resolvido e mesmo se o catálogo for
+reimportado no mesmo dia (a cópia servida hoje é reaproveitada, com o "feito" dela; só sem cópia de hoje vale a escolha
+pela data). Nesse caso este `GET` grava a cópia do puzzle no banco na primeira chamada e a marca como a do dia
+(`generation` `daily:AAAA-MM-DD`, que não aparece na API). Sem puzzle seu anterior a hoje e sem catálogo importado,
 `puzzle_id` e os rótulos são `null`. `goal.done`: tentativas
 contadas hoje (a meta, 8, é fixa por enquanto); `week_challenge.done`: tentativas contadas desde segunda-feira.
 Os dois contam também as tentativas do catálogo do Lichess; nós e nível são só dos seus erros.
