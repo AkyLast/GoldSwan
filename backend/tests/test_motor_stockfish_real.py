@@ -325,3 +325,16 @@ def test_bench_do_stockfish_19_confere_com_o_numero_de_nos_de_referencia():
         [STOCKFISH_PATH, "bench", "128", "1", "13"], capture_output=True, text=True, timeout=600, check=True
     )
     assert re.search(r"Nodes searched\s*:\s*2769412\b", result.stdout + result.stderr)
+
+
+def test_reserva_real_abre_quando_o_principal_nao_existe_e_busca_normalmente(tmp_path):
+    direct = engine()
+    expected = direct.name
+    direct.close()
+    sf = StockfishEngine(str(tmp_path / "nao_existe"), 12, fallback_path=STOCKFISH_PATH)
+    try:
+        assert sf.name == expected
+        lines = sf.search(chess.Board(), 8, 1, 20, StopFlag())
+        assert lines[0].pv[0] in chess.Board().legal_moves
+    finally:
+        sf.close()
