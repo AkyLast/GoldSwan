@@ -57,21 +57,26 @@ def create_app(
     session_factory = sessionmaker(engine)
 
     # Os motores de fundo (fila de análise e puzzles) ganham `nice`: cedem CPU ao motor interativo.
+    def open_engine(depth: int, **options) -> StockfishEngine:
+        return StockfishEngine(
+            settings.stockfish_path, depth, fallback_path=settings.stockfish_fallback_path, **options
+        )
+
     def open_stockfish() -> StockfishEngine:
-        return StockfishEngine(settings.stockfish_path, settings.analysis_depth, nice=settings.engine_batch_nice)
+        return open_engine(settings.analysis_depth, nice=settings.engine_batch_nice)
 
     def open_puzzle_stockfish() -> StockfishEngine:
-        return StockfishEngine(settings.stockfish_path, settings.puzzle_depth, nice=settings.engine_batch_nice)
+        return open_engine(settings.puzzle_depth, nice=settings.engine_batch_nice)
 
     def open_interactive_stockfish() -> StockfishEngine:
-        return StockfishEngine(
-            settings.stockfish_path, settings.analysis_depth,
+        return open_engine(
+            settings.analysis_depth,
             threads=settings.engine_interactive_threads, hash_mb=settings.engine_interactive_hash_mb,
         )
 
     def open_deep_stockfish() -> StockfishEngine:
-        return StockfishEngine(
-            settings.stockfish_path, settings.analysis_depth, threads=settings.engine_deep_threads,
+        return open_engine(
+            settings.analysis_depth, threads=settings.engine_deep_threads,
             hash_mb=settings.engine_deep_hash_mb, nice=settings.engine_deep_nice,
         )
 
@@ -113,7 +118,7 @@ def create_app(
         queue_limit=settings.engine_deep_queue,
     )
     def open_bot_stockfish() -> StockfishEngine:
-        return StockfishEngine(settings.stockfish_path, settings.analysis_depth, threads=1)
+        return open_engine(settings.analysis_depth, threads=1)
 
     bot_service = BotService(bot_engine_factory or open_bot_stockfish)
     llm_config = resolve_config(settings)

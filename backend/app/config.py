@@ -23,6 +23,7 @@ class Settings:
     username: str | None  # usuário do Chess.com; None se não configurado
     database_url: str
     stockfish_path: str | None = None  # None: procura no PATH e em /usr/games
+    stockfish_fallback_path: str | None = None
     analysis_depth: int = 12
     analysis_workers: int = 2
     analysis_mode: str = "full"  # full | fast: padrão da análise (docs/API.md, "Etapa 9")
@@ -84,6 +85,7 @@ def _load_settings(env_file: Path) -> Settings:
         username=username or None,
         database_url=database_url or DEFAULT_DATABASE_URL,
         stockfish_path=(values.get("STOCKFISH_PATH") or "").strip() or None,
+        stockfish_fallback_path=(values.get("STOCKFISH_FALLBACK_PATH") or "").strip() or None,
         analysis_depth=read_int(values, "ANALYSIS_DEPTH", default=12, maximum=20),
         analysis_workers=read_int(values, "ANALYSIS_WORKERS", default=2, maximum=16),
         analysis_mode=read_analysis_mode(values),

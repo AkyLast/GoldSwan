@@ -657,6 +657,7 @@ class EngineService:
                     engine = self._open_engine()
                 result = self._execute(job, engine)
             except EngineNotFound as error:
+                logger.warning("Stockfish não encontrado: %s", error)
                 with self._cond:
                     self._engine_down = (error, self._clock())
                     self._note_error("engine_not_found", NOT_FOUND_MESSAGE)
@@ -751,6 +752,7 @@ class EngineService:
             try:
                 engine = self._engine_factory()
             except EngineNotFound as error:
+                logger.warning("Stockfish não encontrado: %s", error)
                 with self._cond:
                     self._engine_down = (error, self._clock())
                     self._note_error("engine_not_found", NOT_FOUND_MESSAGE)

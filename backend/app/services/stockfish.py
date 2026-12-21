@@ -80,6 +80,14 @@ class EngineCrashed(Exception):
     pass
 
 
+CPU_MESSAGE = "O Stockfish não roda nesta CPU: use o binário universal."
+CPU_HINT = "not compatible with cpu"
+
+
+def _crashed(error: Exception) -> EngineCrashed:
+    return EngineCrashed(_hide(str(error)) or type(error).__name__)
+
+
 @dataclass(frozen=True)
 class PositionResult:
     evaluation: Evaluation
@@ -182,6 +190,16 @@ class IterationBuilder:
         return lines
 
 
+def _cause_name(error: Exception) -> str:
+    return type(error.__cause__ or error).__name__
+
+
+def _not_found(path: str, error: Exception) -> EngineNotFound:
+    if CPU_HINT in str(error):
+        return EngineNotFound(CPU_MESSAGE)
+    return EngineNotFound(f"{path}: {error}")
+
+
 def _on_engine_loop_error(loop: asyncio.AbstractEventLoop, context: dict) -> None:
     error = context.get("exception")
     logger.warning("Erro na comunicação com o motor (%s): %s", type(error).__name__, _hide(str(context.get("message", ""))))
@@ -196,8 +214,27 @@ def _on_engine_loop_error(loop: asyncio.AbstractEventLoop, context: dict) -> Non
 class StockfishEngine:
     """Um processo do Stockfish. Sempre chame close() ao terminar."""
 
-    def __init__(self, path: str | None, depth: int, threads: int = 1, hash_mb: int = HASH_MB, nice: int = 0):
+    def __init__(
+        self, path: str | None, depth: int, threads: int = 1, hash_mb: int = HASH_MB, nice: int = 0,
+        fallback_path: str | None = None,
+    ):
         path = path or shutil.which("stockfish") or FALLBACK_PATH
+        try:
+            self._start(path, threads, hash_mb, nice)
+        except EngineNotFound as error:
+            if not fallback_path or fallback_path == path:
+                raise
+            logger.warning("O Stockfish principal não abriu (%s): usando a reserva", _cause_name(error))
+            try:
+                self._start(fallback_path, threads, hash_mb, nice)
+            except EngineNotFound as fallback_error:
+                logger.warning("A reserva do Stockfish também não abriu (%s)", _cause_name(fallback_error))
+                raise error from None
+        self.name = self._engine.id.get("name", "motor sem nome")
+        self._limit = chess.engine.Limit(depth=depth, time=POSITION_TIME_LIMIT)
+        self._game = object()
+
+    def _start(self, path: str, threads: int, hash_mb: int, nice: int) -> None:
         # Com `nice` o motor já NASCE com a prioridade baixa e todas as threads dele herdam (setpriority no pid
         # depois só atinge a thread principal; a thread de busca, criada no setoption Threads, ficava em 0).
         nice_binary = shutil.which("nice") if nice > 0 else None
@@ -206,19 +243,16 @@ class StockfishEngine:
             # setpgrp: o Ctrl+C no terminal não mata o motor antes de o app parar a análise.
             self._engine = chess.engine.SimpleEngine.popen_uci(command, setpgrp=True)
         except (OSError, chess.engine.EngineError, TimeoutError) as error:
-            raise EngineNotFound(f"{path}: {error}") from error
+            raise _not_found(path, error) from error
         loop = self._engine.protocol.loop
         loop.call_soon_threadsafe(loop.set_exception_handler, _on_engine_loop_error)
         try:
             self._engine.configure({"Threads": threads, "Hash": hash_mb})
         except (chess.engine.EngineError, TimeoutError) as error:
             self.close()
-            raise EngineNotFound(f"{path}: {error}") from error
+            raise _not_found(path, error) from error
         if nice > 0 and nice_binary is None:
             self._nice_every_thread(nice)  # sem o programa `nice` (raro): baixa uma por uma as threads que já existem
-        self.name = self._engine.id.get("name", "motor sem nome")
-        self._limit = chess.engine.Limit(depth=depth, time=POSITION_TIME_LIMIT)
-        self._game = object()
 
     def _nice_every_thread(self, nice: int) -> None:
         """Plano B do `nice`: cada thread (cada pasta de /proc/<pid>/task) tem a sua prioridade. Só Linux."""
@@ -244,7 +278,7 @@ class StockfishEngine:
             info = self._engine.analyse(board, self._limit, game=self._game)
             score = info["score"].white()
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
-            raise EngineCrashed(str(error) or type(error).__name__) from error
+            raise _crashed(error) from error
 
         if score.is_mate():
             evaluation = Evaluation(mate=score.mate())
@@ -266,7 +300,7 @@ class StockfishEngine:
                 if info.get("pv")
             ]
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
-            raise EngineCrashed(str(error) or type(error).__name__) from error
+            raise _crashed(error) from error
 
     def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int) -> LineResult | None:
         """A melhor linha entre APENAS os lances dados (`searchmoves`), numa profundidade própria.
@@ -285,7 +319,7 @@ class StockfishEngine:
                 return None
             return LineResult(to_evaluation(info["score"]), list(info["pv"]))
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
-            raise EngineCrashed(str(error) or type(error).__name__) from error
+            raise _crashed(error) from error
 
     def play_limited(self, board: chess.Board, elo: int, time_limit: float) -> chess.Move:
         try:
@@ -294,7 +328,7 @@ class StockfishEngine:
                 options={"UCI_LimitStrength": True, "UCI_Elo": elo},
             )
         except (chess.engine.EngineError, TimeoutError) as error:
-            raise EngineCrashed(str(error) or type(error).__name__) from error
+            raise _crashed(error) from error
         if result.move is None:
             raise EngineCrashed("o motor não devolveu lance")
         return result.move
@@ -328,7 +362,7 @@ class StockfishEngine:
                 analysis.wait()
                 infos = list(analysis.multipv)
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
-            raise EngineCrashed(str(error) or type(error).__name__) from error
+            raise _crashed(error) from error
         if stop.is_set():
             return None
         return [
@@ -355,7 +389,7 @@ class StockfishEngine:
                         publish(lines)
                 analysis.wait()
         except (chess.engine.EngineError, TimeoutError, KeyError) as error:
-            raise EngineCrashed(str(error) or type(error).__name__) from error
+            raise _crashed(error) from error
 
     def kill(self) -> None:
         """Mata o processo (motor travado). A busca em andamento falha com EngineCrashed."""
