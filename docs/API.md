@@ -2012,7 +2012,7 @@ opcional). Mesma resposta e mesmo critério de escolha de `POST /api/training/ca
 do catálogo (`kind: "lichess"`), com as mesmas rotas de dica e tentativa, a mesma revisão e o mesmo rating.
 
 **Erros:** `404 catalog_empty` (abertura desconhecida ou sem puzzle não resolvido), `409 catalog_not_imported`,
-`409 user_not_configured`, `422 invalid_parameter` (`family` ausente, vazia ou longa demais, `today` inválido).
+`409 user_not_configured`, `422 invalid_parameter` (`family` ausente, vazia ou com mais de 100 caracteres, `today` inválido).
 
 ## GET /api/training/queue
 
@@ -3489,7 +3489,7 @@ Só se publica profundidade de 10 até a anterior à pedida: a iteração final 
 
 **Busca abandonada.** Uma busca `normal` ou `high` que ninguém consulta há mais de 1,5 s (a chamada que ainda está dentro de `wait_ms` conta como consulta) para quando **outra** busca `normal` ou `high` é criada; juntar-se a uma busca que já existe nunca para ninguém. Repita a chamada no ritmo de `retry_after_ms` enquanto a posição estiver na tela. Um pedido com `prefetch=true` é parado **na hora** por qualquer busca `normal` ou `high` nova, e perde a marca se alguém pedir a mesma posição sem `prefetch`. A árvore de aberturas e qualquer pedido `low` sem `prefetch` nunca são parados por isso.
 
-**Painel (`panel`).** Sem ele, a regra de 1,5 s acima só é testada no instante em que a busca nova nasce, e a posição que o próprio tabuleiro acabou de consultar continua rodando. Com `panel`, quando o mesmo painel pede **outra** busca (posição, `depth` ou `multipv`), a anterior é solta **na hora**, mesmo que a nova venha do cache ou seja mate ou afogamento: se estiver rodando é interrompida, se estiver na fila sai dela. Ela **continua** se outro painel a consultou nos últimos 1,5 s ou se alguém a pediu sem `panel` e sem `prefetch` (a árvore de aberturas, por exemplo). Voltar a uma posição interrompida recomeça a busca. Gere o identificador uma vez por aba e mande-o em toda consulta do tabuleiro; o pré-cálculo não manda. A resposta não muda.
+**Painel (`panel`).** Sem ele, a regra de 1,5 s acima só é testada no instante em que a busca nova nasce, e a posição que o próprio tabuleiro acabou de consultar continua rodando. Com `panel`, quando o mesmo painel pede **outra** busca (posição, `depth` ou `multipv`), a anterior é solta **na hora**, mesmo que a nova venha do cache ou seja mate ou afogamento: se estiver rodando é interrompida, se estiver na fila sai dela. Ela **continua** se outro painel a consultou nos últimos 1,5 s ou se alguém a pediu sem `panel` e sem `prefetch` (a árvore de aberturas, por exemplo). Voltar a uma posição interrompida recomeça a busca. Gere o identificador uma vez por aba e mande-o em toda consulta do tabuleiro; o pré-cálculo não manda. Na resposta só muda o `retry_after_ms` do `pending`: 250 com `panel` ou quando já há `lines`, e 500 sem painel e sem linhas. O servidor lembra de até 64 painéis; ao passar disso esquece o que está sem pedir há mais tempo, e a busca desse painel deixa de ser solta quando ele pedir outra.
 
 Posição terminal (sem motor, `source: "rules"`):
 

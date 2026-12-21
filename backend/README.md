@@ -230,8 +230,8 @@ uv run python -m app.importar_lichess CAMINHO --por-abertura 100   # cota por fa
 No Docker: `docker compose run --rm -v "/pasta:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst`.
 
 Padrão: até 500 puzzles em cada um dos 42 temas, divididos entre faixas de 200 pontos de rating de 600 a 2599,
-com popularidade 90 ou mais, 1000 partidas ou mais e desvio de rating até 90 (cerca de 21 mil puzzles, 5 MB;
-pouco mais de 1 minuto). Tudo é ajustável: `--por-tema`, `--rating`, `--popularidade-min`, `--partidas-min`,
+com popularidade 90 ou mais, 1000 partidas ou mais e desvio de rating até 90, mais a cota de 100 por família de
+abertura (cerca de 29 mil puzzles; 21 mil só pelos temas com `--por-abertura 0`; a importação real levou 88 s). Tudo é ajustável: `--por-tema`, `--rating`, `--popularidade-min`, `--partidas-min`,
 `--desvio-max`, `--semente` e `--sha256` (recusa um arquivo diferente do esperado).
 
 Cada puzzle escolhido é conferido com o `python-chess` (posição, lances legais e mate quando a tag promete).
