@@ -7,6 +7,8 @@ LICHESS_ALIASES = {
     "Englund_Gambit_Complex": "Englund Gambit",
     "Englund_Gambit_Complex_Declined": "Englund Gambit Declined",
     "Giuoco_Piano": "Italian Game",
+    "Kings_Pawn": "King's Pawn Game",
+    "System_Double_Duck_Formation": "Bird Opening",
 }
 
 
@@ -31,6 +33,8 @@ class OpeningFamilies:
 
     def of_opening(self, opening: str) -> str:
         first, *others = opening.split()
+        if first == "System" and others:
+            return self.of_tag(others[0])
         if family_key(first) in self.generic and others and others[0].startswith(f"{first}_"):
             if system := self.systems.get(family_key(others[0].removeprefix(f"{first}_"))):
                 return system

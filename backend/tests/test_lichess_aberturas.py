@@ -36,6 +36,14 @@ LONDON = "Queens_Pawn_Game Queens_Pawn_Game_London_System"
     ("Giuoco_Piano", "Italian Game"),
     ("Kings_Indian_Attack_with_e6", "King's Indian Attack"),
     ("Crab_Opening", "Crab Opening"),
+    ("Kings_Pawn", "King's Pawn Game"),
+    ("Kings_Pawn Kings_Pawn_Game_Leonardis_Variation", "King's Pawn Game"),
+    ("System System_Double_Duck_Formation", "Bird Opening"),
+    ("System_Double_Duck_Formation", "Bird Opening"),
+    ("System System_Unknown_Setup", "System Unknown Setup"),
+    ("Gedults_Opening", "Gedults Opening"),
+    ("Guatemala_Defense", "Guatemala Defense"),
+    ("Bronstein_Gambit", "Bronstein Gambit"),
 ])
 def test_familia_do_lichess_casa_com_a_do_app(opening, family):
     assert OpeningFamilies(get_theory()).of_opening(opening) == family
