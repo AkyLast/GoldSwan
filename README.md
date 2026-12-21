@@ -79,6 +79,64 @@ Debian trixie traz; para ver qual: `docker compose exec api sh -c 'echo quit | s
 [`backend/Dockerfile`](backend/Dockerfile) ou copie o binário oficial do Stockfish para a imagem e aponte
 `STOCKFISH_PATH` (no `docker-compose.yml`, em `environment`).
 
+### No Windows (Docker Desktop)
+
+> Este caminho **ainda não foi testado num Windows de verdade**. Os arquivos foram preparados para ele: o git entrega
+> tudo com fim de linha LF, também no Windows (`.gitattributes`), e o banco fica num volume do Docker, sem depender de
+> pasta nem de permissão do Windows.
+
+Instale o [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) com o WSL 2 e use o
+**PowerShell** na pasta do projeto. Vale o mesmo aviso dos ícones do [Início rápido](#início-rápido-com-docker):
+
+```powershell
+Copy-Item .env.example .env
+notepad .env                      # preencha CHESSCOM_USERNAME e salve
+docker compose up -d --build
+```
+
+Os outros comandos `docker compose` deste README são iguais no PowerShell. Edite o `.env` no Bloco de Notas, e não com
+`>>`: no Windows PowerShell 5.1 ele grava em UTF-16 e estraga o arquivo.
+
+O `scripts/db-docker.sh` é um script de bash. No PowerShell, use estes comandos. **Backup**, com o app ligado:
+
+```powershell
+New-Item -ItemType Directory -Force backups
+docker compose exec -T api python -c "import sqlite3; a = sqlite3.connect('/data/treinador.db'); b = sqlite3.connect('/tmp/copia.db'); a.backup(b); b.close(); a.close()"
+docker compose cp api:/tmp/copia.db backups/meu-backup.db
+```
+
+Não faça o backup com `>`: o PowerShell 5.1 estraga arquivos binários.
+
+**Restaurar** apaga o banco atual, então faça um backup dele antes, com outro nome. O arquivo é conferido antes da troca:
+
+```powershell
+docker compose stop api
+docker compose run --rm --no-deps -v "${PWD}\backups:/in:ro" api python -c "import os, shutil, sqlite3; o = '/in/meu-backup.db'; d = '/data/treinador.db'; assert sqlite3.connect('file:' + o + '?mode=ro&immutable=1', uri=True).execute('PRAGMA integrity_check').fetchone()[0] == 'ok'; shutil.copyfile(o, d + '.novo'); [os.remove(d + s) for s in ('-wal', '-shm') if os.path.exists(d + s)]; os.replace(d + '.novo', d); print('Banco restaurado.')"
+docker compose up -d
+```
+
+### Puzzles do Lichess no Docker (opcional)
+
+O app não baixa o catálogo. Baixe `lichess_db_puzzle.csv.zst` (CC0) em <https://database.lichess.org/> para uma pasta
+qualquer. Ela entra no container só para leitura e o arquivo não vai para a imagem. Pare a `api` antes, para ela não
+disputar o banco com a importação:
+
+```bash
+docker compose stop api
+docker compose run --rm --no-deps -v "$HOME/Downloads:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst
+docker compose up -d
+```
+
+```powershell
+docker compose stop api
+docker compose run --rm --no-deps -v "${HOME}\Downloads:/in:ro" api python -m app.importar_lichess /in/lichess_db_puzzle.csv.zst
+docker compose up -d
+```
+
+No Linux, o arquivo precisa ser legível por outros usuários (`chmod a+r`), assim como a pasta (`chmod a+rx`). As opções
+de filtro e o modo `--ensaio`, que só conta, estão em
+[`backend/README.md`](backend/README.md#catálogo-de-puzzles-do-lichess-opcional).
+
 ### Instalar uma versão publicada
 
 Cada versão marcada (`vX.Y.Z`) gera uma [Release](https://github.com/AkyLast/GoldSwan/releases) e duas imagens
