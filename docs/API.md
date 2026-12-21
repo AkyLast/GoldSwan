@@ -2170,6 +2170,9 @@ Um lance do robô. O servidor não guarda a partida: o front manda tudo a cada p
 `start_fen`: posição inicial (padrão a de sempre); `moves`: os lances em UCI desde ela; `level`: inteiro de 400 a
 3190 (rótulo aproximado) ou `"max"`; `color`: a cor que o robô joga. Campos a mais (como `clock`) são ignorados.
 Em `moves`, o roque vale como `e1g1` e também como "rei sobre a própria torre" (`e1h1`).
+Na `start_fen` os contadores têm limite, porque o Stockfish 19 encerra o processo com valores absurdos (o 16 aceitava):
+meio-lance sem captura ou peão (`halfmove`) de 0 a 99 e número do lance (`fullmove`) de 1 a 9999; fora disso,
+`422 invalid_position` sem abrir o motor. FEN de 4 campos (sem contadores) continua valendo.
 
 ```json
 { "uci": "g1f3", "thinking_ms": 140 }
@@ -2354,7 +2357,9 @@ abrir para explicar o `.env`). Não há `PUT`: tudo aqui vem do `.env` e vale de
 ```
 
 - `engine.version`: a linha `id name` do motor, a mesma de `GET /api/engine/status`; `null` se o motor não está
-  disponível. O caminho do binário não é enviado.
+  disponível. Se o binário principal não abriu e a reserva (`STOCKFISH_FALLBACK_PATH`) entrou, é a versão da reserva. O
+  caminho do binário não é enviado. O front compara com `engine.version` da análise de cada partida
+  (`GET /api/games/{id}`) para saber se ela foi feita por outro motor.
 - `data.db_size_bytes`: arquivo do banco mais o `-wal`, se existir; `null` se o banco não é um arquivo.
 - Sem dados da conta (o nome está em `GET /api/health`) e sem provedor, modelo ou chave do LLM (estão em
   `GET /api/tips/status`: a tela faz as duas chamadas).
@@ -3314,6 +3319,19 @@ Uma linha por `(epd, depth, rank, engine_version)`.
 Nenhuma exige `CHESSCOM_USERNAME`: funcionam sem usuário configurado, sem partidas e com o banco vazio. Ambas respondem com `Cache-Control: no-store`.
 Com o Stockfish ausente **só estas rotas** falham (`503 engine_not_found`); o resto do app não muda.
 
+### Qual Stockfish é aberto
+
+As cinco frentes que usam o motor (análise das partidas, geração de puzzles, motor interativo, análise profunda e robô)
+abrem **o mesmo binário**: o de `STOCKFISH_PATH` (vazio: `stockfish` no `PATH` e depois `/usr/games/stockfish`). Com
+`STOCKFISH_FALLBACK_PATH` definido, a reserva só é usada **na abertura** do processo e só quando o principal não abre
+(arquivo ausente ou sem permissão, CPU sem as instruções do binário, resposta `uci` que falha). Uma busca em andamento
+nunca troca de motor, e um motor que morre numa entrada é tratado como antes (`engine_failed`). O log avisa, sem
+caminho nem posição, quando a reserva entra. Voltar ao Stockfish anterior é só apontar `STOCKFISH_PATH` para ele.
+
+Nenhum código ou campo novo: `503 engine_not_found` continua cobrindo "não abre". Quando o motivo é o processador, a
+mensagem do **log** é "O Stockfish não roda nesta CPU: use o binário universal." (o `message` das respostas continua
+fixo por `code`).
+
 ### GET /api/engine/status
 
 Sem parâmetros. **Nunca** abre um motor de busca: a primeira chamada abre e fecha **um** Stockfish só para ler a versão (como `GET /api/analysis`, ~0,3 s) e guarda o nome em memória se
@@ -4027,6 +4045,12 @@ Completa a classificação das partidas `done` na versão 1. Responde na hora, `
 | `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
 
 O front do botão manda `limit=10000`. Sem partidas na versão 1: `202` já com `state: "completed"` e `games_total: 0` (como a análise sem pendências).
+**Só com a mesma versão do motor:** o complemento grava as buscas extras do motor que está aberto agora, então só vale para a
+partida cuja análise guardada (`engine.version` de `GET /api/games/{id}`) é dessa mesma versão. Uma partida rápida feita por
+outra versão (por exemplo, depois de trocar o Stockfish 16 pelo 19) entra na mesma fila como **análise nova completa**: é
+refeita inteira, passa a mostrar a versão do motor novo, e os puzzles dela são gerados de novo. O contrato (`202`, `params.kind`,
+`progress`) não muda. O app **não reanalisa em massa** ao trocar de motor: partidas já `done` ficam como estão, cada uma com o
+nome do motor que a analisou, e o cache de avaliações guarda a versão na chave (o motor novo nunca lê linha do antigo).
 **Erros:** `409 user_not_configured`, `409 analysis_in_progress` (inclui `stopping`), `422 invalid_parameter`, `503 engine_not_found`.
 
 ### `GET /api/analysis` (acréscimo)
