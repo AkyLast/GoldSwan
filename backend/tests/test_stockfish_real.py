@@ -1,3 +1,4 @@
+import os
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,11 @@ from app.services.chesscom import ChessComClient
 from app.services.stockfish import FALLBACK_PATH
 from tests.conftest import make_pgn, make_raw_game
 
-STOCKFISH_BIN = shutil.which("stockfish") or (FALLBACK_PATH if Path(FALLBACK_PATH).exists() else None)
+STOCKFISH_BIN = (
+    os.environ.get("STOCKFISH_PATH")
+    or shutil.which("stockfish")
+    or (FALLBACK_PATH if Path(FALLBACK_PATH).exists() else None)
+)
 
 
 @pytest.mark.skipif(STOCKFISH_BIN is None, reason="Stockfish não encontrado no ambiente")
