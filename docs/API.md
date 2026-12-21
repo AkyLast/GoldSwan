@@ -1997,11 +1997,13 @@ A família do puzzle sai da primeira tag de abertura do Lichess, casada com o no
 acentos, apóstrofos, hífens e sublinhados (`Queens_Pawn_Game` = `Queen's Pawn Game`). Como no resto do app,
 London System, Colle System e Torre Attack são famílias próprias mesmo quando o Lichess as registra dentro de
 Queen's Pawn Game ou Indian Defense. `Russian_Game` vira `Petrov's Defense`, `Englund_Gambit_Complex` vira
-`Englund Gambit`, `Giuoco_Piano` vira `Italian Game`, e o sufixo `_with_...` é ignorado.
+`Englund Gambit`, `Giuoco_Piano` vira `Italian Game`, `Kings_Pawn` vira `King's Pawn Game` (1.e4 e 1.e4 e5 são dessa
+família na teoria do app), `System System_Double_Duck_Formation` vira `Bird Opening` (onde o app guarda a Double Duck
+Formation) e o sufixo `_with_...` é ignorado.
 
 Não casam: famílias do app sem puzzle no arquivo (Amsterdam Attack, Basque Opening, Dresden Opening, Formation,
-Queen's Pawn Mengarini Attack, Zaire Defense) e tags raras do Lichess sem família no app (Gedults Opening, Kings
-Pawn, Guatemala Defense, Crab Opening, Bronstein Gambit, System), que aparecem com o nome do Lichess e `games` 0.
+Queen's Pawn Mengarini Attack, Zaire Defense) e tags raras do Lichess sem família no app (Gedults Opening,
+Guatemala Defense, Crab Opening, Bronstein Gambit), que aparecem com o nome do Lichess e `games` 0.
 
 **Erros:** `409 user_not_configured`.
 
