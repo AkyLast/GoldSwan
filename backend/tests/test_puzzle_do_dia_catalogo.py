@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from app.db.models import LichessPuzzle, Puzzle
 from app.services.lichess_importacao import ImportParams, Selection, save_catalog
+from app.services.puzzles import PuzzleParams
 from tests.lichess_support import QUIET_FEN, QUIET_MOVES
 from tests.puzzle_support import MutableClock, build_app, make_puzzle, seed_game
 
@@ -81,7 +82,7 @@ def test_prefere_a_faixa_media_e_usa_qualquer_um_se_ela_estiver_vazia(tmp_path):
 def test_com_erro_proprio_anterior_a_hoje_o_catalogo_nao_entra(tmp_path):
     app, relogio = montar(tmp_path)
     catalogo(app, [1500])
-    game_id = seed_game(app, ["e2e4", "e7e5", "g1f3"], puzzle_version="x")
+    game_id = seed_game(app, ["e2e4", "e7e5", "g1f3"], puzzle_version=PuzzleParams().version)
     with app.state.session_factory.begin() as session:
         proprio = make_puzzle(session, game_id, ply=3, generated_at=relogio().replace(tzinfo=None) - timedelta(days=2)).id
     with TestClient(app) as client:
