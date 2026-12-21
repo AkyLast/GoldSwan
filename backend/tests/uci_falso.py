@@ -56,6 +56,8 @@ def die_on_position(command: str) -> None:
 
 def read_position(command: str) -> chess.Board:
     words = command.split()
+    if words[1] == "fen" and (int(words[6]) >= 32768 or int(words[7]) >= 100001):
+        die_on_position(command)
     moves = words[words.index("moves") + 1:] if "moves" in words else []
     if words[1] == "fen":
         end = words.index("moves") if "moves" in words else len(words)
