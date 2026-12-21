@@ -63,10 +63,10 @@ def strength_of(level: int) -> Strength:
 
 def check_counters(fen: str) -> None:
     fields = fen.split()
-    if len(fields) < 6:
+    if len(fields) < 5:
         return
     try:
-        halfmove, fullmove = int(fields[4]), int(fields[5])
+        halfmove, fullmove = int(fields[4]), (int(fields[5]) if len(fields) > 5 else 1)
     except ValueError:
         raise IllegalGame from None
     if not 0 <= halfmove <= MAX_HALFMOVE or not 1 <= fullmove <= MAX_FULLMOVE:
