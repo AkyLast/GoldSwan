@@ -438,6 +438,8 @@ class ClassRulesOut(BaseModel):
     brilliant_min_after: float
     missed_opponent_loss: float
     missed_min_chance: float
+    brilliant_min_legal: int
+    brilliant_max_before: float
 
 
 class ReviewCounts(BaseModel):

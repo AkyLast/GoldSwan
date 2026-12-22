@@ -11,18 +11,25 @@ from app.services.classes import (
     count_classes,
     game_accuracy,
     is_obvious_capture,
+    is_sacrifice,
     move_accuracy,
+    sacrifice_allowed,
     second_margin,
 )
 from app.services.classificador import Evaluation
 
 RULES = ClassRules()
+LEGACY = ClassRules(brilliant_max_before=95.0)
+NO_CEILING = ClassRules(brilliant_max_before=100.0)
 
 
-def facts(loss=0.0, before=50.0, after=50.0, best=True, margin=None, sacrifice=0, obvious=False, opponent=None):
+def facts(
+    loss=0.0, before=50.0, after=50.0, best=True, margin=None, sacrifice=0, obvious=False, opponent=None,
+    legal=None, king=False,
+):
     return MoveFacts(
         loss=loss, chance_before=before, chance_after=after, played_best=best, second_margin=margin,
-        sacrifice_value=sacrifice, obvious_capture=obvious, opponent_loss=opponent,
+        sacrifice_value=sacrifice, obvious_capture=obvious, opponent_loss=opponent, legal_moves=legal, king_move=king,
     )
 
 
@@ -64,7 +71,96 @@ TABLE = [
 
 @pytest.mark.parametrize(("name", "case", "expected"), TABLE, ids=[row[0] for row in TABLE])
 def test_tabela_de_classes(name, case, expected):
+    assert classify_move(case, LEGACY) == expected
+
+
+@pytest.mark.parametrize(("name", "case", "expected"), TABLE, ids=[row[0] for row in TABLE])
+def test_tabela_antiga_com_os_cortes_novos_so_muda_acima_de_85(name, case, expected):
+    if case.chance_before > 85.0:
+        assert classify_move(case, RULES) != "brilliant"
+    else:
+        assert classify_move(case, RULES) == expected
+
+
+BRILLIANT = dict(sacrifice=3, before=50.0, after=60.0)
+
+NEW_TABLE = [
+    ("um só lance legal não é brilhante", facts(legal=1, **BRILLIANT), "best"),
+    ("um só lance legal e 2º lance 40 pontos pior vira ótimo", facts(legal=1, margin=40.0, **BRILLIANT), "great"),
+    ("dois lances legais ainda é brilhante", facts(legal=2, **BRILLIANT), "brilliant"),
+    ("vinte lances legais é brilhante", facts(legal=20, **BRILLIANT), "brilliant"),
+    ("legais desconhecidos (None) não tira nada", facts(legal=None, **BRILLIANT), "brilliant"),
+    ("lance de rei não é brilhante", facts(king=True, legal=20, **BRILLIANT), "best"),
+    ("lance de rei com legais desconhecidos não é brilhante", facts(king=True, **BRILLIANT), "best"),
+    ("lance de rei e 2º lance 40 pontos pior vira ótimo", facts(king=True, margin=40.0, **BRILLIANT), "great"),
+    ("chance antes 85,0 ainda é brilhante", facts(sacrifice=3, before=85.0, after=90.0), "brilliant"),
+    ("chance antes 85,1 já está ganho", facts(sacrifice=3, before=85.1, after=90.0), "best"),
+    ("chance antes 93 (já ganho) não é brilhante", facts(sacrifice=3, before=93.0, after=95.0), "best"),
+    ("o piso continua 5: chance antes 4,9", facts(sacrifice=3, before=4.9, after=60.0), "best"),
+    ("o piso continua 5: chance antes 5,0", facts(sacrifice=3, before=5.0, after=60.0), "brilliant"),
+    ("um legal com perda 15 continua erro", facts(loss=15.0, best=False, legal=1, **BRILLIANT), "mistake"),
+]
+
+
+@pytest.mark.parametrize(("name", "case", "expected"), NEW_TABLE, ids=[row[0] for row in NEW_TABLE])
+def test_tabela_das_regras_do_brilhante_forcado_e_ganho(name, case, expected):
     assert classify_move(case, RULES) == expected
+
+
+def test_os_dois_cortes_novos_se_ajustam_sem_reanalise():
+    forced = facts(legal=1, **BRILLIANT)
+    assert classify_move(forced, ClassRules(brilliant_min_legal=1)) == "brilliant"
+    assert classify_move(forced, ClassRules(brilliant_min_legal=2)) == "best"
+    two = facts(legal=2, **BRILLIANT)
+    assert classify_move(two, ClassRules(brilliant_min_legal=3)) == "best"
+    assert classify_move(two, ClassRules(brilliant_min_legal=2)) == "brilliant"
+    ahead = facts(sacrifice=3, before=90.0, after=95.0)
+    assert classify_move(ahead, ClassRules(brilliant_max_before=85.0)) == "best"
+    assert classify_move(ahead, ClassRules(brilliant_max_before=90.0)) == "brilliant"
+    assert classify_move(ahead, ClassRules(brilliant_max_before=100.0)) == "brilliant"
+    assert classify_move(facts(sacrifice=3, before=50.0, after=60.0), ClassRules(brilliant_max_before=50.0)) == "brilliant"
+    assert classify_move(facts(sacrifice=3, before=50.1, after=60.0), ClassRules(brilliant_max_before=50.0)) == "best"
+
+
+SACRIFICE_TABLE = [
+    ("valor 2 com perda 0", facts(sacrifice=2), True),
+    ("valor 1 não é sacrifício", facts(sacrifice=1), False),
+    ("valor 5 com perda 1,9", facts(loss=1.9, best=False, sacrifice=5), True),
+    ("valor 5 com perda 2,0 não é aprovado pelo motor", facts(loss=2.0, best=False, sacrifice=5), False),
+    ("sem valor gravado", facts(sacrifice=None), None),
+    ("um só lance legal", facts(sacrifice=5, legal=1), False),
+    ("dois lances legais", facts(sacrifice=5, legal=2), True),
+    ("legais desconhecidos", facts(sacrifice=5, legal=None), True),
+    ("lance de rei", facts(sacrifice=5, king=True, legal=20), False),
+    ("lance de rei sem legais conhecidos", facts(sacrifice=5, king=True), False),
+    ("chance antes 85,0", facts(sacrifice=5, before=85.0), True),
+    ("chance antes 85,1", facts(sacrifice=5, before=85.1), False),
+    ("chance antes 4 (abaixo do piso do brilhante) continua sacrifício", facts(sacrifice=5, before=4.0), True),
+]
+
+
+@pytest.mark.parametrize(("name", "case", "expected"), SACRIFICE_TABLE, ids=[row[0] for row in SACRIFICE_TABLE])
+def test_tabela_de_is_sacrifice(name, case, expected):
+    assert is_sacrifice(case, RULES) is expected
+
+
+def test_is_sacrifice_com_os_cortes_antigos_e_fatos_desconhecidos_nao_muda():
+    old = [
+        (facts(sacrifice=5, before=90.0), True), (facts(sacrifice=5, before=99.0), True),
+        (facts(sacrifice=2), True), (facts(sacrifice=1), False), (facts(sacrifice=5, loss=2.0, best=False), False),
+        (facts(sacrifice=None), None),
+    ]
+    for case, expected in old:
+        assert is_sacrifice(case, NO_CEILING) is expected
+
+
+def test_sacrifice_allowed_so_olha_lance_forcado_rei_e_teto():
+    assert sacrifice_allowed(facts(), RULES) is True
+    assert sacrifice_allowed(facts(legal=1), RULES) is False
+    assert sacrifice_allowed(facts(king=True), RULES) is False
+    assert sacrifice_allowed(facts(before=85.0), RULES) is True
+    assert sacrifice_allowed(facts(before=85.1), RULES) is False
+    assert sacrifice_allowed(facts(sacrifice=None, legal=1), RULES) is False
 
 
 def test_a_ordem_das_classes_tem_as_nove():

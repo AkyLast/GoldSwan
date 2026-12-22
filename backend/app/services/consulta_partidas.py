@@ -38,13 +38,13 @@ from app.schemas import (
 from app.services.analise import GameWork, read_pgn
 from app.services.classes import (
     CLASS_ORDER,
-    SACRIFICE_MIN_VALUE,
     ClassRules,
     MoveFacts,
     classify_move,
     count_classes,
     game_accuracy,
     is_obvious_capture,
+    is_sacrifice,
     second_margin,
 )
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
@@ -340,6 +340,9 @@ def build_moves(
         }
         if boards is not None:
             boards.append(board.copy(stack=False))
+        reviewed = version >= 2 and ply in analyzed
+        legal_moves = board.legal_moves.count() if reviewed else None
+        king_move = reviewed and board.piece_type_at(move.from_square) == chess.KING
         obvious = is_obvious_capture(board, move, previous_capture)
         previous_capture = move.to_square if board.is_capture(move) else None
         board.push(move)
@@ -354,7 +357,7 @@ def build_moves(
         if row := analyzed.get(ply):
             add_evaluation(item, row)
             if version >= 2:
-                add_review(item, row, rules, obvious, previous_loss)
+                add_review(item, row, rules, obvious, previous_loss, legal_moves, king_move)
             previous_loss = row.win_chance_loss
         else:
             previous_loss = None
@@ -363,7 +366,8 @@ def build_moves(
 
 
 def add_review(
-    item: GameMove, row: Move, rules: ClassRules, obvious_capture: bool, opponent_loss: float | None
+    item: GameMove, row: Move, rules: ClassRules, obvious_capture: bool, opponent_loss: float | None,
+    legal_moves: int | None = None, king_move: bool = False,
 ) -> None:
     """Classe do lance (as nove), calculada dos fatos gravados e dos cortes de agora."""
     before = Evaluation(row.eval_before_cp, row.eval_before_mate)
@@ -376,24 +380,20 @@ def add_review(
         item.second_margin = round(margin, 1)
         item.only_move = margin >= rules.great_margin
     item.sacrifice_value = row.sacrifice_value
-    item.is_sacrifice = (
-        None
-        if row.sacrifice_value is None
-        else row.sacrifice_value >= SACRIFICE_MIN_VALUE and row.win_chance_loss < rules.excellent_loss
+    facts = MoveFacts(
+        loss=row.win_chance_loss,
+        chance_before=win_chance(before, row.color),
+        chance_after=win_chance(after, row.color),
+        played_best=row.uci == row.best_uci,
+        second_margin=margin,
+        sacrifice_value=row.sacrifice_value,
+        obvious_capture=obvious_capture,
+        opponent_loss=opponent_loss,
+        legal_moves=legal_moves,
+        king_move=king_move,
     )
-    item.move_class = classify_move(
-        MoveFacts(
-            loss=row.win_chance_loss,
-            chance_before=win_chance(before, row.color),
-            chance_after=win_chance(after, row.color),
-            played_best=row.uci == row.best_uci,
-            second_margin=margin,
-            sacrifice_value=row.sacrifice_value,
-            obvious_capture=obvious_capture,
-            opponent_loss=opponent_loss,
-        ),
-        rules,
-    )
+    item.is_sacrifice = is_sacrifice(facts, rules)
+    item.move_class = classify_move(facts, rules)
 
 
 def add_evaluation(item: GameMove, row: Move) -> None:

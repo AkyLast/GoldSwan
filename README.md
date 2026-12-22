@@ -317,7 +317,9 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `ANALYSIS_MODE` | `full` | `full` (nove classes de lance, cerca de 1,3 vez o custo da análise) ou `fast` (só imprecisão, erro e capivarada). Partidas já analisadas se completam em **Reanalisar com a classificação completa**, sem refazer a análise quando o Stockfish é o mesmo da análise; se a versão do motor mudou, a partida é analisada de novo por inteiro. |
 | `CLASS_EXCELLENT_LOSS` | `2` | Perda máxima (pontos de chance de vitória) de `excellent`, `great` e `brilliant`, de 0,1 a 4,9. |
 | `CLASS_GREAT_MARGIN` | `10` | Quanto o 2º melhor lance precisa perder para o melhor ser `great` (ótimo), de 1 a 100. |
-| `CLASS_BRILLIANT_BAND` | `5` | `brilliant` só em posição não decidida: chance de vitória antes do lance entre este valor e 100 menos ele (0 a 49). |
+| `CLASS_BRILLIANT_BAND` | `5` | `brilliant` só em posição não decidida: chance de vitória antes do lance de no mínimo este valor (0 a 49). |
+| `CLASS_BRILLIANT_MAX_BEFORE` | `85` | Teto de "já ganho": `brilliant` e `is_sacrifice` só com chance de vitória antes do lance até este valor (50 a 100). |
+| `CLASS_BRILLIANT_MIN_LEGAL` | `2` | Lance com menos lances legais que isto antes dele (lance forçado) não é `brilliant` nem `is_sacrifice` (1 a 10). Lance de rei também não é, sem variável. |
 | `CLASS_BRILLIANT_MIN_AFTER` | `50` | Chance de vitória mínima depois do sacrifício para ser `brilliant` (0 a 100). |
 | `CLASS_BRILLIANT_MIN_SACRIFICE` | `3` | Material mínimo entregue para `brilliant` (2 a 9): 3 é uma peça leve; 2 aceita também troca de qualidade. |
 | `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (oportunidade perdida): perda mínima do lance anterior do adversário (1 a 100). |

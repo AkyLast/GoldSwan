@@ -35,6 +35,8 @@ class ClassRules:
     brilliant_min_sacrifice: int = 3
     missed_opponent_loss: float = 10.0
     missed_min_chance: float = 50.0
+    brilliant_min_legal: int = 2
+    brilliant_max_before: float = 85.0
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,8 @@ class MoveFacts:
     sacrifice_value: int | None = None
     obvious_capture: bool = False
     opponent_loss: float | None = None  # perda do lance anterior (do adversário)
+    legal_moves: int | None = None
+    king_move: bool = False
 
 
 def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
@@ -71,10 +75,22 @@ def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
     return "excellent" if loss < rules.excellent_loss else "good"
 
 
+def sacrifice_allowed(facts: MoveFacts, rules: ClassRules) -> bool:
+    chosen = facts.legal_moves is None or facts.legal_moves >= rules.brilliant_min_legal
+    return chosen and not facts.king_move and facts.chance_before <= rules.brilliant_max_before
+
+
+def is_sacrifice(facts: MoveFacts, rules: ClassRules) -> bool | None:
+    if facts.sacrifice_value is None:
+        return None
+    gave = facts.sacrifice_value >= SACRIFICE_MIN_VALUE and facts.loss < rules.excellent_loss
+    return gave and sacrifice_allowed(facts, rules)
+
+
 def is_brilliant(facts: MoveFacts, rules: ClassRules) -> bool:
-    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
+    undecided = facts.chance_before >= rules.brilliant_band
     gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
-    return gave_enough and undecided and facts.chance_after >= rules.brilliant_min_after
+    return gave_enough and undecided and sacrifice_allowed(facts, rules) and facts.chance_after >= rules.brilliant_min_after
 
 
 def is_great(facts: MoveFacts, rules: ClassRules) -> bool:

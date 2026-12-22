@@ -3665,7 +3665,7 @@ Valores de `move_class` (nove) e nomes na tela:
 | `missed_opportunity` | oportunidade perdida | 5 ≤ perda < 20, **e** o lance anterior (do adversário) perdeu ≥ **`CLASS_MISSED_OPPONENT_LOSS`** (10), **e** a chance de quem joga **antes** do lance era ≥ **`CLASS_MISSED_MIN_CHANCE`** (50) |
 | `mistake` | erro | perda ≥ 10 |
 | `inaccuracy` | imprecisão | perda ≥ 5 |
-| `brilliant` | brilhante | perda < **`CLASS_EXCELLENT_LOSS`** (2), **e** `sacrifice_value` ≥ **`CLASS_BRILLIANT_MIN_SACRIFICE`** (3: uma peça inteira), **e** chance antes entre **`CLASS_BRILLIANT_BAND`** (5) e 100 − 5, **e** chance depois ≥ **`CLASS_BRILLIANT_MIN_AFTER`** (50) |
+| `brilliant` | brilhante | perda < **`CLASS_EXCELLENT_LOSS`** (2), **e** `sacrifice_value` ≥ **`CLASS_BRILLIANT_MIN_SACRIFICE`** (3: uma peça inteira), **e** chance antes entre **`CLASS_BRILLIANT_BAND`** (5) e **`CLASS_BRILLIANT_MAX_BEFORE`** (85), **e** chance depois ≥ **`CLASS_BRILLIANT_MIN_AFTER`** (50), **e** o lance não era forçado (pelo menos **`CLASS_BRILLIANT_MIN_LEGAL`** (2) lances legais antes dele) **e** não é lance de rei |
 | `great` | ótimo | perda < 2, **e** foi o melhor lance do motor (`uci == best.uci`), **e** o 2º melhor perde ≥ **`CLASS_GREAT_MARGIN`** (10) para o 1º, **e** o lance **não** é uma recaptura nem captura de dama ou torre |
 | `best` | melhor | foi o melhor lance do motor (perda 0) |
 | `excellent` | excelente | perda < 2 |
@@ -3675,7 +3675,8 @@ Precedência: **a primeira linha da tabela que valer**, de cima para baixo (a or
 `win_chance_loss`, `win_chance_before` e `win_chance_after` (de quem fez o lance). Detalhes:
 
 - **Capivarada continua capivarada** mesmo depois de um erro do adversário. `missed_opportunity` **substitui** imprecisão e erro, nunca capivarada. O adversário "errou" quando o lance dele tem `win_chance_loss` ≥ 10 (a mesma perda que a API já devolve).
-- **Posição decidida não é brilhante** (chance antes fora de 5 a 95) e **sacrifício que termina pior que igual não é brilhante** (chance depois < 50). Em posição já perdida ou já ganha o lance pode ser `great` ou `best`, nunca `brilliant`.
+- **Posição decidida não é brilhante** (chance antes abaixo de `CLASS_BRILLIANT_BAND` ou acima de `CLASS_BRILLIANT_MAX_BEFORE`, padrão 5 a 85) e **sacrifício que termina pior que igual não é brilhante** (chance depois < 50). Em posição já perdida ou já ganha o lance pode ser `great` ou `best`, nunca `brilliant`. O teto de "já ganho" (85) é independente do piso: antes era 100 − piso (95).
+- **Lance forçado e lance de rei não são brilhantes** (desde a regra do Game Review): com **um só lance legal** antes do lance (menos que `CLASS_BRILLIANT_MIN_LEGAL`) não há escolha, logo não há sacrifício; e lance de rei não é sacrifício **de peça** (sem variável). O lance cai para `great`, `best` ou o que valer na tabela. Valem também para `is_sacrifice` (abaixo). Calculado na consulta, a partir do PGN (nada novo é gravado no banco).
 - **`great` sem recaptura e sem captura de dama ou torre**: no spec o critério era só "o 2º melhor perde ≥ 10". Medido em 2.352 lances, **129 seriam "ótimos" pelo critério do spec e 41 % deles eram jogadas óbvias** (35 % recapturas, 21 % capturas de dama ou torre, com sobreposição); sem elas, restam 75 (3,2 % dos lances). As jogadas filtradas viram `best`. Recaptura = capturar na casa onde o adversário acabou de capturar. Desvio do spec, a confirmar.
 - **Lance único** (só um lance legal) é `best`, nunca `great`.
 - **`eval_second` só existe quando o jogador jogou o melhor lance**; nos demais a classe `great` simplesmente não se aplica.
@@ -3689,7 +3690,9 @@ Precedência: **a primeira linha da tabela que valer**, de cima para baixo (a or
 | `CLASS_EXCELLENT_LOSS` | 2 | 0,1 a 4,9 | perda máxima de `excellent`, `great`, `brilliant` e de `is_sacrifice`; precisa ser menor que o corte de `inaccuracy` (5) |
 | `CLASS_GREAT_MARGIN` | 10 | 1 a 100 | quanto o 2º melhor lance precisa perder para o 1º |
 | `CLASS_BRILLIANT_MIN_SACRIFICE` | 3 | 2 a 9 | material entregue mínimo do `brilliant` (3 = uma peça leve; 2 aceitaria também troca de qualidade e bispo ou cavalo por um peão) |
-| `CLASS_BRILLIANT_BAND` | 5 | 0 a 49 | "posição não decidida": chance antes entre `BAND` e `100 − BAND` |
+| `CLASS_BRILLIANT_BAND` | 5 | 0 a 49 | piso de "posição não decidida": chance antes de no mínimo `BAND` |
+| `CLASS_BRILLIANT_MAX_BEFORE` | 85 | 50 a 100 | teto de "já ganho": `brilliant` e `is_sacrifice` só com chance antes de até este valor (antes era `100 − BAND`, 95) |
+| `CLASS_BRILLIANT_MIN_LEGAL` | 2 | 1 a 10 | lance com menos lances legais que isto antes dele (forçado) não é `brilliant` nem `is_sacrifice`; 1 desliga a regra |
 | `CLASS_BRILLIANT_MIN_AFTER` | 50 | 0 a 100 | chance mínima depois do sacrifício |
 | `CLASS_MISSED_OPPONENT_LOSS` | 10 | 1 a 100 | perda do lance do adversário que cria a oportunidade |
 | `CLASS_MISSED_MIN_CHANCE` | 50 | 0 a 100 | chance mínima de quem joga antes do lance |
@@ -3715,7 +3718,7 @@ virar `brilliant` ainda passa pelos cortes de chance acima.
    (só depois das respostas de quem jogou: 2, 4 e 6). Se em algum ponto o saldo volta a **−1 ou mais** em relação ao de antes do lance, o material foi
    **recuperado** e **não é sacrifício** (é combinação). A linha acabando em mate de quem jogou conta como sacrifício. Linha com menos de 6 meios-lances sem mate:
    não conclui, **não é sacrifício**.
-8. **O que é gravado:** `sacrifice_value` = o valor do passo 6 quando o lance passou nos passos 6 e 7; **0** em qualquer outro caso (versão 2); `NULL` na versão 1. `is_sacrifice` (na API, calculado na consulta) é `sacrifice_value ≥ 2` **e** `win_chance_loss < CLASS_EXCELLENT_LOSS`: o campo gravado diz o material entregue, mas só é "sacrifício" quando o motor aprova o lance (a regra estática sozinha marcava capivaradas, como deixar uma peça de graça). A classe `brilliant` pede ainda `sacrifice_value ≥ CLASS_BRILLIANT_MIN_SACRIFICE` (padrão 3): troca de qualidade e presente grego (valor 2) ficam como `great`/`best` por padrão.
+8. **O que é gravado:** `sacrifice_value` = o valor do passo 6 quando o lance passou nos passos 6 e 7; **0** em qualquer outro caso (versão 2); `NULL` na versão 1. `is_sacrifice` (na API, calculado na consulta) é `sacrifice_value ≥ 2` **e** `win_chance_loss < CLASS_EXCELLENT_LOSS` **e** o lance não era forçado, não é de rei e a chance antes era de até `CLASS_BRILLIANT_MAX_BEFORE` (85): o campo gravado diz o material entregue, mas só é "sacrifício" quando o motor aprova o lance (a regra estática sozinha marcava capivaradas, como deixar uma peça de graça). A classe `brilliant` pede ainda `sacrifice_value ≥ CLASS_BRILLIANT_MIN_SACRIFICE` (padrão 3): troca de qualidade e presente grego (valor 2) ficam como `great`/`best` por padrão.
 
 Posições fixas para os testes (FEN antes do lance; `S` = regra estática, resultado esperado; todas conferidas com o protótipo e com o Stockfish 16 desta máquina):
 
@@ -3871,7 +3874,9 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
     "brilliant_min_sacrifice": 3,
     "brilliant_min_after": 50.0,
     "missed_opponent_loss": 10.0,
-    "missed_min_chance": 50.0
+    "missed_min_chance": 50.0,
+    "brilliant_min_legal": 2,
+    "brilliant_max_before": 85.0
   },
   "review": {
     "available": true,
@@ -3922,7 +3927,7 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 | `review.available` | `true` quando `analysis_version` é 2. Falso: `counts` é `null` e todos os `move_class` são `null` (o front usa `classification`, como hoje) |
 | `review.counts` | lances de cada lado por `move_class`, **sempre com as nove chaves** (zero quando não há); a soma de cada lado é o número de lances dele |
 | `move_class` | uma das nove classes; `null` sem análise `done` **ou** com a versão 1 |
-| `is_sacrifice` | verdadeiro quando `sacrifice_value ≥ 2` **e** `win_chance_loss < class_rules.excellent_loss`: material entregue **que o motor ainda aprova**. Uma peça deixada de graça num lance que perde chance de vitória (capivarada, erro) **não** é sacrifício; `null` na versão 1 |
+| `is_sacrifice` | verdadeiro quando `sacrifice_value ≥ 2` **e** `win_chance_loss < class_rules.excellent_loss` **e** o lance não era forçado (`class_rules.brilliant_min_legal`), não é lance de rei e a chance antes era de até `class_rules.brilliant_max_before`: material entregue **que o motor ainda aprova**. Uma peça deixada de graça num lance que perde chance de vitória (capivarada, erro) **não** é sacrifício; `null` na versão 1 |
 | `sacrifice_value` | **material entregue** pelo lance, em valor de peças (0 quando a regra não achou entrega ou o motor recuperou o material), **sem olhar se o lance foi bom**; `null` na versão 1. Para a frase "um sacrifício", use `is_sacrifice`, não este campo |
 | `eval_second` | `{ cp, mate }` do 2º melhor lance, pontos de vista das **brancas**; `null` quando o jogador não jogou o melhor lance, o lance era forçado ou a versão é 1 |
 | `second_margin` | quanto o 2º melhor lance perde para o melhor, em pontos de chance **de quem jogou** (nunca negativo, uma casa); `null` quando `eval_second` é `null` |
@@ -4107,7 +4112,7 @@ Fora desta etapa (planejados na 16): relógio por lance (B05), comparação com 
 
 | Critério (spec) | Como |
 |---|---|
-| Posição de teste classifica com a classe esperada, inclusive brilhante e ótimo | **Tabela de casos numéricos** da função pura `classify_move` (perda, chances, `best?`, 2º lance, `is_sacrifice`, lance e recaptura, perda do adversário) → classe. Um caso por linha da tabela de classes e por exceção: capivarada depois de erro do adversário continua capivarada; `missed_opportunity` com chance antes 49 (não) e 50 (sim); `brilliant` com chance antes 4, 5, 95, 96 e depois 49 e 50; `great` com margem 9,9 e 10, recaptura, captura de dama, lance único; `best` com perda 0; `excellent` 1,9 e 2,0; `good` 4,9; cada borda dos cortes |
+| Posição de teste classifica com a classe esperada, inclusive brilhante e ótimo | **Tabela de casos numéricos** da função pura `classify_move` (perda, chances, `best?`, 2º lance, `is_sacrifice`, lance e recaptura, perda do adversário) → classe. Um caso por linha da tabela de classes e por exceção: capivarada depois de erro do adversário continua capivarada; `missed_opportunity` com chance antes 49 (não) e 50 (sim); `brilliant` com chance antes 4, 5, 85 e 85,1 e depois 49 e 50, um só lance legal e lance de rei; `great` com margem 9,9 e 10, recaptura, captura de dama, lance único; `best` com perda 0; `excellent` 1,9 e 2,0; `good` 4,9; cada borda dos cortes |
 | Sacrifício | As 14 posições da tabela acima (regra estática), as 3 linhas do motor (conferência, com a linha gravada no teste, sem motor) e, com o Stockfish real (teste marcado como de motor real), o Réti `d3d8`: `sacrifice_value` ≥ 2 e `great`. Uma posição **brilhante** de motor real vem da primeira amostra das 857 partidas (ver "Dúvidas") |
 | Mudar um corte no `.env` muda as classes sem reanálise | Mesma partida gravada, duas `Settings` com `CLASS_GREAT_MARGIN` 10 e 50: `GET /api/games/{id}` muda `move_class` e `review.counts`; o banco não é tocado |
 | Compatibilidade | Teste de contrato: a resposta nova contém **todos** os campos antigos com os mesmos valores, para partida da versão 1, da 2 e sem análise |

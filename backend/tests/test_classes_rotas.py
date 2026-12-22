@@ -98,6 +98,8 @@ def test_class_rules_mostra_os_cortes_e_a_ordem(tmp_path):
         "brilliant_min_after": 50.0,
         "missed_opponent_loss": 10.0,
         "missed_min_chance": 50.0,
+        "brilliant_min_legal": 2,
+        "brilliant_max_before": 85.0,
     }
 
 
