@@ -207,9 +207,45 @@ def test_so_o_brilhante_de_antes_pode_mudar_de_classe():
     assert changed > 0
 
 
-def test_sem_os_fatos_novos_e_com_o_teto_antigo_nada_muda_em_nenhuma_combinacao():
+def original_brilliant(facts, rules):
+    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
+    gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
+    return gave_enough and undecided and facts.chance_after >= rules.brilliant_min_after
+
+
+@pytest.mark.parametrize("band", [0.0, 5.0, 30.0, 49.0])
+def test_sem_os_fatos_novos_e_com_o_teto_novo_aberto_o_brilhante_e_o_de_antes_em_toda_combinacao(band):
+    rules = ClassRules(brilliant_band=band, brilliant_max_before=100.0)
     for facts in every_fact():
         bare = dataclasses.replace(facts, legal_moves=None, king_move=False)
-        assert classify_move(bare, ClassRules(brilliant_max_before=95.0)) == classify_move(bare, OLD_RULES)
-        if bare.chance_before <= 85.0:
-            assert classify_move(bare, ClassRules()) == classify_move(bare, OLD_RULES)
+        if bare.loss < rules.excellent_loss and original_brilliant(bare, rules):
+            assert classify_move(bare, rules) == "brilliant"
+        else:
+            assert classify_move(bare, rules) != "brilliant"
+
+
+def test_piso_alto_continua_apertando_a_faixa_como_antes():
+    rules = ClassRules(brilliant_band=30.0)
+    inside = MoveFacts(loss=0.0, chance_before=70.0, chance_after=80.0, played_best=True, sacrifice_value=3)
+    outside = dataclasses.replace(inside, chance_before=70.1)
+    assert classify_move(inside, rules) == "brilliant"
+    assert classify_move(outside, rules) != "brilliant"
+
+
+def test_o_teto_efetivo_e_o_menor_entre_cem_menos_o_piso_e_o_maximo():
+    open_rules = ClassRules(brilliant_band=5.0, brilliant_max_before=100.0)
+    facts_90 = MoveFacts(loss=0.0, chance_before=90.0, chance_after=95.0, played_best=True, sacrifice_value=3)
+    assert classify_move(facts_90, open_rules) == "brilliant"
+    assert classify_move(facts_90, ClassRules(brilliant_band=5.0)) != "brilliant"
+    facts_96 = dataclasses.replace(facts_90, chance_before=96.0)
+    assert classify_move(facts_96, open_rules) != "brilliant"
+
+
+def test_lance_com_sacrificio_zero_numa_posicao_de_um_legal_continua_o_que_era(tmp_path):
+    app = build_app(tmp_path)
+    game_id = seed_game(app, ["e2e4"], analysis_version=2, extras={1: {"sacrifice_value": 0, "eval_second_cp": -400}})
+    with app.state.session_factory.begin() as session:
+        session.get(Game, game_id).pgn = make_pgn(fen=ONE_LEGAL_NOT_KING_FEN, moves="1. Rd1 *", result="*")
+    move = first_move(app, game_id)
+    assert move["sacrifice_value"] == 0 and move["is_sacrifice"] is False
+    assert move["move_class"] in ("best", "great", "excellent", "good")

@@ -38,6 +38,7 @@ from app.schemas import (
 from app.services.analise import GameWork, read_pgn
 from app.services.classes import (
     CLASS_ORDER,
+    SACRIFICE_MIN_VALUE,
     ClassRules,
     MoveFacts,
     classify_move,
@@ -340,7 +341,7 @@ def build_moves(
         }
         if boards is not None:
             boards.append(board.copy(stack=False))
-        reviewed = version >= 2 and ply in analyzed
+        reviewed = version >= 2 and ply in analyzed and (analyzed[ply].sacrifice_value or 0) >= SACRIFICE_MIN_VALUE
         legal_moves = board.legal_moves.count() if reviewed else None
         king_move = reviewed and board.piece_type_at(move.from_square) == chess.KING
         obvious = is_obvious_capture(board, move, previous_capture)

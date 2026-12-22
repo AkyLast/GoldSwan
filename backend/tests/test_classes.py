@@ -86,7 +86,7 @@ BRILLIANT = dict(sacrifice=3, before=50.0, after=60.0)
 
 NEW_TABLE = [
     ("um só lance legal não é brilhante", facts(legal=1, **BRILLIANT), "best"),
-    ("um só lance legal e 2º lance 40 pontos pior vira ótimo", facts(legal=1, margin=40.0, **BRILLIANT), "great"),
+    ("um só lance legal não tem 2º lance: continua melhor e nunca ótimo", facts(legal=1, margin=None, **BRILLIANT), "best"),
     ("dois lances legais ainda é brilhante", facts(legal=2, **BRILLIANT), "brilliant"),
     ("vinte lances legais é brilhante", facts(legal=20, **BRILLIANT), "brilliant"),
     ("legais desconhecidos (None) não tira nada", facts(legal=None, **BRILLIANT), "brilliant"),

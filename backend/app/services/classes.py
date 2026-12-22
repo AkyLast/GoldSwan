@@ -88,7 +88,7 @@ def is_sacrifice(facts: MoveFacts, rules: ClassRules) -> bool | None:
 
 
 def is_brilliant(facts: MoveFacts, rules: ClassRules) -> bool:
-    undecided = facts.chance_before >= rules.brilliant_band
+    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
     gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
     return gave_enough and undecided and sacrifice_allowed(facts, rules) and facts.chance_after >= rules.brilliant_min_after
 
