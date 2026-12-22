@@ -574,7 +574,15 @@ ou captura de tela com dados de alguém.
 
 ## Licença do projeto
 
-**A licença do GoldFish ainda não foi escolhida pelo dono do projeto**, e por isso este repositório **não tem arquivo
-`LICENSE`**. Sem uma licença, por padrão ninguém além do dono tem permissão para copiar, modificar ou distribuir o
-código. Um ponto a considerar na escolha: o `python-chess` é GPL v3, o que influencia quais licenças são compatíveis
-com distribuir o programa junto com ele (isto não é aconselhamento jurídico).
+O GoldFish é software livre, sob a **GNU Affero General Public License v3.0** (AGPL-3.0). O texto completo está em
+[`LICENSE`](LICENSE).
+
+Na prática: você pode usar, estudar, modificar e distribuir o código. Se distribuir uma versão modificada, ela
+continua sob a AGPL-3.0, com o código-fonte. Pela seção 13 da AGPL, quem **oferecer uma versão modificada a outras
+pessoas por uma rede** (por exemplo, hospedando o app para os outros usarem) precisa oferecer a elas o código-fonte
+dessa versão. Usar o app só para você, na sua máquina, não cria nenhuma obrigação.
+
+O **Stockfish** (um processo separado) e o **python-chess** (uma biblioteca usada pelo back-end) são GPL-3.0; a
+GPL-3.0 e a AGPL-3.0 podem ser combinadas (seção 13 de ambas). Os ícones do app não estão neste repositório e não são cobertos
+por esta licença. O catálogo de puzzles do Lichess é domínio público (CC0) e é baixado por você, fora do repositório.
+Isto não é aconselhamento jurídico.
