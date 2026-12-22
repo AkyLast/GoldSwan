@@ -13,6 +13,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import CancelledError
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -253,7 +254,8 @@ class StockfishEngine:
         loop.call_soon_threadsafe(loop.set_exception_handler, _on_engine_loop_error)
         try:
             self._engine.configure({"Threads": threads, "Hash": hash_mb})
-        except (chess.engine.EngineError, TimeoutError) as error:
+            self._engine.ping()
+        except (chess.engine.EngineError, TimeoutError, CancelledError) as error:
             self.close()
             raise _not_found(error) from None
         if nice > 0 and nice_binary is None:
@@ -282,7 +284,7 @@ class StockfishEngine:
         try:
             info = self._engine.analyse(board, self._limit, game=self._game)
             score = info["score"].white()
-        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+        except (chess.engine.EngineError, TimeoutError, CancelledError, KeyError) as error:
             raise _crashed(error) from error
 
         if score.is_mate():
@@ -304,7 +306,7 @@ class StockfishEngine:
                 for info in infos
                 if info.get("pv")
             ]
-        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+        except (chess.engine.EngineError, TimeoutError, CancelledError, KeyError) as error:
             raise _crashed(error) from error
 
     def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int) -> LineResult | None:
@@ -323,7 +325,7 @@ class StockfishEngine:
             if not info.get("pv"):
                 return None
             return LineResult(to_evaluation(info["score"]), list(info["pv"]))
-        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+        except (chess.engine.EngineError, TimeoutError, CancelledError, KeyError) as error:
             raise _crashed(error) from error
 
     def play_limited(self, board: chess.Board, elo: int, time_limit: float) -> chess.Move:
@@ -332,7 +334,7 @@ class StockfishEngine:
                 board, chess.engine.Limit(time=time_limit), game=object(),
                 options={"UCI_LimitStrength": True, "UCI_Elo": elo},
             )
-        except (chess.engine.EngineError, TimeoutError) as error:
+        except (chess.engine.EngineError, TimeoutError, CancelledError) as error:
             raise _crashed(error) from error
         if result.move is None:
             raise EngineCrashed("o motor não devolveu lance")
@@ -366,7 +368,7 @@ class StockfishEngine:
                 # rasas). `wait()` é quem levanta EngineTerminatedError: sem ele a queda viraria "parou pelo tempo".
                 analysis.wait()
                 infos = list(analysis.multipv)
-        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+        except (chess.engine.EngineError, TimeoutError, CancelledError, KeyError) as error:
             raise _crashed(error) from error
         if stop.is_set():
             return None
@@ -393,7 +395,7 @@ class StockfishEngine:
                     if lines:
                         publish(lines)
                 analysis.wait()
-        except (chess.engine.EngineError, TimeoutError, KeyError) as error:
+        except (chess.engine.EngineError, TimeoutError, CancelledError, KeyError) as error:
             raise _crashed(error) from error
 
     def kill(self) -> None:
@@ -406,7 +408,7 @@ class StockfishEngine:
     def close(self) -> None:
         try:
             self._engine.quit()  # pede para sair
-        except (chess.engine.EngineError, TimeoutError):
+        except (chess.engine.EngineError, TimeoutError, CancelledError):
             pass  # já morreu ou não responde
         finally:
             self._engine.close()  # garante que o processo acabou

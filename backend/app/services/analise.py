@@ -47,7 +47,10 @@ def read_pgn(pgn: str) -> tuple[chess.Board, list[chess.Move], bool]:
         game = chess.pgn.read_game(io.StringIO(pgn))
         if game is None:
             return chess.Board(), [], False
-        return game.board(), list(game.mainline_moves()), not game.errors
+        board = game.board()
+        if board.epd() == chess.STARTING_BOARD_FEN + " w KQkq -":
+            board.halfmove_clock, board.fullmove_number = 0, 1
+        return board, list(game.mainline_moves()), not game.errors
     except ValueError:  # FEN ou variante inválida no cabeçalho
         return chess.Board(), [], False
 

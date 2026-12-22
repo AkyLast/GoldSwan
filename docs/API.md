@@ -2187,6 +2187,8 @@ ignorado; o lance costuma se repetir, mas pode mudar quando a busca é cortada p
 
 O robô usa um processo de motor separado, fechado após 5 minutos parado.
 
+Motor vivo que não responde (mudo) é morto pela vigia do próprio robô depois do limite da busca (1,5 s nos níveis abaixo de 1320 e em `max`, 0,5 s nos demais) mais 5 s de tolerância; o processo é refeito e a busca repetida uma vez. Se o motor novo também ficar mudo, a rota responde `503 engine_failed`, e a chamada seguinte não espera a anterior: abre outro motor.
+
 **Erros:** `422 invalid_position` (FEN ou lance ilegal), `422 bot_level_invalid`, `409 not_bot_turn`, `409 game_over`
 (mate, empate, três repetições ou 50 lances), `503 engine_not_found`, `503 engine_failed`, `422 invalid_parameter`.
 
