@@ -78,13 +78,13 @@ def test_lance_de_rei_continua_fora_mesmo_com_o_corte_de_legais_no_minimo(tmp_pa
 
 
 def test_o_teto_de_ja_ganho_decide_pela_chance_antes_e_vale_na_hora(tmp_path):
-    app, game_id = sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3", evals={1: (450, 450)})
+    app, game_id = sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3", evals={1: (590, 590)})
     move = first_move(app, game_id)
-    assert move["win_chance_before"] == 84.0
+    assert move["win_chance_before"] == 89.8
     assert move["move_class"] == "brilliant" and move["is_sacrifice"] is True
-    app2, game_id2 = sacrifice_game(tmp_path / "ganho", TWENTY_LEGAL_FEN, "Nc3", evals={1: (500, 500)})
+    app2, game_id2 = sacrifice_game(tmp_path / "ganho", TWENTY_LEGAL_FEN, "Nc3", evals={1: (600, 600)})
     won = first_move(app2, game_id2)
-    assert won["win_chance_before"] == 86.3
+    assert won["win_chance_before"] == 90.1
     assert won["move_class"] != "brilliant" and won["is_sacrifice"] is False
     app2.state.settings = dataclasses.replace(app2.state.settings, class_rules=ClassRules(brilliant_max_before=95.0))
     again = first_move(app2, game_id2)
@@ -100,7 +100,7 @@ def test_a_contagem_do_detalhe_acompanha_a_regra(tmp_path):
 def test_class_rules_do_detalhe_traz_os_dois_campos_novos(tmp_path):
     app, game_id = sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3")
     rules = detail_of(app, game_id)["class_rules"]
-    assert rules["brilliant_min_legal"] == 2 and rules["brilliant_max_before"] == 85.0
+    assert rules["brilliant_min_legal"] == 2 and rules["brilliant_max_before"] == 90.0
     assert rules["brilliant_band"] == 5.0
     app.state.settings = dataclasses.replace(
         app.state.settings, class_rules=ClassRules(brilliant_min_legal=4, brilliant_max_before=70.0)
@@ -129,7 +129,7 @@ def test_a_recontagem_ve_a_regra_nova_e_a_contagem_guardada_do_codigo_antigo_e_r
 def test_a_chave_das_regras_muda_com_cada_um_dos_dois_cortes_novos():
     base = rules_key(ClassRules())
     assert rules_key(ClassRules(brilliant_min_legal=3)) != base
-    assert rules_key(ClassRules(brilliant_max_before=90.0)) != base
+    assert rules_key(ClassRules(brilliant_max_before=85.0)) != base
 
 
 NAMES = ("CLASS_BRILLIANT_MIN_LEGAL", "CLASS_BRILLIANT_MAX_BEFORE")
@@ -149,7 +149,7 @@ def settings(tmp_path, text):
 
 def test_padroes_do_env(tmp_path, clean_environment):
     rules = settings(tmp_path, "").class_rules
-    assert rules.brilliant_min_legal == 2 and rules.brilliant_max_before == 85.0
+    assert rules.brilliant_min_legal == 2 and rules.brilliant_max_before == 90.0
 
 
 def test_valores_do_env(tmp_path, clean_environment):
@@ -177,7 +177,7 @@ def test_valor_fora_da_faixa_derruba_a_subida_com_o_nome_da_variavel(tmp_path, c
 
 OLD_RULES = ClassRules(brilliant_max_before=95.0)
 LOSSES = (0.0, 1.9, 2.0, 4.9, 5.0, 12.0, 25.0)
-CHANCES = (0.0, 4.9, 5.0, 40.0, 50.0, 85.0, 85.1, 95.0, 95.1, 100.0)
+CHANCES = (0.0, 4.9, 5.0, 40.0, 50.0, 85.0, 90.0, 90.1, 95.0, 95.1, 100.0)
 AFTERS = (49.9, 50.0, 70.0)
 SACRIFICES = (None, 0, 2, 3, 9)
 MARGINS = (None, 9.9, 40.0)
@@ -234,10 +234,10 @@ def test_piso_alto_continua_apertando_a_faixa_como_antes():
 
 def test_o_teto_efetivo_e_o_menor_entre_cem_menos_o_piso_e_o_maximo():
     open_rules = ClassRules(brilliant_band=5.0, brilliant_max_before=100.0)
-    facts_90 = MoveFacts(loss=0.0, chance_before=90.0, chance_after=95.0, played_best=True, sacrifice_value=3)
-    assert classify_move(facts_90, open_rules) == "brilliant"
-    assert classify_move(facts_90, ClassRules(brilliant_band=5.0)) != "brilliant"
-    facts_96 = dataclasses.replace(facts_90, chance_before=96.0)
+    facts_92 = MoveFacts(loss=0.0, chance_before=92.0, chance_after=95.0, played_best=True, sacrifice_value=3)
+    assert classify_move(facts_92, open_rules) == "brilliant"
+    assert classify_move(facts_92, ClassRules(brilliant_band=5.0)) != "brilliant"
+    facts_96 = dataclasses.replace(facts_92, chance_before=96.0)
     assert classify_move(facts_96, open_rules) != "brilliant"
 
 

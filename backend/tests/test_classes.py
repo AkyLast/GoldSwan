@@ -75,8 +75,8 @@ def test_tabela_de_classes(name, case, expected):
 
 
 @pytest.mark.parametrize(("name", "case", "expected"), TABLE, ids=[row[0] for row in TABLE])
-def test_tabela_antiga_com_os_cortes_novos_so_muda_acima_de_85(name, case, expected):
-    if case.chance_before > 85.0:
+def test_tabela_antiga_com_os_cortes_novos_so_muda_acima_de_90(name, case, expected):
+    if case.chance_before > 90.0:
         assert classify_move(case, RULES) != "brilliant"
     else:
         assert classify_move(case, RULES) == expected
@@ -94,7 +94,8 @@ NEW_TABLE = [
     ("lance de rei com legais desconhecidos não é brilhante", facts(king=True, **BRILLIANT), "best"),
     ("lance de rei e 2º lance 40 pontos pior vira ótimo", facts(king=True, margin=40.0, **BRILLIANT), "great"),
     ("chance antes 85,0 ainda é brilhante", facts(sacrifice=3, before=85.0, after=90.0), "brilliant"),
-    ("chance antes 85,1 já está ganho", facts(sacrifice=3, before=85.1, after=90.0), "best"),
+    ("chance antes 90,0 ainda é brilhante", facts(sacrifice=3, before=90.0, after=95.0), "brilliant"),
+    ("chance antes 90,1 já está ganho", facts(sacrifice=3, before=90.1, after=95.0), "best"),
     ("chance antes 93 (já ganho) não é brilhante", facts(sacrifice=3, before=93.0, after=95.0), "best"),
     ("o piso continua 5: chance antes 4,9", facts(sacrifice=3, before=4.9, after=60.0), "best"),
     ("o piso continua 5: chance antes 5,0", facts(sacrifice=3, before=5.0, after=60.0), "brilliant"),
@@ -133,8 +134,8 @@ SACRIFICE_TABLE = [
     ("legais desconhecidos", facts(sacrifice=5, legal=None), True),
     ("lance de rei", facts(sacrifice=5, king=True, legal=20), False),
     ("lance de rei sem legais conhecidos", facts(sacrifice=5, king=True), False),
-    ("chance antes 85,0", facts(sacrifice=5, before=85.0), True),
-    ("chance antes 85,1", facts(sacrifice=5, before=85.1), False),
+    ("chance antes 90,0", facts(sacrifice=5, before=90.0), True),
+    ("chance antes 90,1", facts(sacrifice=5, before=90.1), False),
     ("chance antes 4 (abaixo do piso do brilhante) continua sacrifício", facts(sacrifice=5, before=4.0), True),
 ]
 
@@ -158,8 +159,8 @@ def test_sacrifice_allowed_so_olha_lance_forcado_rei_e_teto():
     assert sacrifice_allowed(facts(), RULES) is True
     assert sacrifice_allowed(facts(legal=1), RULES) is False
     assert sacrifice_allowed(facts(king=True), RULES) is False
-    assert sacrifice_allowed(facts(before=85.0), RULES) is True
-    assert sacrifice_allowed(facts(before=85.1), RULES) is False
+    assert sacrifice_allowed(facts(before=90.0), RULES) is True
+    assert sacrifice_allowed(facts(before=90.1), RULES) is False
     assert sacrifice_allowed(facts(sacrifice=None, legal=1), RULES) is False
 
 

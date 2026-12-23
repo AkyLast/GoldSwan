@@ -36,7 +36,7 @@ class ClassRules:
     missed_opponent_loss: float = 10.0
     missed_min_chance: float = 50.0
     brilliant_min_legal: int = 2
-    brilliant_max_before: float = 85.0
+    brilliant_max_before: float = 90.0
 
 
 @dataclass(frozen=True)

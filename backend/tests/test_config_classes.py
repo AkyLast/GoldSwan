@@ -26,7 +26,7 @@ def settings(tmp_path, text: str):
 def test_padroes(tmp_path):
     s = settings(tmp_path, "")
     assert s.analysis_mode == "full"
-    assert s.class_rules == ClassRules(2.0, 10.0, 5.0, 50.0, 3, 10.0, 50.0, 2, 85.0)
+    assert s.class_rules == ClassRules(2.0, 10.0, 5.0, 50.0, 3, 10.0, 50.0, 2, 90.0)
 
 
 def test_valores_do_env(tmp_path):
@@ -35,7 +35,7 @@ def test_valores_do_env(tmp_path):
         "CLASS_BRILLIANT_MIN_AFTER=45.5\nCLASS_BRILLIANT_MIN_SACRIFICE=2\nCLASS_MISSED_OPPONENT_LOSS=12\nCLASS_MISSED_MIN_CHANCE=40\n"
     ))
     assert s.analysis_mode == "fast"
-    assert s.class_rules == ClassRules(1.5, 15.0, 10.0, 45.5, 2, 12.0, 40.0, 2, 85.0)
+    assert s.class_rules == ClassRules(1.5, 15.0, 10.0, 45.5, 2, 12.0, 40.0, 2, 90.0)
 
 
 def test_a_variavel_de_ambiente_vale_mais_que_o_arquivo(tmp_path, monkeypatch):
