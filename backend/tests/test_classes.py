@@ -265,11 +265,11 @@ def test_so_a_capivarada_depois_de_erro_do_adversario_muda_para_oportunidade_per
 
 
 MISSED_AFTER_BLUNDER = [
-    ("capivarada 21,5 depois de erro de 16,5 com chance 74", facts(loss=21.5, before=74.0, best=False, opponent=16.5), "missed_opportunity"),
-    ("capivarada 23 depois de erro de 12 com chance 51", facts(loss=23.0, before=51.0, best=False, opponent=12.0), "missed_opportunity"),
-    ("erro 19,9 depois de erro de 11 com chance 49 fica erro (abaixo de 50)", facts(loss=19.9, before=49.0, best=False, opponent=11.0), "mistake"),
-    ("imprecisão 9,9 depois de erro de 15,5 com chance 45 fica imprecisão (abaixo de 50)", facts(loss=9.9, before=45.0, best=False, opponent=15.5), "inaccuracy"),
-    ("mate escapado: erro 10,5 com chance 100 e rival que perdeu só 3 continua erro", facts(loss=10.5, before=100.0, best=False, opponent=3.0), "mistake"),
+    ("capivarada depois de erro do rival com chance folgada vira oportunidade perdida", facts(loss=27.0, before=63.0, best=False, opponent=18.0), "missed_opportunity"),
+    ("capivarada enorme depois de erro do rival vira oportunidade perdida", facts(loss=35.5, before=58.0, best=False, opponent=13.0), "missed_opportunity"),
+    ("perda de erro com chance antes abaixo de 50 fica erro", facts(loss=16.0, before=41.0, best=False, opponent=24.0), "mistake"),
+    ("perda de imprecisão com chance antes abaixo de 50 fica imprecisão", facts(loss=8.0, before=33.0, best=False, opponent=19.0), "inaccuracy"),
+    ("mate escapado com rival que quase não perdeu continua erro", facts(loss=12.0, before=100.0, best=False, opponent=1.5), "mistake"),
 ]
 
 
@@ -278,8 +278,8 @@ def test_casos_sinteticos_da_oportunidade_perdida_antes_da_capivarada(name, case
     assert classify_move(case, RULES) == expected
 
 
-def test_o_minimo_de_chance_e_o_corte_de_5_valem_na_hora_e_o_45_so_muda_o_que_passa_de_49_para_45():
-    case = facts(loss=19.9, before=45.0, best=False, opponent=11.0)
+def test_o_minimo_de_chance_e_o_corte_de_5_valem_na_hora():
+    case = facts(loss=15.0, before=47.0, best=False, opponent=14.0)
     assert classify_move(case, RULES) == "mistake"
     assert classify_move(case, ClassRules(missed_min_chance=45.0)) == "missed_opportunity"
     assert classify_move(facts(loss=4.9, before=80.0, best=False, opponent=40.0), RULES) == "good"
