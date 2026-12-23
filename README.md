@@ -321,7 +321,9 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `CLASS_BRILLIANT_MAX_BEFORE` | `90` | Teto adicional de "já ganho": `brilliant` e `is_sacrifice` só com chance de vitória antes do lance até este valor (50 a 100); para o `brilliant` vale o menor entre este e `100 − CLASS_BRILLIANT_BAND`. |
 | `CLASS_BRILLIANT_MIN_LEGAL` | `2` | Lance com menos lances legais que isto antes dele (lance forçado) não é `brilliant` nem `is_sacrifice` (1 a 10). Lance de rei também não é, sem variável. |
 | `CLASS_BRILLIANT_MIN_AFTER` | `50` | Chance de vitória mínima depois do sacrifício para ser `brilliant` (0 a 100). |
-| `CLASS_BRILLIANT_MIN_SACRIFICE` | `3` | Material mínimo entregue para `brilliant` (2 a 9): 3 é uma peça leve; 2 aceita também troca de qualidade. |
+| `CLASS_BRILLIANT_MIN_SACRIFICE` | `2` | Material mínimo entregue na peça movida para `brilliant` (2 a 9). |
+| `CLASS_BRILLIANT_MAX_LOSS` | `3` | `brilliant`: perda máxima, medida na busca dedicada ao sacrifício (0,1 a 10). |
+| `SACRIFICE_DEPTH` | `18` | Profundidade da busca multipv 4 que mede o sacrifício (12 a 24); 18 e 3 são um par provado, mudar um sem o outro não foi provado. |
 | `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (oportunidade perdida, que vale antes de capivarada): perda mínima do lance anterior do adversário (1 a 100). |
 | `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. |
 | `PUZZLE_MIN_CLASS` | `mistake` | Pior classe de erro que pode virar puzzle: `inaccuracy`, `mistake` ou `blunder`. |

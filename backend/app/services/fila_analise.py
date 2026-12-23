@@ -27,9 +27,10 @@ from app.db.models import Game, GameAnalysis, Move
 from app.logging_setup import _hide
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
 from app.services.analise import (
-    AnalysisStopped, GameWork, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game,
+    CURRENT_ANALYSIS_VERSION, AnalysisStopped, GameWork, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game,
 )
 from app.services.classes import ClassRules
+from app.services.classificador import Evaluation
 from app.services.contagem_classes import analysis_columns, failed_columns
 from app.services.stockfish import ChessEngine, EngineCrashed, EngineNotFound
 
@@ -459,9 +460,13 @@ class AnalysisManager:
                     with self._lock:
                         self._completing.discard(game_id)
                 if completing:
-                    extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set, record_progress)
+                    extras = complete_game(
+                        pgn, known, engine, self._depth, self._stop.is_set, record_progress, self._class_rules
+                    )
                 else:
-                    moves = analyze_game(game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress)
+                    moves = analyze_game(
+                        game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress, self._class_rules
+                    )
             except AnalysisStopped:
                 return None  # a partida em andamento é descartada
             except InvalidGame as error:
@@ -487,7 +492,7 @@ class AnalysisManager:
                     if not self._save_completion(game_id, seen_at, extras):
                         return None  # a partida foi analisada de novo no meio: o resultado não vale
                 else:
-                    self._save(game_id, engine.name, moves, analysis_version=2 if mode == "full" else 1)
+                    self._save(game_id, engine.name, moves, analysis_version=CURRENT_ANALYSIS_VERSION if mode == "full" else 1)
                 with self._lock:
                     self._crashes = 0
                 if not completing:
@@ -498,9 +503,15 @@ class AnalysisManager:
     @staticmethod
     def _known_moves(session: Session, game_id: int) -> list[KnownMove]:
         rows = session.execute(
-            select(Move.ply, Move.uci, Move.best_uci).where(Move.game_id == game_id).order_by(Move.ply)
+            select(
+                Move.ply, Move.uci, Move.best_uci,
+                Move.eval_before_cp, Move.eval_before_mate, Move.eval_after_cp, Move.eval_after_mate,
+            ).where(Move.game_id == game_id).order_by(Move.ply)
         )
-        return [KnownMove(ply, uci, best_uci) for ply, uci, best_uci in rows]
+        return [
+            KnownMove(ply, uci, best_uci, Evaluation(before_cp, before_mate), Evaluation(after_cp, after_mate))
+            for ply, uci, best_uci, before_cp, before_mate, after_cp, after_mate in rows
+        ]
 
     def _save(
         self, game_id: int, version: str, moves: list[Move], error: str | None = None, analysis_version: int = 1
@@ -546,7 +557,7 @@ class AnalysisManager:
                     GameAnalysis.analysis_version < 2,
                     GameAnalysis.analyzed_at == seen_at,
                 )
-                .values(analysis_version=2)
+                .values(analysis_version=CURRENT_ANALYSIS_VERSION)
             )
             if claimed.rowcount != 1:
                 return False
@@ -558,6 +569,8 @@ class AnalysisManager:
                         eval_second_cp=item.second.cp if item.second else None,
                         eval_second_mate=item.second.mate if item.second else None,
                         sacrifice_value=item.sacrifice_value,
+                        sacrifice_loss=item.sacrifice_loss,
+                        sacrifice_depth=item.sacrifice_depth,
                     )
                 )
             session.flush()
@@ -565,7 +578,7 @@ class AnalysisManager:
             session.execute(  # a contagem das classes entra na mesma transação do complemento
                 update(GameAnalysis)
                 .where(GameAnalysis.game_id == game_id)
-                .values(**analysis_columns(session.get(Game, game_id), rows, self._class_rules, 2))
+                .values(**analysis_columns(session.get(Game, game_id), rows, self._class_rules, CURRENT_ANALYSIS_VERSION))
             )
         return True
 

@@ -8,7 +8,7 @@ from app.config import load_settings
 from app.db.models import Game
 from app.services import chave_classes
 from app.services.chave_classes import rules_key
-from app.services.classes import ClassRules, MoveFacts, classify_move
+from app.services.classes import ClassRules, MoveFacts, classify_move, sacrifice_allowed
 from tests.conftest import make_pgn
 from tests.puzzle_support import build_app, seed_game
 from tests.test_completar import FORCED_FEN
@@ -16,7 +16,7 @@ from tests.test_contagem_classes import listing, settle, stored
 
 ONE_LEGAL_NOT_KING_FEN = "7k/8/8/8/8/8/3R2PP/r6K w - - 0 1"
 TWENTY_LEGAL_FEN = "4k3/8/8/8/8/8/PPPPPPPP/1N2K3 w - - 0 1"
-GIVEN = {1: {"sacrifice_value": 5, "eval_second_cp": -400}}
+GIVEN = {1: {"sacrifice_value": 5, "eval_second_cp": -400, "sacrifice_loss": 1.0, "sacrifice_depth": 18}}
 
 
 def detail_of(app, game_id):
@@ -130,6 +130,8 @@ def test_a_chave_das_regras_muda_com_cada_um_dos_dois_cortes_novos():
     base = rules_key(ClassRules())
     assert rules_key(ClassRules(brilliant_min_legal=3)) != base
     assert rules_key(ClassRules(brilliant_max_before=85.0)) != base
+    assert rules_key(ClassRules(brilliant_max_loss=2.0)) != base
+    assert rules_key(ClassRules(sacrifice_depth=20)) != base
 
 
 NAMES = ("CLASS_BRILLIANT_MIN_LEGAL", "CLASS_BRILLIANT_MAX_BEFORE")
@@ -175,58 +177,60 @@ def test_valor_fora_da_faixa_derruba_a_subida_com_o_nome_da_variavel(tmp_path, c
         settings(tmp_path, line + "\n")
 
 
-OLD_RULES = ClassRules(brilliant_max_before=95.0)
+RULES = ClassRules()
 LOSSES = (0.0, 1.9, 2.0, 4.9, 5.0, 12.0, 25.0)
 CHANCES = (0.0, 4.9, 5.0, 40.0, 50.0, 85.0, 90.0, 90.1, 95.0, 95.1, 100.0)
 AFTERS = (49.9, 50.0, 70.0)
 SACRIFICES = (None, 0, 2, 3, 9)
 MARGINS = (None, 9.9, 40.0)
 LEGALS = (None, 1, 2, 20)
+MEASURES = ((None, None), (1.0, 17), (1.0, 18), (2.9, 18), (3.0, 18), (None, 18), (8.0, 18))
 
 
 def every_fact():
     for loss, before, after, sacrifice, margin, best in itertools.product(
         LOSSES, CHANCES, AFTERS, SACRIFICES, MARGINS, (True, False)
     ):
-        for legal, king in itertools.product(LEGALS, (False, True)):
+        for legal, king, (sloss, sdepth) in itertools.product(LEGALS, (False, True), MEASURES):
             yield MoveFacts(
                 loss=loss, chance_before=before, chance_after=after, played_best=best, second_margin=margin,
-                sacrifice_value=sacrifice, legal_moves=legal, king_move=king,
+                sacrifice_value=sacrifice, legal_moves=legal, king_move=king, sacrifice_loss=sloss, sacrifice_depth=sdepth,
             )
 
 
-def test_so_o_brilhante_de_antes_pode_mudar_de_classe():
+def stage_three_brilliant(facts, rules):
+    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
+    gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
+    return gave_enough and undecided and sacrifice_allowed(facts, rules) and facts.chance_after >= rules.brilliant_min_after
+
+
+def stage_three_class(facts, rules):
+    if facts.loss < rules.excellent_loss and stage_three_brilliant(facts, rules):
+        return "brilliant"
+    return classify_move(dataclasses.replace(facts, sacrifice_value=0), rules)
+
+
+def test_so_o_brilhante_de_antes_ou_o_de_depois_muda_de_classe():
     changed = 0
     for facts in every_fact():
-        legacy = classify_move(dataclasses.replace(facts, legal_moves=None, king_move=False), OLD_RULES)
-        now = classify_move(facts, ClassRules())
-        if now != legacy:
+        before, now = stage_three_class(facts, RULES), classify_move(facts, RULES)
+        if now != before:
             changed += 1
-            assert legacy == "brilliant", (facts, legacy, now)
-            assert now in ("great", "best", "excellent")
+            assert "brilliant" in (before, now), (facts, before, now)
     assert changed > 0
 
 
-def original_brilliant(facts, rules):
-    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
-    gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
-    return gave_enough and undecided and facts.chance_after >= rules.brilliant_min_after
-
-
-@pytest.mark.parametrize("band", [0.0, 5.0, 30.0, 49.0])
-def test_sem_os_fatos_novos_e_com_o_teto_novo_aberto_o_brilhante_e_o_de_antes_em_toda_combinacao(band):
-    rules = ClassRules(brilliant_band=band, brilliant_max_before=100.0)
+def test_o_que_deixou_de_ser_brilhante_so_vira_a_classe_que_a_perda_guardada_manda():
     for facts in every_fact():
-        bare = dataclasses.replace(facts, legal_moves=None, king_move=False)
-        if bare.loss < rules.excellent_loss and original_brilliant(bare, rules):
-            assert classify_move(bare, rules) == "brilliant"
-        else:
-            assert classify_move(bare, rules) != "brilliant"
+        if stage_three_class(facts, RULES) == "brilliant" and classify_move(facts, RULES) != "brilliant":
+            assert classify_move(facts, RULES) == classify_move(dataclasses.replace(facts, sacrifice_value=0), RULES)
 
 
 def test_piso_alto_continua_apertando_a_faixa_como_antes():
     rules = ClassRules(brilliant_band=30.0)
-    inside = MoveFacts(loss=0.0, chance_before=70.0, chance_after=80.0, played_best=True, sacrifice_value=3)
+    inside = MoveFacts(
+        loss=0.0, chance_before=70.0, chance_after=80.0, played_best=True, sacrifice_value=3, sacrifice_loss=1.0, sacrifice_depth=18
+    )
     outside = dataclasses.replace(inside, chance_before=70.1)
     assert classify_move(inside, rules) == "brilliant"
     assert classify_move(outside, rules) != "brilliant"
@@ -234,11 +238,30 @@ def test_piso_alto_continua_apertando_a_faixa_como_antes():
 
 def test_o_teto_efetivo_e_o_menor_entre_cem_menos_o_piso_e_o_maximo():
     open_rules = ClassRules(brilliant_band=5.0, brilliant_max_before=100.0)
-    facts_92 = MoveFacts(loss=0.0, chance_before=92.0, chance_after=95.0, played_best=True, sacrifice_value=3)
+    facts_92 = MoveFacts(
+        loss=0.0, chance_before=92.0, chance_after=95.0, played_best=True, sacrifice_value=3, sacrifice_loss=1.0, sacrifice_depth=18
+    )
     assert classify_move(facts_92, open_rules) == "brilliant"
     assert classify_move(facts_92, ClassRules(brilliant_band=5.0)) != "brilliant"
     facts_96 = dataclasses.replace(facts_92, chance_before=96.0)
     assert classify_move(facts_96, open_rules) != "brilliant"
+
+
+def test_o_brilhante_promovido_devolve_a_perda_medida_e_nenhuma_classificacao_de_erro(tmp_path):
+    app, game_id = sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3", losses={1: 8.6})
+    move = first_move(app, game_id)
+    assert move["move_class"] == "brilliant" and move["classification"] is None
+    assert move["win_chance_loss"] == 1.0 and move["sacrifice_loss"] == 1.0 and move["sacrifice_depth"] == 18
+
+
+def test_sem_medida_o_lance_nao_e_brilhante_e_is_sacrifice_e_nulo(tmp_path):
+    app = build_app(tmp_path)
+    game_id = seed_game(app, ["e2e4"], analysis_version=2, extras={1: {"sacrifice_value": 5, "eval_second_cp": -400}})
+    with app.state.session_factory.begin() as session:
+        session.get(Game, game_id).pgn = make_pgn(fen=TWENTY_LEGAL_FEN, moves="1. Nc3 *", result="*")
+    move = first_move(app, game_id)
+    assert move["move_class"] != "brilliant" and move["is_sacrifice"] is None
+    assert move["sacrifice_loss"] is None and move["sacrifice_depth"] is None
 
 
 def test_lance_com_sacrificio_zero_numa_posicao_de_um_legal_continua_o_que_era(tmp_path):
@@ -253,7 +276,8 @@ def test_lance_com_sacrificio_zero_numa_posicao_de_um_legal_continua_o_que_era(t
 
 def minimum_sacrifice_game(tmp_path, fen, san):
     app = build_app(tmp_path)
-    game_id = seed_game(app, ["e2e4"], analysis_version=2, extras={1: {"sacrifice_value": 2, "eval_second_cp": -400}})
+    given = {"sacrifice_value": 2, "eval_second_cp": -400, "sacrifice_loss": 1.0, "sacrifice_depth": 18}
+    game_id = seed_game(app, ["e2e4"], analysis_version=2, extras={1: given})
     with app.state.session_factory.begin() as session:
         session.get(Game, game_id).pgn = make_pgn(fen=fen, moves=f"1. {san} *", result="*")
     return first_move(app, game_id)
@@ -275,4 +299,4 @@ def test_sacrificio_de_valor_dois_com_vinte_lances_e_peca_comum_continua_sacrifi
     move = minimum_sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3")
     assert move["sacrifice_value"] == 2
     assert move["is_sacrifice"] is True
-    assert move["move_class"] != "brilliant"
+    assert move["move_class"] == "brilliant"

@@ -94,12 +94,14 @@ def test_class_rules_mostra_os_cortes_e_a_ordem(tmp_path):
         "excellent_loss": 2.0,
         "great_margin": 10.0,
         "brilliant_band": 5.0,
-        "brilliant_min_sacrifice": 3,
+        "brilliant_min_sacrifice": 2,
         "brilliant_min_after": 50.0,
         "missed_opponent_loss": 10.0,
         "missed_min_chance": 50.0,
         "brilliant_min_legal": 2,
         "brilliant_max_before": 90.0,
+        "brilliant_max_loss": 3.0,
+        "sacrifice_depth": 18,
     }
 
 
@@ -116,7 +118,7 @@ def test_mudar_um_corte_muda_as_classes_sem_tocar_no_banco(tmp_path):
 
 
 def test_brilhante_pelo_valor_do_sacrificio_e_o_corte(tmp_path):
-    extras = {**EXTRAS, 1: {"eval_second_cp": -400, "sacrifice_value": 3}}
+    extras = {**EXTRAS, 1: {"eval_second_cp": -400, "sacrifice_value": 3, "sacrifice_loss": 1.0, "sacrifice_depth": 18}}
     app, game_id = seeded(tmp_path, extras=extras)
     assert detail(app, game_id)["moves"][0]["move_class"] == "brilliant"
     assert detail(app, game_id)["moves"][0]["is_sacrifice"] is True
@@ -124,11 +126,14 @@ def test_brilhante_pelo_valor_do_sacrificio_e_o_corte(tmp_path):
     assert detail(app, game_id)["moves"][0]["move_class"] == "great"
 
 
-def test_troca_de_qualidade_e_sacrificio_mas_nao_brilhante_no_padrao(tmp_path):
-    extras = {**EXTRAS, 1: {"eval_second_cp": -400, "sacrifice_value": 2}}
+def test_valor_dois_medido_e_brilhante_no_padrao_e_sacrificio_que_nao_chega_ao_piso_com_piso_tres(tmp_path):
+    extras = {**EXTRAS, 1: {"eval_second_cp": -400, "sacrifice_value": 2, "sacrifice_loss": 1.0, "sacrifice_depth": 18}}
     app, game_id = seeded(tmp_path, extras=extras)
     move = detail(app, game_id)["moves"][0]
-    assert move["is_sacrifice"] is True and move["move_class"] == "great"
+    assert move["is_sacrifice"] is True and move["move_class"] == "brilliant"
+    app.state.settings = dataclasses.replace(app.state.settings, class_rules=ClassRules(brilliant_min_sacrifice=3))
+    move = detail(app, game_id)["moves"][0]
+    assert move["is_sacrifice"] is False and move["move_class"] == "great"
 
 
 def test_recaptura_e_unico_lance_mas_vira_melhor(tmp_path):
@@ -180,19 +185,14 @@ def test_lance_unico_forcado_e_melhor_nao_otimo(tmp_path):
     assert [m["move_class"] for m in detail(app, game_id)["moves"]] == ["best", "best"]
 
 
-def test_peca_deixada_de_graca_num_lance_que_perde_nao_e_sacrificio(tmp_path):
-    extras = {**EXTRAS, 4: {"sacrifice_value": 5}, 3: {"sacrifice_value": 3}, 2: {"sacrifice_value": 3}, 5: {"sacrifice_value": 2}}
-    losses = {**LOSSES, 2: 1.9, 3: 2.0, 4: 12.0, 5: 25.0}
-    app, game_id = seeded(tmp_path, extras=extras, losses=losses)
+def test_a_perda_medida_decide_o_que_e_sacrificio_aprovado_e_o_corte_vale_na_hora(tmp_path):
+    def given(loss, depth=18):
+        return {"sacrifice_value": 3, "sacrifice_loss": loss, "sacrifice_depth": depth}
+
+    extras = {**EXTRAS, 2: given(2.9), 3: given(3.0), 4: given(None), 5: given(1.0, 17)}
+    app, game_id = seeded(tmp_path, extras=extras, losses={**LOSSES, 3: 0.0, 5: 25.0})
     moves = detail(app, game_id)["moves"]
-    assert [(m["sacrifice_value"], m["is_sacrifice"]) for m in moves[1:5]] == [
-        (3, True), (3, False), (5, False), (2, False),
-    ]
-
-
-def test_o_corte_de_excelente_decide_o_que_e_sacrificio_aprovado(tmp_path):
-    extras = {**EXTRAS, 3: {"sacrifice_value": 3}}
-    app, game_id = seeded(tmp_path, extras=extras, losses={3: 3.0})
-    assert detail(app, game_id)["moves"][2]["is_sacrifice"] is False
-    app.state.settings = dataclasses.replace(app.state.settings, class_rules=ClassRules(excellent_loss=4.0))
+    assert [m["is_sacrifice"] for m in moves[1:5]] == [True, False, False, None]
+    assert moves[4]["move_class"] != "brilliant"
+    app.state.settings = dataclasses.replace(app.state.settings, class_rules=ClassRules(brilliant_max_loss=3.5))
     assert detail(app, game_id)["moves"][2]["is_sacrifice"] is True

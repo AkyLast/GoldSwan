@@ -12,7 +12,7 @@ RANKING = "## GET /api/openings/ranking"
 CAMPOS_DE_LANCE_ANULAVEIS = [
     "badge", "badge.fallback", "best", "classification", "comment", "eval_after", "eval_after.cp", "eval_after.mate",
     "eval_before", "eval_before.cp", "eval_before.mate", "eval_second", "eval_second.cp", "eval_second.mate",
-    "is_sacrifice", "move_class", "only_move", "sacrifice_value", "second_margin", "user_win_chance_after",
+    "is_sacrifice", "move_class", "only_move", "sacrifice_depth", "sacrifice_loss", "sacrifice_value", "second_margin", "user_win_chance_after",
     "win_chance_after", "win_chance_before", "win_chance_loss",
 ]
 CLASSES_DO_PUZZLE = {

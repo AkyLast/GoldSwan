@@ -34,7 +34,7 @@ def semear(app, fen, ucis, fatos=None, *, cor="white", versao=2, analise=True, t
     linhas = []
     for ply, uci in enumerate(ucis, start=1):
         lance = chess.Move.from_uci(uci)
-        valores = {"best": None, "loss": 0.0, "mate": None, "sacrifice": None, "second": None, "depois": 0, **fatos.get(ply, {})}
+        valores = {"best": None, "loss": 0.0, "mate": None, "sacrifice": None, "second": None, "depois": 0, "sloss": None, "sdepth": None, **fatos.get(ply, {})}
         melhor = valores["best"] or uci
         if melhor == "outro":
             melhor = next(m for m in board.legal_moves if m != lance).uci()
@@ -46,6 +46,7 @@ def semear(app, fen, ucis, fatos=None, *, cor="white", versao=2, analise=True, t
                 eval_before_cp=None if valores["mate"] is not None else 0, eval_before_mate=valores["mate"],
                 eval_after_cp=valores["depois"], win_chance_loss=valores["loss"],
                 sacrifice_value=valores["sacrifice"], eval_second_cp=valores["second"],
+                sacrifice_loss=valores["sloss"], sacrifice_depth=valores["sdepth"],
             )
         )
         board.push(lance)

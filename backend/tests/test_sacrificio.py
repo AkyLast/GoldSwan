@@ -1,9 +1,9 @@
-"""Etapa 9: regra estática de sacrifício (14 posições fixas do contrato) e conferência com a linha do motor."""
+"""Etapa 9: regra estática de sacrifício (14 posições fixas do contrato)."""
 
 import chess
 import pytest
 
-from app.services.sacrificio import material_recovered, recovered_from_trace, static_sacrifice_value
+from app.services.sacrificio import static_sacrifice_value
 
 CASES = [
     ("torre toma h7 e o rei captura", "5rk1/5ppp/8/8/7R/8/5PPP/6K1 w - - 0 1", "h4h7", 4),
@@ -31,61 +31,6 @@ def test_regra_estatica_nas_posicoes_fixas(name, fen, uci, value):
 def test_sao_14_posicoes_6_sacrificios_e_8_que_nao_sao():
     assert len(CASES) == 14
     assert sum(1 for case in CASES if case[3] >= 2) == 6
-
-
-LINES = [
-    (
-        "Réti: dama por mate",
-        "rnb1kb1r/pp3ppp/2p5/4q3/4n3/3Q4/PPPB1PPP/2KR1BNR w kq - 0 9", "d3d8", "e8d8 d2g5 d8e8 d1d8", False,
-    ),
-    (
-        "presente grego: não recupera",
-        "r1bq1rk1/pppnbppp/4pn2/3p4/2PP4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9", "d3h7", "g8h7 f3g5 h7g8 d1c2 d5c4 e3e4", False,
-    ),
-    (
-        "armadilha de Legal: recupera",
-        "rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5", "f3e5", "d6e5 d1g4 b8c6 g4f3 d8d7 c4b5", True,
-    ),
-]
-
-
-@pytest.mark.parametrize(("name", "fen", "uci", "line", "recovered"), LINES, ids=[line[0] for line in LINES])
-def test_conferencia_com_a_linha_do_motor(name, fen, uci, line, recovered):
-    moves = [chess.Move.from_uci(text) for text in line.split()]
-    assert material_recovered(chess.Board(fen), chess.Move.from_uci(uci), moves) is recovered
-
-
-def test_linha_curta_sem_mate_vale_como_recuperado():
-    board = chess.Board(CASES[2][1])
-    assert material_recovered(board, chess.Move.from_uci("d1g4"), [chess.Move.from_uci("c8g4")]) is True
-
-
-def test_linha_com_lance_ilegal_para_e_conta_como_recuperado():
-    board = chess.Board(CASES[2][1])
-    assert material_recovered(board, chess.Move.from_uci("d1g4"), [chess.Move.from_uci("a7a5")]) is True
-
-
-NOT_RECOVERED = [0, -3, -3, -3, -3, -3, -3]
-
-
-def test_decisao_pelos_saldos_so_olha_depois_das_respostas_de_quem_jogou():
-    assert recovered_from_trace(NOT_RECOVERED, False) is False
-    assert recovered_from_trace([0, -3, -3, -3, -3, -3, -1], False) is True
-    assert recovered_from_trace([0, -3, -3, -3, -1, -3, -3], False) is True
-    assert recovered_from_trace([0, -3, -1, -3, -3, -3, -3], False) is True
-    assert recovered_from_trace([0, -3, -3, -3, -3, -3, -2], False) is False
-    assert recovered_from_trace([0, -3, -3, 0, -3, 0, -3], False) is False
-
-
-def test_decisao_com_mate_e_com_linha_curta():
-    assert recovered_from_trace([0, -9, -9, -9, -9], True) is False
-    assert recovered_from_trace([0, -3, -3, -3, -3, -3], False) is True
-    assert recovered_from_trace([0], False) is True
-
-
-def test_a_janela_e_de_seis_lances_depois_do_sacrificio():
-    assert recovered_from_trace([0, -3, -3, -3, -3, -3, 0], False) is True
-    assert recovered_from_trace([0, -3, -3, -3, -3, -3, -3, 0], False) is False
 
 
 PROMOTION_CAPTURE = ("3rk3/4P3/8/8/8/8/8/4K3 w - - 0 1", "e7d8q")

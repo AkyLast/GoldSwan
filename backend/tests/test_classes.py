@@ -19,17 +19,16 @@ from app.services.classes import (
 from app.services.classificador import Evaluation
 
 RULES = ClassRules()
-LEGACY = ClassRules(brilliant_max_before=95.0)
-NO_CEILING = ClassRules(brilliant_max_before=100.0)
 
 
 def facts(
     loss=0.0, before=50.0, after=50.0, best=True, margin=None, sacrifice=0, obvious=False, opponent=None,
-    legal=None, king=False,
+    legal=None, king=False, sloss=None, sdepth=None,
 ):
     return MoveFacts(
         loss=loss, chance_before=before, chance_after=after, played_best=best, second_margin=margin,
         sacrifice_value=sacrifice, obvious_capture=obvious, opponent_loss=opponent, legal_moves=legal, king_move=king,
+        sacrifice_loss=sloss, sacrifice_depth=sdepth,
     )
 
 
@@ -56,106 +55,99 @@ TABLE = [
     ("capivarada depois de lance do adversário que perdeu 9,9 continua capivarada", facts(loss=25.0, before=80.0, best=False, opponent=9.9), "blunder"),
     ("capivarada sem lance anterior continua capivarada", facts(loss=25.0, before=80.0, best=False, opponent=None), "blunder"),
     ("sem lance anterior não há oportunidade", facts(loss=12.0, before=80.0, best=False, opponent=None), "mistake"),
-    ("brilhante", facts(sacrifice=3, before=50.0, after=60.0), "brilliant"),
-    ("brilhante: chance antes 5", facts(sacrifice=3, before=5.0, after=60.0), "brilliant"),
-    ("brilhante: chance antes 95", facts(sacrifice=3, before=95.0, after=96.0), "brilliant"),
-    ("posição decidida 4,9 não é brilhante", facts(sacrifice=3, before=4.9, after=60.0), "best"),
-    ("posição decidida 95,1 não é brilhante", facts(sacrifice=3, before=95.1, after=99.0), "best"),
-    ("chance depois 50 ainda é brilhante", facts(sacrifice=3, before=50.0, after=50.0), "brilliant"),
-    ("chance depois 49,9 não é brilhante", facts(sacrifice=3, before=50.0, after=49.9), "best"),
-    ("troca de qualidade (valor 2) não é brilhante", facts(sacrifice=2, before=50.0, after=60.0, margin=40.0), "great"),
     ("sacrifício sem valor gravado", MoveFacts(0.0, 50.0, 60.0, True, None, None), "best"),
-    ("brilhante sem ser o melhor lance (perda 1,9)", facts(loss=1.9, best=False, sacrifice=3, after=60.0), "brilliant"),
-    ("sacrifício com perda 2,0 não é brilhante", facts(loss=2.0, best=False, sacrifice=3, after=60.0), "good"),
-    ("brilhante vale mais que ótimo", facts(sacrifice=4, margin=50.0, after=60.0), "brilliant"),
+    ("sacrifício sem medida não é brilhante", facts(sacrifice=3, before=50.0, after=60.0), "best"),
     ("sacrifício que erra continua erro", facts(loss=15.0, best=False, sacrifice=9, after=60.0), "mistake"),
 ]
 
 
 @pytest.mark.parametrize(("name", "case", "expected"), TABLE, ids=[row[0] for row in TABLE])
 def test_tabela_de_classes(name, case, expected):
-    assert classify_move(case, LEGACY) == expected
-
-
-@pytest.mark.parametrize(("name", "case", "expected"), TABLE, ids=[row[0] for row in TABLE])
-def test_tabela_antiga_com_os_cortes_novos_so_muda_acima_de_90(name, case, expected):
-    if case.chance_before > 90.0:
-        assert classify_move(case, RULES) != "brilliant"
-    else:
-        assert classify_move(case, RULES) == expected
-
-
-BRILLIANT = dict(sacrifice=3, before=50.0, after=60.0)
-
-NEW_TABLE = [
-    ("um só lance legal não é brilhante", facts(legal=1, **BRILLIANT), "best"),
-    ("um só lance legal não tem 2º lance: continua melhor e nunca ótimo", facts(legal=1, margin=None, **BRILLIANT), "best"),
-    ("dois lances legais ainda é brilhante", facts(legal=2, **BRILLIANT), "brilliant"),
-    ("vinte lances legais é brilhante", facts(legal=20, **BRILLIANT), "brilliant"),
-    ("legais desconhecidos (None) não tira nada", facts(legal=None, **BRILLIANT), "brilliant"),
-    ("lance de rei não é brilhante", facts(king=True, legal=20, **BRILLIANT), "best"),
-    ("lance de rei com legais desconhecidos não é brilhante", facts(king=True, **BRILLIANT), "best"),
-    ("lance de rei e 2º lance 40 pontos pior vira ótimo", facts(king=True, margin=40.0, **BRILLIANT), "great"),
-    ("chance antes 85,0 ainda é brilhante", facts(sacrifice=3, before=85.0, after=90.0), "brilliant"),
-    ("chance antes 90,0 ainda é brilhante", facts(sacrifice=3, before=90.0, after=95.0), "brilliant"),
-    ("chance antes 90,1 já está ganho", facts(sacrifice=3, before=90.1, after=95.0), "best"),
-    ("chance antes 93 (já ganho) não é brilhante", facts(sacrifice=3, before=93.0, after=95.0), "best"),
-    ("o piso continua 5: chance antes 4,9", facts(sacrifice=3, before=4.9, after=60.0), "best"),
-    ("o piso continua 5: chance antes 5,0", facts(sacrifice=3, before=5.0, after=60.0), "brilliant"),
-    ("um legal com perda 15 continua erro", facts(loss=15.0, best=False, legal=1, **BRILLIANT), "mistake"),
-]
-
-
-@pytest.mark.parametrize(("name", "case", "expected"), NEW_TABLE, ids=[row[0] for row in NEW_TABLE])
-def test_tabela_das_regras_do_brilhante_forcado_e_ganho(name, case, expected):
     assert classify_move(case, RULES) == expected
 
 
-def test_os_dois_cortes_novos_se_ajustam_sem_reanalise():
-    forced = facts(legal=1, **BRILLIANT)
+MEASURED = dict(sacrifice=2, before=50.0, after=60.0, sloss=1.0, sdepth=18)
+
+BRILLIANT_TABLE = [
+    ("sacrifício medido e aprovado", facts(**MEASURED), "brilliant"),
+    ("entrega 1 não chega ao piso", facts(**{**MEASURED, "sacrifice": 1}), "best"),
+    ("entrega 2 chega ao piso", facts(**{**MEASURED, "sacrifice": 2}), "brilliant"),
+    ("perda medida 2,9 passa", facts(**{**MEASURED, "sloss": 2.9}), "brilliant"),
+    ("perda medida 3,0 não passa", facts(**{**MEASURED, "sloss": 3.0}), "best"),
+    ("perda medida 3,1 não passa", facts(**{**MEASURED, "sloss": 3.1}), "best"),
+    ("fora das 4 linhas (perda nula, medido) não é brilhante", facts(**{**MEASURED, "sloss": None}), "best"),
+    ("não medido (sem profundidade) não é brilhante", facts(**{**MEASURED, "sloss": None, "sdepth": None}), "best"),
+    ("perda medida com profundidade 17 não vale", facts(**{**MEASURED, "sdepth": 17}), "best"),
+    ("profundidade 18 vale", facts(**{**MEASURED, "sdepth": 18}), "brilliant"),
+    ("profundidade 24 vale", facts(**{**MEASURED, "sdepth": 24}), "brilliant"),
+    ("chance antes 4,9 não é brilhante", facts(**{**MEASURED, "before": 4.9}), "best"),
+    ("chance antes 5,0 é brilhante", facts(**{**MEASURED, "before": 5.0}), "brilliant"),
+    ("chance antes 90,0 é brilhante", facts(**{**MEASURED, "before": 90.0, "after": 95.0}), "brilliant"),
+    ("chance antes 90,1 já está ganho", facts(**{**MEASURED, "before": 90.1, "after": 95.0}), "best"),
+    ("chance depois 49,9 não é brilhante", facts(**{**MEASURED, "after": 49.9}), "best"),
+    ("chance depois 50,0 é brilhante", facts(**{**MEASURED, "after": 50.0}), "brilliant"),
+    ("chance depois 50,1 é brilhante", facts(**{**MEASURED, "after": 50.1}), "brilliant"),
+    ("um só lance legal não é brilhante", facts(legal=1, **MEASURED), "best"),
+    ("dois lances legais é brilhante", facts(legal=2, **MEASURED), "brilliant"),
+    ("legais desconhecidos (None) não tira nada", facts(legal=None, **MEASURED), "brilliant"),
+    ("lance de rei não é brilhante", facts(king=True, legal=20, **MEASURED), "best"),
+    ("lance de rei e 2º lance 40 pontos pior vira ótimo", facts(king=True, margin=40.0, **MEASURED), "great"),
+    ("lance único com margem alta e 2 legais pode ser brilhante", facts(legal=2, margin=50.0, **MEASURED), "brilliant"),
+    ("brilhante vale mais que ótimo", facts(margin=50.0, **MEASURED), "brilliant"),
+    ("perda guardada 8,6 e medida 1,7: brilhante (a guardada não vale)", facts(**{**MEASURED, "loss": 8.6, "best": False, "sloss": 1.7}), "brilliant"),
+    ("perda guardada 25 e medida 1: brilhante (sem guarda)", facts(**{**MEASURED, "loss": 25.0, "best": False, "sloss": 1.0}), "brilliant"),
+    ("brilhante vale mais que oportunidade perdida", facts(**{**MEASURED, "loss": 15.0, "best": False, "before": 70.0, "opponent": 30.0}), "brilliant"),
+    ("perda guardada 0 mas medida 3,5 não é brilhante", facts(**{**MEASURED, "sloss": 3.5}), "best"),
+    ("perda guardada 15 e perda medida fora do corte continua erro", facts(**{**MEASURED, "loss": 15.0, "best": False, "sloss": 4.0}), "mistake"),
+]
+
+
+@pytest.mark.parametrize(("name", "case", "expected"), BRILLIANT_TABLE, ids=[row[0] for row in BRILLIANT_TABLE])
+def test_tabela_do_brilhante_medido(name, case, expected):
+    assert classify_move(case, RULES) == expected
+
+
+def test_os_cortes_do_brilhante_se_ajustam_sem_reanalise():
+    forced = facts(legal=1, **MEASURED)
     assert classify_move(forced, ClassRules(brilliant_min_legal=1)) == "brilliant"
     assert classify_move(forced, ClassRules(brilliant_min_legal=2)) == "best"
-    two = facts(legal=2, **BRILLIANT)
-    assert classify_move(two, ClassRules(brilliant_min_legal=3)) == "best"
-    assert classify_move(two, ClassRules(brilliant_min_legal=2)) == "brilliant"
-    ahead = facts(sacrifice=3, before=90.0, after=95.0)
+    ahead = facts(**{**MEASURED, "before": 90.0, "after": 95.0})
     assert classify_move(ahead, ClassRules(brilliant_max_before=85.0)) == "best"
     assert classify_move(ahead, ClassRules(brilliant_max_before=90.0)) == "brilliant"
-    assert classify_move(ahead, ClassRules(brilliant_max_before=100.0)) == "brilliant"
-    assert classify_move(facts(sacrifice=3, before=50.0, after=60.0), ClassRules(brilliant_max_before=50.0)) == "brilliant"
-    assert classify_move(facts(sacrifice=3, before=50.1, after=60.0), ClassRules(brilliant_max_before=50.0)) == "best"
+    assert classify_move(facts(**{**MEASURED, "sloss": 2.5}), ClassRules(brilliant_max_loss=2.0)) == "best"
+    assert classify_move(facts(**{**MEASURED, "sloss": 2.5}), ClassRules(brilliant_max_loss=3.0)) == "brilliant"
+    assert classify_move(facts(**MEASURED), ClassRules(sacrifice_depth=20)) == "best"
+    assert classify_move(facts(**{**MEASURED, "sdepth": 12}), ClassRules(sacrifice_depth=12)) == "brilliant"
+    assert classify_move(facts(**{**MEASURED, "sacrifice": 3}), ClassRules(brilliant_min_sacrifice=4)) == "best"
+    assert classify_move(facts(**{**MEASURED, "sacrifice": 4}), ClassRules(brilliant_min_sacrifice=4)) == "brilliant"
+    assert classify_move(facts(**{**MEASURED, "before": 10.0}), ClassRules(brilliant_band=20.0)) == "best"
+    assert classify_move(facts(**{**MEASURED, "after": 55.0}), ClassRules(brilliant_min_after=60.0)) == "best"
 
 
 SACRIFICE_TABLE = [
-    ("valor 2 com perda 0", facts(sacrifice=2), True),
-    ("valor 1 não é sacrifício", facts(sacrifice=1), False),
-    ("valor 5 com perda 1,9", facts(loss=1.9, best=False, sacrifice=5), True),
-    ("valor 5 com perda 2,0 não é aprovado pelo motor", facts(loss=2.0, best=False, sacrifice=5), False),
     ("sem valor gravado", facts(sacrifice=None), None),
-    ("um só lance legal", facts(sacrifice=5, legal=1), False),
-    ("dois lances legais", facts(sacrifice=5, legal=2), True),
-    ("legais desconhecidos", facts(sacrifice=5, legal=None), True),
-    ("lance de rei", facts(sacrifice=5, king=True, legal=20), False),
-    ("lance de rei sem legais conhecidos", facts(sacrifice=5, king=True), False),
-    ("chance antes 90,0", facts(sacrifice=5, before=90.0), True),
-    ("chance antes 90,1", facts(sacrifice=5, before=90.1), False),
-    ("chance antes 4 (abaixo do piso do brilhante) continua sacrifício", facts(sacrifice=5, before=4.0), True),
+    ("valor 1 não é sacrifício", facts(**{**MEASURED, "sacrifice": 1}), False),
+    ("valor 2 medido e aprovado", facts(**MEASURED), True),
+    ("valor 5 medido com perda 2,9", facts(**{**MEASURED, "sacrifice": 5, "sloss": 2.9}), True),
+    ("valor 5 medido com perda 3,0 não é aprovado", facts(**{**MEASURED, "sacrifice": 5, "sloss": 3.0}), False),
+    ("valor 5 fora das 4 linhas", facts(**{**MEASURED, "sacrifice": 5, "sloss": None}), False),
+    ("valor 5 sem medida", facts(sacrifice=5), None),
+    ("valor 5 com profundidade menor que a pedida", facts(**{**MEASURED, "sacrifice": 5, "sdepth": 17}), None),
+    ("um só lance legal", facts(legal=1, **MEASURED), False),
+    ("um só lance legal sem medida", facts(sacrifice=5, legal=1), False),
+    ("dois lances legais", facts(legal=2, **MEASURED), True),
+    ("legais desconhecidos", facts(legal=None, **MEASURED), True),
+    ("lance de rei", facts(king=True, legal=20, **MEASURED), False),
+    ("chance antes 90,0", facts(**{**MEASURED, "before": 90.0}), True),
+    ("chance antes 90,1", facts(**{**MEASURED, "before": 90.1}), False),
+    ("chance antes 4 (abaixo do piso do brilhante) continua sacrifício", facts(**{**MEASURED, "before": 4.0}), True),
+    ("chance depois 10 continua sacrifício", facts(**{**MEASURED, "after": 10.0}), True),
 ]
 
 
 @pytest.mark.parametrize(("name", "case", "expected"), SACRIFICE_TABLE, ids=[row[0] for row in SACRIFICE_TABLE])
 def test_tabela_de_is_sacrifice(name, case, expected):
     assert is_sacrifice(case, RULES) is expected
-
-
-def test_is_sacrifice_com_os_cortes_antigos_e_fatos_desconhecidos_nao_muda():
-    old = [
-        (facts(sacrifice=5, before=90.0), True), (facts(sacrifice=5, before=99.0), True),
-        (facts(sacrifice=2), True), (facts(sacrifice=1), False), (facts(sacrifice=5, loss=2.0, best=False), False),
-        (facts(sacrifice=None), None),
-    ]
-    for case, expected in old:
-        assert is_sacrifice(case, NO_CEILING) is expected
 
 
 def test_sacrifice_allowed_so_olha_lance_forcado_rei_e_teto():
@@ -176,10 +168,6 @@ def test_cortes_trocados_mudam_a_classe_sem_reanalise():
     assert classify_move(case, ClassRules(great_margin=10.0)) == "great"
     assert classify_move(case, ClassRules(great_margin=50.0)) == "best"
     assert classify_move(facts(loss=3.0, best=False), ClassRules(excellent_loss=4.0)) == "excellent"
-    assert classify_move(facts(sacrifice=2, after=60.0), ClassRules(brilliant_min_sacrifice=2)) == "brilliant"
-    assert classify_move(facts(sacrifice=3, after=60.0), ClassRules(brilliant_min_sacrifice=4)) == "best"
-    assert classify_move(facts(sacrifice=3, before=10.0, after=60.0), ClassRules(brilliant_band=20.0)) == "best"
-    assert classify_move(facts(sacrifice=3, after=55.0), ClassRules(brilliant_min_after=60.0)) == "best"
     assert classify_move(facts(loss=12.0, best=False, opponent=15.0), ClassRules(missed_opponent_loss=20.0)) == "mistake"
     assert classify_move(facts(loss=12.0, before=55.0, best=False, opponent=15.0), ClassRules(missed_min_chance=60.0)) == "mistake"
 

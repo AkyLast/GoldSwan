@@ -359,7 +359,7 @@ def test_a_chave_muda_com_qualquer_corte_ou_com_a_versao_do_codigo(monkeypatch):
     base = rules_key(RULES)
     assert rules_key(ClassRules(excellent_loss=1.0)) != base and rules_key(ClassRules(great_margin=11.0)) != base
     with monkeypatch.context() as patch:  # cada fator sozinho, para um não esconder a falta do outro
-        patch.setattr(module, "CLASSES_CODE_VERSION", 4)
+        patch.setattr(module, "CLASSES_CODE_VERSION", 5)
         assert rules_key(RULES) != base
     with monkeypatch.context() as patch:
         patch.setattr(module, "THRESHOLDS", {"inaccuracy": 6, "mistake": 10, "blunder": 20})

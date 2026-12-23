@@ -3648,7 +3648,7 @@ as partidas já analisadas são **completadas** sem refazer a análise nem mexer
 | A classe continua **calculada na consulta** (ADR-004); no banco ficam só fatos | Mudar um corte no `.env` muda as classes na hora, sem reanálise (aceite do spec). |
 | 2ª linha por **busca restrita** (`searchmoves`: todos os lances menos o melhor), **só onde o jogador jogou o melhor lance**, e não MultiPV 2 em todas as posições | Medido (seção "Custo"): a análise completa custa **1,32 ×** a rápida, contra **2,06 ×** com MultiPV 2, e a margem medida é a mesma (média 5,2 contra 5,1 pontos). É o mesmo método da confirmação dos puzzles (`evaluate_moves`). |
 | **Não** gravar `is_only_move`; gravar `eval_second_cp/mate` | "Único lance bom" é `perda do 2º melhor ≥ corte`; com o valor do 2º lance gravado, o corte (`CLASS_GREAT_MARGIN`) muda sem reanálise. Desvio do spec (que listava `is_only_move`), a confirmar. |
-| `sacrifice_value` **gravado** (material entregue, em valor de peças, pela regra estática de trocas + conferência com a linha do motor); `is_sacrifice` (consulta) = valor ≥ 2, perda < `CLASS_EXCELLENT_LOSS`, lance não forçado, não de rei e chance antes até `CLASS_BRILLIANT_MAX_BEFORE` | Depende de tabuleiro e motor, não de um corte do `.env`; gravar o valor (e não só verdadeiro/falso) deixa o corte do `brilliant` (`CLASS_BRILLIANT_MIN_SACRIFICE`) mudar sem reanálise. Mudar a regra pede nova `analysis_version`. |
+| `sacrifice_value` **gravado** (material entregue **na peça movida**, em valor de peças, pela regra estática de trocas, sem conferência com a linha do motor); `sacrifice_loss` e `sacrifice_depth` **gravados** (perda e profundidade da busca multipv 4 dedicada ao sacrifício); `is_sacrifice` (consulta) = valor ≥ `CLASS_BRILLIANT_MIN_SACRIFICE`, lance não forçado, não de rei, chance antes até `CLASS_BRILLIANT_MAX_BEFORE` e perda medida < `CLASS_BRILLIANT_MAX_LOSS` | Depende de tabuleiro e motor, não de um corte do `.env`; gravar o valor (e não só verdadeiro/falso) deixa o corte do `brilliant` (`CLASS_BRILLIANT_MIN_SACRIFICE`) mudar sem reanálise. Mudar a regra pede nova `analysis_version`. |
 | **Completar** as partidas antigas: só as colunas novas são preenchidas; `eval_*`, `best_*`, `win_chance_loss`, `analyzed_at` e `puzzle_version` **não são tocados** | Medido: duas buscas de profundidade 12 da mesma posição, com o histórico do motor diferente, discordam do melhor lance em **30 %** das posições e mudam a classe de erro (das três antigas) em **8 %** dos lances. Refazer a análise de 857 partidas mexeria nos erros, nos puzzles e nas dicas já geradas. Completar custa ⅓ de uma análise e não mexe em nada disso. |
 | `mode=full` (padrão, `ANALYSIS_MODE`) e `mode=fast` | `fast` é a análise de hoje (versão 1: só as classes de erro); `full` é a versão 2. O usuário decide pelo custo. |
 | A análise **não usa nem alimenta** `position_evals` (decisão pedida pela etapa 8) | Teria de gravar ~2 linhas por posição de cada partida (≈ 100 mil linhas para 857 partidas) contra o teto de 200 mil, disputando o banco com a análise. Pode voltar em outra etapa. |
@@ -3665,7 +3665,7 @@ Valores de `move_class` (nove) e nomes na tela:
 | `blunder` | capivarada | perda ≥ 20 (e não é oportunidade perdida) |
 | `mistake` | erro | perda ≥ 10 |
 | `inaccuracy` | imprecisão | perda ≥ 5 |
-| `brilliant` | brilhante | perda < **`CLASS_EXCELLENT_LOSS`** (2), **e** `sacrifice_value` ≥ **`CLASS_BRILLIANT_MIN_SACRIFICE`** (3: uma peça inteira), **e** chance antes entre **`CLASS_BRILLIANT_BAND`** (5) e o **menor** entre `100 − CLASS_BRILLIANT_BAND` (95) e **`CLASS_BRILLIANT_MAX_BEFORE`** (90), **e** chance depois ≥ **`CLASS_BRILLIANT_MIN_AFTER`** (50), **e** o lance não era forçado (pelo menos **`CLASS_BRILLIANT_MIN_LEGAL`** (2) lances legais antes dele) **e** não é lance de rei |
+| `brilliant` | brilhante | `sacrifice_value` ≥ **`CLASS_BRILLIANT_MIN_SACRIFICE`** (2), **e** lance medido na busca multipv 4 a **`SACRIFICE_DEPTH`** (18) dentro das 4 linhas, com perda medida < **`CLASS_BRILLIANT_MAX_LOSS`** (3), **e** chance antes entre **`CLASS_BRILLIANT_BAND`** (5) e o **menor** entre `100 − CLASS_BRILLIANT_BAND` (95) e **`CLASS_BRILLIANT_MAX_BEFORE`** (90), **e** chance depois ≥ **`CLASS_BRILLIANT_MIN_AFTER`** (50), **e** o lance não era forçado (pelo menos **`CLASS_BRILLIANT_MIN_LEGAL`** (2) lances legais antes dele) **e** não é lance de rei. **Vale antes de todas as outras classes e não olha a perda guardada** (a medida é a da busca dedicada); lance sem medida (`sacrifice_depth` nulo ou menor que `SACRIFICE_DEPTH`) nunca é `brilliant`. O material que volta na linha do motor **não** veta
 | `great` | ótimo | perda < 2, **e** foi o melhor lance do motor (`uci == best.uci`), **e** o 2º melhor perde ≥ **`CLASS_GREAT_MARGIN`** (10) para o 1º, **e** o lance **não** é uma recaptura nem captura de dama ou torre |
 | `best` | melhor | foi o melhor lance do motor (perda 0) |
 | `excellent` | excelente | perda < 2 |
@@ -3689,11 +3689,13 @@ Precedência: **a primeira linha da tabela que valer**, de cima para baixo (a or
 |---|---|---|---|
 | `CLASS_EXCELLENT_LOSS` | 2 | 0,1 a 4,9 | perda máxima de `excellent`, `great`, `brilliant` e de `is_sacrifice`; precisa ser menor que o corte de `inaccuracy` (5) |
 | `CLASS_GREAT_MARGIN` | 10 | 1 a 100 | quanto o 2º melhor lance precisa perder para o 1º |
-| `CLASS_BRILLIANT_MIN_SACRIFICE` | 3 | 2 a 9 | material entregue mínimo do `brilliant` (3 = uma peça leve; 2 aceitaria também troca de qualidade e bispo ou cavalo por um peão) |
+| `CLASS_BRILLIANT_MIN_SACRIFICE` | 2 | 2 a 9 | material mínimo entregue **na peça movida** para `brilliant` e `is_sacrifice` (2 = bispo ou cavalo por um peão, ou mais) |
 | `CLASS_BRILLIANT_BAND` | 5 | 0 a 49 | "posição não decidida": chance antes entre `BAND` e `100 − BAND` (e ainda abaixo de `MAX_BEFORE`) |
 | `CLASS_BRILLIANT_MAX_BEFORE` | 90 | 50 a 100 | teto adicional de "já ganho": `brilliant` e `is_sacrifice` só com chance antes de até este valor; para o `brilliant` vale o menor entre este e `100 − BAND` (antes só valia `100 − BAND`, 95); `is_sacrifice` nunca teve teto por `BAND` |
 | `CLASS_BRILLIANT_MIN_LEGAL` | 2 | 1 a 10 | lance com menos lances legais que isto antes dele (forçado) não é `brilliant` nem `is_sacrifice`; 1 desliga a regra |
 | `CLASS_BRILLIANT_MIN_AFTER` | 50 | 0 a 100 | chance mínima depois do sacrifício |
+| `CLASS_BRILLIANT_MAX_LOSS` | 3 | 0,1 a 10 | perda máxima, **medida na busca dedicada ao sacrifício**, para o lance ser `brilliant` e `is_sacrifice` |
+| `SACRIFICE_DEPTH` | 18 | 12 a 24 | profundidade da busca multipv 4 que mede o sacrifício e a mínima que `sacrifice_depth` precisa ter; **18 e 3 são um par provado** (o 12 e o 5 são um plano B de custo); mudar um sem o outro não foi provado |
 | `CLASS_MISSED_OPPONENT_LOSS` | 10 | 1 a 100 | perda do lance do adversário que cria a oportunidade |
 | `CLASS_MISSED_MIN_CHANCE` | 50 | 0 a 100 | chance mínima de quem joga antes do lance |
 
@@ -3703,7 +3705,7 @@ dependem deles. O front não fixa nenhum número: lê `thresholds` e `class_rule
 ## Sacrifício (`moves.sacrifice_value`)
 
 Regra **conservadora**: falso "brilhante" incomoda mais que "brilhante" que não apareceu. Calculada na análise com python-chess, antes de
-virar `brilliant` ainda passa pelos cortes de chance acima.
+virar `brilliant` ainda passa pelos cortes de chance acima. **Desde a etapa 5 a conferência com a linha do motor (recuperação do material) foi retirada e substituída pela medida a `SACRIFICE_DEPTH`** (passos 6 a 8); as medições históricas abaixo (62 lances, 8 que recuperavam o material) são da regra antiga.
 
 1. **Fora da regra:** promoção, roque, lance que dá mate ou afogamento.
 2. **Valores:** peão 1, cavalo 3, bispo 3, torre 5, dama 9. O rei só captura se não restar atacante do outro lado.
@@ -3712,13 +3714,9 @@ virar `brilliant` ainda passa pelos cortes de chance acima.
    O lance **ganho** (`ganho` = valor do que ele captura; 1 numa captura en passant) é descontado.
 4. **Assimetria conservadora:** o adversário só usa **peças que podem capturar de fato** (a primeira captura tem de ser um lance legal, então xeque e cravada contam; nas trocas seguintes as peças cravadas dele ficam de fora); quem joga usa **todas** as suas peças para recapturar.
 5. **Já pendurado antes não conta:** `risco` calculado também **antes** do lance (sem olhar legalidade, para contar mais); só vale se o risco depois for **maior** que o de antes.
-6. **É sacrifício estático** quando `risco − ganho ≥ 2` (bispo ou cavalo por um peão, torre por um cavalo, peça de graça). Trocas iguais, peão por peão e "dois peões pela peça" ficam de fora. Esse `risco − ganho` é o **valor do sacrifício** (`sacrifice_value`).
-7. **Conferência com o motor** (só nos lances que passaram no passo 6, ≈ 2,6 % deles): a linha principal do motor **depois** do lance
-   (profundidade 12, a mesma da análise). Soma-se o material (peças, sem reis) de quem jogou ao fim de cada um dos **6 meios-lances** seguintes
-   (só depois das respostas de quem jogou: 2, 4 e 6). Se em algum ponto o saldo volta a **−1 ou mais** em relação ao de antes do lance, o material foi
-   **recuperado** e **não é sacrifício** (é combinação). A linha acabando em mate de quem jogou conta como sacrifício. Linha com menos de 6 meios-lances sem mate:
-   não conclui, **não é sacrifício**.
-8. **O que é gravado:** `sacrifice_value` = o valor do passo 6 quando o lance passou nos passos 6 e 7; **0** em qualquer outro caso (versão 2); `NULL` na versão 1. `is_sacrifice` (na API, calculado na consulta) é `sacrifice_value ≥ 2` **e** `win_chance_loss < CLASS_EXCELLENT_LOSS` **e** o lance não era forçado, não é de rei e a chance antes era de até `CLASS_BRILLIANT_MAX_BEFORE` (90): o campo gravado diz o material entregue, mas só é "sacrifício" quando o motor aprova o lance (a regra estática sozinha marcava capivaradas, como deixar uma peça de graça). A classe `brilliant` pede ainda `sacrifice_value ≥ CLASS_BRILLIANT_MIN_SACRIFICE` (padrão 3): troca de qualidade e presente grego (valor 2) ficam como `great`/`best` por padrão.
+6. **É sacrifício estático** quando, depois do lance, o ganho de quem captura **na casa de destino da peça movida** (troca estática até o fim) menos o que o lance capturou é ≥ 2 **e** o maior risco de qualquer peça própria subiu em relação ao de antes (bispo ou cavalo por um peão, torre por um cavalo, peça de graça). Trocas iguais, peão por peão, "dois peões pela peça" e a peça que só fica exposta porque outra saiu da frente (descoberta) ficam de fora. Esse valor é o `sacrifice_value`.
+7. **Medida (só nos candidatos):** o lance com `sacrifice_value ≥ CLASS_BRILLIANT_MIN_SACRIFICE`, pelo menos 2 lances legais antes, que não é de rei, com chance antes entre o piso e o teto e chance depois ≥ 50 (todas as chances guardadas) ganha **uma** busca multipv 4 na posição antes dele, a `SACRIFICE_DEPTH`, com o hash limpo. A perda do lance é medida nessa mesma busca (a do lance menos a da primeira linha, do ponto de vista de quem jogou; o mate tem tratamento próprio): `sacrifice_loss`. O lance fora das 4 linhas grava `sacrifice_loss` nulo; `sacrifice_depth` é a profundidade que a busca **alcançou** (menor que a pedida vale como "não medido"). O material que volta na linha do motor não veta.
+8. **O que é gravado:** `sacrifice_value` = o valor do passo 6 (0 quando não é sacrifício), `sacrifice_loss` e `sacrifice_depth` do passo 7 (nulos quando o lance não foi candidato, na versão 1 e nas partidas na versão 2, até serem recalculadas). `is_sacrifice` (na API, calculado na consulta) é verdadeiro com valor ≥ `CLASS_BRILLIANT_MIN_SACRIFICE`, o lance não forçado, não de rei, chance antes de até `CLASS_BRILLIANT_MAX_BEFORE` e perda medida < `CLASS_BRILLIANT_MAX_LOSS`; **nulo** quando o valor chega ao piso e o lance não foi medido. O lance promovido a `brilliant` devolve em `win_chance_loss` a perda medida e `classification` nula, para o front não o marcar como erro; SQL, precisão e puzzles seguem na perda guardada.
 
 Posições fixas para os testes (FEN antes do lance; `S` = regra estática, resultado esperado; todas conferidas com o protótipo e com o Stockfish 16 desta máquina):
 
@@ -3755,7 +3753,7 @@ Nenhum brilhante verdadeiro apareceu nessa amostra (partidas de motor fraco); o 
 
 | Tabela | Coluna | Tipo | Significado |
 |---|---|---|---|
-| `game_analyses` | `analysis_version` | inteiro, **obrigatório**, padrão **1** | `1` = análise rápida (só as classes de erro; é o que existe hoje); `2` = completa (as colunas abaixo preenchidas) |
+| `game_analyses` | `analysis_version` | inteiro, **obrigatório**, padrão **1** | `1` = análise rápida (só as classes de erro; é o que existe hoje); `2` = completa (as colunas abaixo preenchidas, sacrifício pela regra antiga); `3` = completa com o sacrifício medido (`sacrifice_loss` e `sacrifice_depth`) |
 | `moves` | `eval_second_cp` | inteiro, nulo | avaliação do **2º melhor lance** da posição antes do lance (o melhor entre todos menos o melhor), **ponto de vista das brancas** (como `eval_before_cp`) |
 | `moves` | `eval_second_mate` | inteiro, nulo | idem, em mate (nunca junto com `eval_second_cp`: quem grava garante; **sem `CHECK`** no banco, porque um `CHECK` obriga o SQLite a recriar `moves` e apagaria seus gatilhos) |
 | `moves` | `sacrifice_value` | inteiro, nulo | material entregue (0 se não foi sacrifício) na versão 2; `NULL` na versão 1 |
@@ -3817,7 +3815,7 @@ O botão **"Reanalisar com a classificação completa"** do front chama `POST /a
 
 - Candidatas: partidas `done` com `analysis_version` **1**, da mais recente para a mais antiga (mesma ordem da fila). Cada partida é gravada **em uma transação**: as colunas novas, `analysis_version = 2`; **nada mais é escrito**.
 - O trabalho por partida: lê as avaliações **já gravadas**; para os lances em que o jogador jogou o melhor lance (`uci == best_uci`), uma busca restrita aos outros lances na profundidade `ANALYSIS_DEPTH`;
-  a regra de sacrifício (estática e conferência com o motor) em todos os lances.
+  a regra estática de sacrifício em todos os lances e, nos candidatos, a medida a `SACRIFICE_DEPTH`.
 - **Retomável:** parar (`POST /api/analysis/stop`), fechar o app ou cair não perde nada; a próxima chamada pega as que ainda estão na versão 1. Partida interrompida no meio é descartada, como na análise.
 - **Sem apagar nada até concluir** (e nem depois): as colunas antigas nunca são reescritas. **Falha** (motor caiu, PGN ilegível): conta em `games_failed`, **a partida continua como estava** (versão 1, análise `done`; ao contrário da análise nova, não vira `failed`) e entra de novo na próxima chamada.
 - Se a partida for **analisada de novo** enquanto o motor trabalha nela (`POST /api/games/{id}/analysis` com `failed`), o resultado do complemento é descartado (compara `analyzed_at`, como a geração de puzzles).
@@ -3863,7 +3861,7 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 
 | Campo novo | Significado |
 |---|---|
-| `analysis_version` | `1` ou `2` (ver acima); `null` se a partida não está `done` |
+| `analysis_version` | `1`, `2` ou `3` (ver acima); `null` se a partida não está `done` |
 | `reanalysis` | `null`, `"queued"` ou `"analyzing"`: a partida **já `done`** está na fila de complemento (ou em um motor). Enquanto isso `analysis_status` continua `done` e os lances continuam com as avaliações atuais |
 | `accuracy` | `{ "user", "opponent" }` (cada um número ou `null`); `null` se a análise não é `done`. No **detalhe** (`GET /api/games/{id}`) vem desde a etapa 9, calculado na hora. A **lista** (`GET /api/games`) não tinha este campo na etapa 9; ganhou na etapa 10.1 (valor guardado, o mesmo número) |
 
@@ -3881,12 +3879,14 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
     "excellent_loss": 2.0,
     "great_margin": 10.0,
     "brilliant_band": 5.0,
-    "brilliant_min_sacrifice": 3,
+    "brilliant_min_sacrifice": 2,
     "brilliant_min_after": 50.0,
     "missed_opponent_loss": 10.0,
     "missed_min_chance": 50.0,
     "brilliant_min_legal": 2,
-    "brilliant_max_before": 90.0
+    "brilliant_max_before": 90.0,
+    "brilliant_max_loss": 3.0,
+    "sacrifice_depth": 18
   },
   "review": {
     "available": true,
@@ -3909,6 +3909,8 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
       "move_class": "great",
       "is_sacrifice": false,
       "sacrifice_value": 0,
+      "sacrifice_loss": null,
+      "sacrifice_depth": null,
       "eval_second": { "cp": -310, "mate": null },
       "second_margin": 41.3,
       "only_move": true
@@ -3921,6 +3923,8 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
       "move_class": "missed_opportunity",
       "is_sacrifice": false,
       "sacrifice_value": 0,
+      "sacrifice_loss": null,
+      "sacrifice_depth": null,
       "eval_second": null,
       "second_margin": null,
       "only_move": null
@@ -3934,11 +3938,13 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 | Campo | Significado |
 |---|---|
 | `class_rules` | os cortes **de agora** (do `.env`) e `order`, a ordem das legendas do melhor para o pior. O front não fixa número nem ordem. `thresholds` continua com as três chaves de sempre |
-| `review.available` | `true` quando `analysis_version` é 2. Falso: `counts` é `null` e todos os `move_class` são `null` (o front usa `classification`, como hoje) |
+| `review.available` | `true` quando `analysis_version` é 2 ou mais. Falso: `counts` é `null` e todos os `move_class` são `null` (o front usa `classification`, como hoje) |
 | `review.counts` | lances de cada lado por `move_class`, **sempre com as nove chaves** (zero quando não há); a soma de cada lado é o número de lances dele |
 | `move_class` | uma das nove classes; `null` sem análise `done` **ou** com a versão 1 |
-| `is_sacrifice` | verdadeiro quando `sacrifice_value ≥ 2` **e** `win_chance_loss < class_rules.excellent_loss` **e** o lance não era forçado (`class_rules.brilliant_min_legal`), não é lance de rei e a chance antes era de até `class_rules.brilliant_max_before`: material entregue **que o motor ainda aprova**. Uma peça deixada de graça num lance que perde chance de vitória (capivarada, erro) **não** é sacrifício; `null` na versão 1 |
-| `sacrifice_value` | **material entregue** pelo lance, em valor de peças (0 quando a regra não achou entrega ou o motor recuperou o material), **sem olhar se o lance foi bom**; `null` na versão 1. Para a frase "um sacrifício", use `is_sacrifice`, não este campo |
+| `is_sacrifice` | verdadeiro quando `sacrifice_value ≥ class_rules.brilliant_min_sacrifice` **e** o lance não era forçado (`class_rules.brilliant_min_legal`), não é lance de rei, a chance antes era de até `class_rules.brilliant_max_before` **e** a perda medida (`sacrifice_loss`) é menor que `class_rules.brilliant_max_loss`: material entregue **que o motor ainda aprova**. Uma peça deixada de graça num lance que perde chance de vitória **não** é sacrifício. `null` na versão 1 e **também** quando o valor chega ao piso e o lance não foi medido (`sacrifice_depth` nulo ou menor que `class_rules.sacrifice_depth`) |
+| `sacrifice_value` | **material entregue na peça movida**, em valor de peças (0 quando a regra não achou entrega; o material que volta na linha do motor **não** zera mais), **sem olhar se o lance foi bom**; `null` na versão 1. Para a frase "um sacrifício", use `is_sacrifice`, não este campo |
+| `sacrifice_loss` | perda de chance de vitória do lance **medida na busca multipv 4 dedicada ao sacrifício** (uma casa); `null` quando o lance não foi candidato, ficou fora das 4 linhas ou a partida ainda não foi medida. No lance `brilliant`, `win_chance_loss` devolve este valor e `classification` é `null` |
+| `sacrifice_depth` | profundidade que essa busca alcançou; `null` quando não houve medida |
 | `eval_second` | `{ cp, mate }` do 2º melhor lance, pontos de vista das **brancas**; `null` quando o jogador não jogou o melhor lance, o lance era forçado ou a versão é 1 |
 | `second_margin` | quanto o 2º melhor lance perde para o melhor, em pontos de chance **de quem jogou** (nunca negativo, uma casa); `null` quando `eval_second` é `null` |
 | `only_move` | `second_margin ≥ class_rules.great_margin` (verdadeiro/falso); `null` quando não há `second_margin`. **Pode ser verdadeiro sem ser `great`** (recaptura, captura de dama ou torre) |
@@ -4123,7 +4129,7 @@ Fora desta etapa (planejados na 16): relógio por lance (B05), comparação com 
 | Critério (spec) | Como |
 |---|---|
 | Posição de teste classifica com a classe esperada, inclusive brilhante e ótimo | **Tabela de casos numéricos** da função pura `classify_move` (perda, chances, `best?`, 2º lance, `is_sacrifice`, lance e recaptura, perda do adversário) → classe. Um caso por linha da tabela de classes e por exceção: capivarada depois de erro do adversário continua capivarada; `missed_opportunity` com chance antes 49 (não) e 50 (sim); `brilliant` com chance antes 4,9, 5,0, 90,0 e 90,1 e depois 49 e 50, um só lance legal e lance de rei; `great` com margem 9,9 e 10, recaptura, captura de dama, lance único; `best` com perda 0; `excellent` 1,9 e 2,0; `good` 4,9; cada borda dos cortes |
-| Sacrifício | As 14 posições da tabela acima (regra estática), as 3 linhas do motor (conferência, com a linha gravada no teste, sem motor) e, com o Stockfish real (teste marcado como de motor real), o Réti `d3d8`: `sacrifice_value` ≥ 2 e `great`. Uma posição **brilhante** de motor real vem da primeira amostra das 857 partidas (ver "Dúvidas") |
+| Sacrifício | As 14 posições da tabela acima (regra estática), a entrega só da peça movida em posições à mão (a conferência com a linha do motor foi retirada na etapa 5) e, com o Stockfish real (teste marcado como de motor real), o Réti `d3d8`: `sacrifice_value` ≥ 2. Uma posição **brilhante** de motor real vem da primeira amostra das 857 partidas (ver "Dúvidas") |
 | Mudar um corte no `.env` muda as classes sem reanálise | Mesma partida gravada, duas `Settings` com `CLASS_GREAT_MARGIN` 10 e 50: `GET /api/games/{id}` muda `move_class` e `review.counts`; o banco não é tocado |
 | Compatibilidade | Teste de contrato: a resposta nova contém **todos** os campos antigos com os mesmos valores, para partida da versão 1, da 2 e sem análise |
 | Completar | Motor falso: só as colunas novas mudam (`eval_*`, `best_*`, `win_chance_loss`, `analyzed_at`, `puzzle_version` iguais antes e depois); a partida continua `done` e `reanalysis` passa por `queued` e `analyzing`; parar e retomar; falha de motor deixa a versão 1 e a análise `done`; partida analisada de novo no meio descarta o resultado; `409` com execução em andamento; sem pendência o `202` já `completed` |
@@ -4148,7 +4154,7 @@ Relógio, comparação com o histórico e táticas no tabuleiro (etapa 16); "Exp
 4. **`great` sem recaptura e sem captura de dama ou torre** (35 % + 21 % dos "ótimos" do spec eram jogadas óbvias). Desvio do spec.
 5. **`brilliant` exige chance depois ≥ 50**, além de "não decidida" e "não termina perdida" (conservador: um sacrifício que deixa a posição pior que igual não é brilhante).
 6. **`missed_opportunity`**: substitui imprecisão, erro e, desde a CL-1b, também a capivarada; exige que o adversário tenha perdido ≥ 10 e que você estivesse com ≥ 50 antes do lance. Decisão do Orquestrador: incluir.
-7. **Respondida pelo dono:** `is_sacrifice` continua a partir de saldo −2 (grava o fato), mas `brilliant` exige saldo ≥ 3 (uma peça inteira), por `CLASS_BRILLIANT_MIN_SACRIFICE`; troca de qualidade e presente grego ficam `great`/`best` por enquanto.
+7. **Respondida pelo dono (substituída):** o piso do `brilliant` passou de 3 para 2 (`CLASS_BRILLIANT_MIN_SACRIFICE`) e o sacrifício passou a ser medido na mesma busca (etapa 5 do plano do sacrifício).
 
 **Riscos:**
 
@@ -4189,7 +4195,7 @@ Sensibilidade (mesmas partidas, sem reanalisar): `CLASS_GREAT_MARGIN` 7 dá 4,9 
 Notas de implementação:
 
 - Duas filas de estado: `queue_states()` só tem as partidas de **análise nova**; `completion_states()` tem as que estão sendo **completadas**. É a segunda que alimenta `game.reanalysis`, por isso a partida continua `done` e com os lances durante o complemento.
-- `complete_game` grava numa transação só (`analysis_version = 2` condicionado a `analyzed_at` igual ao lido e a versão 1, depois as colunas novas por `(game_id, ply)`); `eval_*`, `best_*`, `win_chance_loss`, `analyzed_at` e `puzzle_version` nunca são tocados e a geração de puzzles não é avisada.
+- `complete_game` grava numa transação só (`analysis_version = 3` condicionado a `analyzed_at` igual ao lido e a versão 1, depois as colunas novas por `(game_id, ply)`, inclusive `sacrifice_loss` e `sacrifice_depth`); `eval_*`, `best_*`, `win_chance_loss`, `analyzed_at` e `puzzle_version` nunca são tocados e a geração de puzzles não é avisada.
 - A regra de sacrifício separa a decisão pelos saldos (`recovered_from_trace`, sobre uma lista de inteiros) do rastreio da linha (`material_trace`).
 - `scripts/medir_classificacao.py --db <cópia> --games N` refaz a medição de custo (usa `PYTHONPATH=.`).
 

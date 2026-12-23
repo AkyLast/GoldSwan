@@ -7,17 +7,20 @@ jogou o melhor lance, uma busca restrita aos outros lances, e a conferência de 
 
 import io
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import chess
 import chess.pgn
 
 from app.db.models import Move
-from app.services.classificador import Evaluation, game_phase, win_chance_loss
-from app.services.sacrificio import MIN_SACRIFICE, material_recovered, static_sacrifice_value
-from app.services.stockfish import ChessEngine, PositionResult
+from app.services.classes import ClassRules, MoveFacts, is_sacrifice_candidate
+from app.services.classificador import Evaluation, game_phase, win_chance, win_chance_loss
+from app.services.sacrificio import moved_piece_sacrifice
+from app.services.stockfish import ChessEngine, LineResult, PositionResult
 
 MODES = ("full", "fast")
+CURRENT_ANALYSIS_VERSION = 3
+SACRIFICE_LINES = 4
 
 
 class InvalidGame(Exception):
@@ -71,6 +74,8 @@ class MoveExtras:
 
     second: Evaluation | None
     sacrifice_value: int
+    sacrifice_loss: float | None = None
+    sacrifice_depth: int | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +85,8 @@ class KnownMove:
     ply: int
     uci: str
     best_uci: str | None
+    eval_before: Evaluation | None = None
+    eval_after: Evaluation | None = None
 
 
 def second_best(board: chess.Board, best: chess.Move | None, move: chess.Move, engine: ChessEngine, depth: int) -> Evaluation | None:
@@ -96,34 +103,53 @@ def second_best(board: chess.Board, best: chess.Move | None, move: chess.Move, e
     return result.evaluation if result else None
 
 
-def sacrifice_value(board: chess.Board, move: chess.Move, engine: ChessEngine) -> int:
-    """Material entregue pelo lance, ou 0. A regra estática manda; a linha do motor desfaz a combinação."""
-    value = static_sacrifice_value(board, move)
-    if value < MIN_SACRIFICE:
-        return 0
-    after = board.copy(stack=True)
-    after.push(move)
-    lines = engine.evaluate_lines(after, 1)
-    if not lines or material_recovered(board, move, lines[0].pv):
-        return 0
-    return value
+def measured_loss(lines: list[LineResult], move: chess.Move, mover: str) -> tuple[float | None, int | None]:
+    depths = [line.depth for line in lines if line.depth is not None]
+    depth = min(depths) if depths else None
+    for line in lines:
+        if line.pv[0] == move:
+            return win_chance_loss(lines[0].evaluation, line.evaluation, mover, played_best=line is lines[0]), depth
+    return None, depth
+
+
+def measure_sacrifice(
+    board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation,
+    engine: ChessEngine, rules: ClassRules,
+) -> tuple[float | None, int | None]:
+    mover = "white" if board.turn == chess.WHITE else "black"
+    facts = MoveFacts(
+        loss=0.0,
+        chance_before=win_chance(before, mover),
+        chance_after=win_chance(after, mover),
+        played_best=False,
+        sacrifice_value=value,
+        legal_moves=board.legal_moves.count(),
+        king_move=board.piece_type_at(move.from_square) == chess.KING,
+    )
+    if not is_sacrifice_candidate(facts, rules):
+        return None, None
+    engine.new_game()
+    lines = engine.evaluate_lines_at(board, SACRIFICE_LINES, rules.sacrifice_depth)
+    return measured_loss(lines, move, mover) if lines else (None, None)
 
 
 def extras_for(
     board: chess.Board, move: chess.Move, best: chess.Move | None, engine: ChessEngine, depth: int
 ) -> MoveExtras:
-    return MoveExtras(second_best(board, best, move, engine, depth), sacrifice_value(board, move, engine))
+    return MoveExtras(second_best(board, best, move, engine, depth), moved_piece_sacrifice(board, move))
 
 
 def apply_extras(row: Move, extras: MoveExtras) -> None:
     row.eval_second_cp = extras.second.cp if extras.second else None
     row.eval_second_mate = extras.second.mate if extras.second else None
     row.sacrifice_value = extras.sacrifice_value
+    row.sacrifice_loss = extras.sacrifice_loss
+    row.sacrifice_depth = extras.sacrifice_depth
 
 
 def complete_game(
     pgn: str, known: list[KnownMove], engine: ChessEngine, depth: int, should_stop: Callable[[], bool],
-    on_progress: Callable[[int, int], None] | None = None,
+    on_progress: Callable[[int, int], None] | None = None, rules: ClassRules = ClassRules(),
 ) -> dict[int, MoveExtras]:
     """O que falta de uma partida já analisada: por lance, a 2ª linha e o sacrifício. Não refaz a análise."""
     board, moves, readable = read_pgn(pgn)
@@ -139,7 +165,13 @@ def complete_game(
         if move.uci() != saved.uci:
             raise InvalidGame("PGN diferente dos lances gravados")
         best = chess.Move.from_uci(saved.best_uci) if saved.best_uci else None
-        result[saved.ply] = extras_for(board, move, best, engine, depth)
+        extras = extras_for(board, move, best, engine, depth)
+        if extras.sacrifice_value and saved.eval_before and saved.eval_after:
+            loss, reached = measure_sacrifice(
+                board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, engine, rules
+            )
+            extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
+        result[saved.ply] = extras
         board.push(move)
         if on_progress:
             on_progress(done, len(moves))
@@ -149,6 +181,7 @@ def complete_game(
 def analyze_game(
     game_id: int, pgn: str, engine: ChessEngine, should_stop: Callable[[], bool],
     mode: str = "fast", depth: int = 12, on_progress: Callable[[int, int], None] | None = None,
+    rules: ClassRules = ClassRules(),
 ) -> list[Move]:
     """Avalia cada posição uma vez: o "depois" de um lance é o "antes" do seguinte."""
     board, moves, readable = read_pgn(pgn)
@@ -184,9 +217,15 @@ def analyze_game(
             best_san=board.san(before.best_move) if before.best_move else None,
         )
         extras = extras_for(board, move, before.best_move, engine, depth) if mode == "full" else None
+        board_before = board.copy() if extras is not None and extras.sacrifice_value else None
         board.push(move)
         after = evaluate()
         if extras is not None:
+            if board_before is not None:
+                loss, reached = measure_sacrifice(
+                    board_before, move, extras.sacrifice_value, before.evaluation, after.evaluation, engine, rules
+                )
+                extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
             apply_extras(row, extras)
 
         row.eval_before_cp, row.eval_before_mate = before.evaluation.cp, before.evaluation.mate

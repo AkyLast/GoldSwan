@@ -420,6 +420,8 @@ class GameMove(BaseModel):
     move_class: MoveClass | None = None
     is_sacrifice: bool | None = None
     sacrifice_value: int | None = None
+    sacrifice_loss: float | None = None
+    sacrifice_depth: int | None = None
     eval_second: EvaluationOut | None = None
     second_margin: float | None = None
     only_move: bool | None = None
@@ -440,6 +442,8 @@ class ClassRulesOut(BaseModel):
     missed_min_chance: float
     brilliant_min_legal: int
     brilliant_max_before: float
+    brilliant_max_loss: float
+    sacrifice_depth: int
 
 
 class ReviewCounts(BaseModel):

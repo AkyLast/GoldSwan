@@ -381,6 +381,8 @@ def add_review(
         item.second_margin = round(margin, 1)
         item.only_move = margin >= rules.great_margin
     item.sacrifice_value = row.sacrifice_value
+    item.sacrifice_loss = None if row.sacrifice_loss is None else round(row.sacrifice_loss, 1)
+    item.sacrifice_depth = row.sacrifice_depth
     facts = MoveFacts(
         loss=row.win_chance_loss,
         chance_before=win_chance(before, row.color),
@@ -392,9 +394,14 @@ def add_review(
         opponent_loss=opponent_loss,
         legal_moves=legal_moves,
         king_move=king_move,
+        sacrifice_loss=row.sacrifice_loss,
+        sacrifice_depth=row.sacrifice_depth,
     )
     item.is_sacrifice = is_sacrifice(facts, rules)
     item.move_class = classify_move(facts, rules)
+    if item.move_class == "brilliant":
+        item.win_chance_loss = item.sacrifice_loss
+        item.classification = None
 
 
 def add_evaluation(item: GameMove, row: Move) -> None:
