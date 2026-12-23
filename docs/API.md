@@ -3760,6 +3760,12 @@ Nenhum brilhante verdadeiro apareceu nessa amostra (partidas de motor fraco); o 
 | `moves` | `eval_second_mate` | inteiro, nulo | idem, em mate (nunca junto com `eval_second_cp`: quem grava garante; **sem `CHECK`** no banco, porque um `CHECK` obriga o SQLite a recriar `moves` e apagaria seus gatilhos) |
 | `moves` | `sacrifice_value` | inteiro, nulo | material entregue (0 se não foi sacrifício) na versão 2; `NULL` na versão 1 |
 
+- `eval_second_*` só é preenchida quando o jogador **jogou o melhor lance** e a posição tem ao menos dois lances legais; nos outros lances fica `NULL` (não é preciso).
+- `down_revision = "0006"`. A migração só acrescenta colunas (com `server_default` 1 em `analysis_version`), não escreve linhas novas e não toca em nada existente.
+  A migração é só `ADD COLUMN` (nunca recria `moves` nem `game_analyses`: índices e gatilhos ficam). O downgrade é `DROP COLUMN` (SQLite 3.35 ou mais novo, também sem recriar). Teste: banco da `0006` com dados e gatilhos simulados em `moves` e `game_analyses` (as linhas ficam intactas, na versão 1, e os gatilhos sobrevivem ao upgrade e ao downgrade).
+- **Fica de fora de propósito:** `puzzle_version` e `analyzed_at` (completar não refaz puzzles), `position_evals` (a análise não o usa), qualquer tabela nova.
+- `python -m app.reclassificar` continua igual (recalcula `phase` e `win_chance_loss` das avaliações gravadas e ignora as colunas novas).
+
 ### Migração `0014` (medida do sacrifício, sem mudança visível)
 
 | Tabela | Coluna | Tipo | Significado |
@@ -3769,12 +3775,6 @@ Nenhum brilhante verdadeiro apareceu nessa amostra (partidas de motor fraco); o 
 
 - `down_revision = "0013"`. Só `ADD COLUMN` (nunca recria `moves`); o downgrade é `DROP COLUMN`. Nenhuma análise preenche as colunas nesta etapa, nenhuma rota as devolve e `CLASSES_CODE_VERSION` não muda.
 - No motor, `evaluate_lines_at(board, count, depth)` faz a busca multipv numa profundidade própria e `LineResult.depth` traz a que a busca alcançou. `moved_piece_sacrifice` (em `services/sacrificio.py`) calcula a entrega da peça movida; ainda não tem chamador.
-
-- `eval_second_*` só é preenchida quando o jogador **jogou o melhor lance** e a posição tem ao menos dois lances legais; nos outros lances fica `NULL` (não é preciso).
-- `down_revision = "0006"`. A migração só acrescenta colunas (com `server_default` 1 em `analysis_version`), não escreve linhas novas e não toca em nada existente.
-  A migração é só `ADD COLUMN` (nunca recria `moves` nem `game_analyses`: índices e gatilhos ficam). O downgrade é `DROP COLUMN` (SQLite 3.35 ou mais novo, também sem recriar). Teste: banco da `0006` com dados e gatilhos simulados em `moves` e `game_analyses` (as linhas ficam intactas, na versão 1, e os gatilhos sobrevivem ao upgrade e ao downgrade).
-- **Fica de fora de propósito:** `puzzle_version` e `analyzed_at` (completar não refaz puzzles), `position_evals` (a análise não o usa), qualquer tabela nova.
-- `python -m app.reclassificar` continua igual (recalcula `phase` e `win_chance_loss` das avaliações gravadas e ignora as colunas novas).
 
 ## Modos de análise e custo
 
