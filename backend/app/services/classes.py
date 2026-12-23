@@ -56,14 +56,14 @@ class MoveFacts:
 
 
 def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
-    """A primeira regra que valer, na ordem: capivarada, oportunidade perdida, erro, imprecisão, brilhante, ótimo, melhor, excelente, bom."""
+    """A primeira regra que valer, na ordem: oportunidade perdida, capivarada, erro, imprecisão, brilhante, ótimo, melhor, excelente, bom."""
     loss = facts.loss
-    if loss >= THRESHOLDS["blunder"]:
-        return "blunder"
     if loss >= THRESHOLDS["inaccuracy"]:
         gave_chance = facts.opponent_loss is not None and facts.opponent_loss >= rules.missed_opponent_loss
         if gave_chance and facts.chance_before >= rules.missed_min_chance:
             return "missed_opportunity"
+        if loss >= THRESHOLDS["blunder"]:
+            return "blunder"
         return "mistake" if loss >= THRESHOLDS["mistake"] else "inaccuracy"
     if loss < rules.excellent_loss:
         if is_brilliant(facts, rules):

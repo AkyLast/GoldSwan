@@ -51,7 +51,10 @@ TABLE = [
     ("oportunidade perdida com imprecisão", facts(loss=5.0, before=70.0, best=False, opponent=30.0), "missed_opportunity"),
     ("adversário perdeu 9,9: continua erro", facts(loss=12.0, before=60.0, best=False, opponent=9.9), "mistake"),
     ("eu estava com 49,9: continua erro", facts(loss=12.0, before=49.9, best=False, opponent=30.0), "mistake"),
-    ("capivarada depois de erro do adversário continua capivarada", facts(loss=25.0, before=80.0, best=False, opponent=40.0), "blunder"),
+    ("capivarada depois de erro do adversário vira oportunidade perdida", facts(loss=25.0, before=80.0, best=False, opponent=40.0), "missed_opportunity"),
+    ("capivarada depois de erro do adversário, mas com chance antes 49,9, continua capivarada", facts(loss=25.0, before=49.9, best=False, opponent=40.0), "blunder"),
+    ("capivarada depois de lance do adversário que perdeu 9,9 continua capivarada", facts(loss=25.0, before=80.0, best=False, opponent=9.9), "blunder"),
+    ("capivarada sem lance anterior continua capivarada", facts(loss=25.0, before=80.0, best=False, opponent=None), "blunder"),
     ("sem lance anterior não há oportunidade", facts(loss=12.0, before=80.0, best=False, opponent=None), "mistake"),
     ("brilhante", facts(sacrifice=3, before=50.0, after=60.0), "brilliant"),
     ("brilhante: chance antes 5", facts(sacrifice=3, before=5.0, after=60.0), "brilliant"),
@@ -230,3 +233,54 @@ def test_contagem_tem_sempre_as_nove_chaves():
     assert list(counts) == list(CLASS_ORDER)
     assert counts["best"] == 2 and counts["blunder"] == 1 and sum(counts.values()) == 3
     assert sum(count_classes([]).values()) == 0
+
+
+CL1B_LOSSES = (4.9, 5.0, 19.9, 20.0, 20.1)
+CL1B_OPPONENT = (None, 9.9, 10.0, 40.0)
+CL1B_BEFORE = (49.9, 50.0, 80.0)
+
+
+def before_the_missed_opportunity_came_first(case, rules):
+    if case.loss >= 20.0:
+        return "blunder"
+    if case.loss >= 5.0:
+        gave = case.opponent_loss is not None and case.opponent_loss >= rules.missed_opponent_loss
+        if gave and case.chance_before >= rules.missed_min_chance:
+            return "missed_opportunity"
+        return "mistake" if case.loss >= 10.0 else "inaccuracy"
+    return "good"
+
+
+@pytest.mark.parametrize("loss", CL1B_LOSSES)
+@pytest.mark.parametrize("opponent", CL1B_OPPONENT)
+@pytest.mark.parametrize("before", CL1B_BEFORE)
+def test_so_a_capivarada_depois_de_erro_do_adversario_muda_para_oportunidade_perdida(loss, opponent, before):
+    case = facts(loss=loss, before=before, best=False, opponent=opponent)
+    old = before_the_missed_opportunity_came_first(case, RULES)
+    now = classify_move(case, RULES)
+    if loss >= 20.0 and opponent is not None and opponent >= 10.0 and before >= 50.0:
+        assert (old, now) == ("blunder", "missed_opportunity")
+    else:
+        assert now == old
+
+
+MISSED_AFTER_BLUNDER = [
+    ("capivarada 21,5 depois de erro de 16,5 com chance 74", facts(loss=21.5, before=74.0, best=False, opponent=16.5), "missed_opportunity"),
+    ("capivarada 23 depois de erro de 12 com chance 51", facts(loss=23.0, before=51.0, best=False, opponent=12.0), "missed_opportunity"),
+    ("erro 19,9 depois de erro de 11 com chance 49 fica erro (abaixo de 50)", facts(loss=19.9, before=49.0, best=False, opponent=11.0), "mistake"),
+    ("imprecisão 9,9 depois de erro de 15,5 com chance 45 fica imprecisão (abaixo de 50)", facts(loss=9.9, before=45.0, best=False, opponent=15.5), "inaccuracy"),
+    ("mate escapado: erro 10,5 com chance 100 e rival que perdeu só 3 continua erro", facts(loss=10.5, before=100.0, best=False, opponent=3.0), "mistake"),
+]
+
+
+@pytest.mark.parametrize(("name", "case", "expected"), MISSED_AFTER_BLUNDER, ids=[row[0] for row in MISSED_AFTER_BLUNDER])
+def test_casos_sinteticos_da_oportunidade_perdida_antes_da_capivarada(name, case, expected):
+    assert classify_move(case, RULES) == expected
+
+
+def test_o_minimo_de_chance_e_o_corte_de_5_valem_na_hora_e_o_45_so_muda_o_que_passa_de_49_para_45():
+    case = facts(loss=19.9, before=45.0, best=False, opponent=11.0)
+    assert classify_move(case, RULES) == "mistake"
+    assert classify_move(case, ClassRules(missed_min_chance=45.0)) == "missed_opportunity"
+    assert classify_move(facts(loss=4.9, before=80.0, best=False, opponent=40.0), RULES) == "good"
+    assert classify_move(facts(loss=5.0, before=80.0, best=False, opponent=40.0), RULES) == "missed_opportunity"

@@ -105,8 +105,10 @@ def test_invariantes_entre_classes_erros_e_revisao(tmp_path):
             assert detail["game"]["classes"] == counts
             assert "classes_index" not in detail and "classes_index" not in detail["game"]
             user, errors = counts["user"], item["errors"]
-            assert errors["blunders"] == user["blunder"]
-            assert errors["inaccuracies"] + errors["mistakes"] == user["inaccuracy"] + user["mistake"] + user["missed_opportunity"]
+            assert errors["blunders"] >= user["blunder"]
+            assert errors["blunders"] + errors["inaccuracies"] + errors["mistakes"] == (
+                user["blunder"] + user["inaccuracy"] + user["mistake"] + user["missed_opportunity"]
+            )
             for side, color in (("user", item["color"]), ("opponent", "black" if item["color"] == "white" else "white")):
                 assert sum(counts[side].values()) == sum(1 for m in detail["moves"] if m["color"] == color)
 
@@ -357,9 +359,22 @@ def test_a_chave_muda_com_qualquer_corte_ou_com_a_versao_do_codigo(monkeypatch):
     base = rules_key(RULES)
     assert rules_key(ClassRules(excellent_loss=1.0)) != base and rules_key(ClassRules(great_margin=11.0)) != base
     with monkeypatch.context() as patch:  # cada fator sozinho, para um não esconder a falta do outro
-        patch.setattr(module, "CLASSES_CODE_VERSION", 3)
+        patch.setattr(module, "CLASSES_CODE_VERSION", 4)
         assert rules_key(RULES) != base
     with monkeypatch.context() as patch:
         patch.setattr(module, "THRESHOLDS", {"inaccuracy": 6, "mistake": 10, "blunder": 20})
         assert rules_key(RULES) != base
     assert rules_key(RULES) == base
+
+
+def test_capivarada_depois_de_erro_do_adversario_conta_como_oportunidade_perdida_na_lista_e_no_detalhe(tmp_path):
+    app, ids = seeded(tmp_path, losses={**LOSSES, 5: 25.0})
+    with TestClient(app) as client:
+        settle(app)
+        item = listing(client)["games"][0]
+        detail = client.get(f"/api/games/{ids[0]}").json()
+    assert item["color"] == "white"
+    assert item["errors"]["blunders"] == 1
+    assert item["classes"]["user"]["blunder"] == 0 and item["classes"]["user"]["missed_opportunity"] == 1
+    assert item["classes"]["opponent"]["blunder"] == 1
+    assert detail["moves"][4]["move_class"] == "missed_opportunity" and detail["moves"][4]["classification"] == "blunder"

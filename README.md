@@ -322,7 +322,7 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `CLASS_BRILLIANT_MIN_LEGAL` | `2` | Lance com menos lances legais que isto antes dele (lance forçado) não é `brilliant` nem `is_sacrifice` (1 a 10). Lance de rei também não é, sem variável. |
 | `CLASS_BRILLIANT_MIN_AFTER` | `50` | Chance de vitória mínima depois do sacrifício para ser `brilliant` (0 a 100). |
 | `CLASS_BRILLIANT_MIN_SACRIFICE` | `3` | Material mínimo entregue para `brilliant` (2 a 9): 3 é uma peça leve; 2 aceita também troca de qualidade. |
-| `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (oportunidade perdida): perda mínima do lance anterior do adversário (1 a 100). |
+| `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (oportunidade perdida, que vale antes de capivarada): perda mínima do lance anterior do adversário (1 a 100). |
 | `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. |
 | `PUZZLE_MIN_CLASS` | `mistake` | Pior classe de erro que pode virar puzzle: `inaccuracy`, `mistake` ou `blunder`. |
 | `PUZZLE_MAX_PER_GAME` | `3` | Máximo de puzzles por partida (os de maior perda), de 1 a 50. |
