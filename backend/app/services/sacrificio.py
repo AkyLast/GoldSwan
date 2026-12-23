@@ -95,6 +95,20 @@ def captured_value(board: chess.Board, move: chess.Move) -> int:
     return piece_value(victim) if victim else 0
 
 
+def moved_piece_sacrifice(board: chess.Board, move: chess.Move) -> int:
+    if move.promotion or board.is_castling(move):
+        return 0
+    mover = board.turn
+    risk_before = material_at_risk(board, mover, legal_only=False)
+    after = board.copy(stack=False)
+    after.push(move)
+    gains = dict(capture_gains(after, mover, legal_only=True))
+    given = gains.get(move.to_square, 0) - captured_value(board, move)
+    if given >= MIN_SACRIFICE and max(gains.values(), default=0) > risk_before:
+        return given
+    return 0
+
+
 def static_sacrifice_value(board: chess.Board, move: chess.Move) -> int:
     """Material entregue pelo lance pela regra estática, ou 0 se não for sacrifício. `board` é a posição ANTES."""
     if move.promotion or board.is_castling(move):

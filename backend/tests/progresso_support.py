@@ -76,6 +76,10 @@ class MotorPassoAPasso:
         self.controle.passar("lines")
         return [LineResult(Evaluation(cp=20), [next(iter(board.legal_moves))])]
 
+    def evaluate_lines_at(self, board, count, depth):
+        self.controle.passar("lines")
+        return [LineResult(Evaluation(cp=20), [next(iter(board.legal_moves))], depth)]
+
     def close(self):
         pass
 

@@ -92,6 +92,13 @@ class RecordingEngine:
         pv = self.lines.get(board.fen()) or [next(iter(board.legal_moves))]
         return [LineResult(Evaluation(cp=20), pv)]
 
+    def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]:
+        self.calls.append(("lines_at", board.fen(), depth))
+        if self.empty_lines:
+            return []
+        pv = self.lines.get(board.fen()) or [next(iter(board.legal_moves))]
+        return [LineResult(Evaluation(cp=20), pv, depth)]
+
     def close(self) -> None:
         pass
 
