@@ -574,8 +574,8 @@ ou captura de tela com dados de alguém.
 
 ## Licença do projeto
 
-O GoldFish é software livre, sob a **GNU Affero General Public License v3.0** (AGPL-3.0). O texto completo está em
-[`LICENSE`](LICENSE).
+O GoldFish é software livre, sob a **GNU Affero General Public License v3.0 ou posterior** (AGPL-3.0-or-later). O
+texto completo da versão 3 está em [`LICENSE`](LICENSE).
 
 Na prática: você pode usar, estudar, modificar e distribuir o código. Se distribuir uma versão modificada, ela
 continua sob a AGPL-3.0, com o código-fonte. Pela seção 13 da AGPL, quem **oferecer uma versão modificada a outras
