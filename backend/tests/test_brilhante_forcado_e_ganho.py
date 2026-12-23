@@ -249,3 +249,30 @@ def test_lance_com_sacrificio_zero_numa_posicao_de_um_legal_continua_o_que_era(t
     move = first_move(app, game_id)
     assert move["sacrifice_value"] == 0 and move["is_sacrifice"] is False
     assert move["move_class"] in ("best", "great", "excellent", "good")
+
+
+def minimum_sacrifice_game(tmp_path, fen, san):
+    app = build_app(tmp_path)
+    game_id = seed_game(app, ["e2e4"], analysis_version=2, extras={1: {"sacrifice_value": 2, "eval_second_cp": -400}})
+    with app.state.session_factory.begin() as session:
+        session.get(Game, game_id).pgn = make_pgn(fen=fen, moves=f"1. {san} *", result="*")
+    return first_move(app, game_id)
+
+
+@pytest.mark.parametrize(
+    "fen, san",
+    [(ONE_LEGAL_NOT_KING_FEN, "Rd1"), (FORCED_FEN, "Kb2"), (TWENTY_LEGAL_FEN, "Kd1")],
+    ids=["um_legal", "rei_forcado", "rei_livre"],
+)
+def test_sacrificio_de_valor_dois_no_corte_do_calculo_tambem_respeita_legais_e_rei(tmp_path, fen, san):
+    move = minimum_sacrifice_game(tmp_path, fen, san)
+    assert move["sacrifice_value"] == 2
+    assert move["is_sacrifice"] is False
+    assert move["move_class"] != "brilliant"
+
+
+def test_sacrificio_de_valor_dois_com_vinte_lances_e_peca_comum_continua_sacrificio(tmp_path):
+    move = minimum_sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3")
+    assert move["sacrifice_value"] == 2
+    assert move["is_sacrifice"] is True
+    assert move["move_class"] != "brilliant"
