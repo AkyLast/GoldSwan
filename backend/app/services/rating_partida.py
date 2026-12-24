@@ -12,6 +12,9 @@ PASSO_GRADE = 50
 PISO_INCLINACAO = 0.006
 LIMITE_DESVIO = 1000
 MULTIPLO_ESTIMATIVA = 50
+PISO_ESTIMATIVA = 100
+PRECISAO_MINIMA = 0.0
+PRECISAO_MAXIMA = 100.0
 CASAS_PRECISAO = 1
 
 
@@ -54,6 +57,7 @@ class EstimativaRating:
     diferenca_pp: float | None = None
     estimativa: int | None = None
     limite: str | None = None
+    piso_aplicado: bool = False
 
 
 def eh_numero(valor) -> bool:
@@ -152,7 +156,7 @@ def estimar(
     rating: int | None,
     precisao: float,
     curva: Curva | None = None,
-    deslocamento_mediana: float = 0.0,
+    ajuste_mediana: float = 0.0,
 ) -> EstimativaRating:
     curvas = (curva if curva is not None else carregar_curva()).plataformas
     if plataforma not in curvas:
@@ -163,12 +167,16 @@ def estimar(
         return EstimativaRating(plataforma, None, "unavailable", "no_rating")
     if not curva_plataforma.cobre(rating):
         return EstimativaRating(plataforma, rating, "unavailable", "rating_out_of_grid")
+    if not eh_numero(precisao) or not PRECISAO_MINIMA <= precisao <= PRECISAO_MAXIMA:
+        return EstimativaRating(plataforma, rating, "unavailable", "invalid_accuracy")
 
     esperada = curva_plataforma.interpolar(curva_plataforma.precisao_esperada, rating)
     inclinacao = curva_plataforma.interpolar(curva_plataforma.inclinacao, rating)
     desvio = (precisao - esperada) / inclinacao
     desvio_limitado = max(-LIMITE_DESVIO, min(LIMITE_DESVIO, desvio))
-    valor = rating + curva_plataforma.encolhimento * desvio_limitado - deslocamento_mediana
+    valor = rating + curva_plataforma.encolhimento * desvio_limitado + ajuste_mediana
+    estimativa = arredondar_estimativa(valor)
+    piso_aplicado = estimativa < PISO_ESTIMATIVA
 
     return EstimativaRating(
         plataforma=plataforma,
@@ -176,6 +184,7 @@ def estimar(
         status="ok",
         precisao_esperada=round(esperada, CASAS_PRECISAO),
         diferenca_pp=round(precisao - esperada, CASAS_PRECISAO),
-        estimativa=arredondar_estimativa(valor),
-        limite=lado_do_limite(desvio),
+        estimativa=max(estimativa, PISO_ESTIMATIVA),
+        limite="upper" if piso_aplicado else lado_do_limite(desvio),
+        piso_aplicado=piso_aplicado,
     )

@@ -37,6 +37,7 @@ def curva_inventada(ratings=(1000, 1050), esperada=(60.0, 60.0), inclinacao=(0.0
 PLANA = curva_inventada()
 INCLINADA = curva_inventada(esperada=(60.0, 61.0), inclinacao=(0.01, 0.03))
 EXATA = curva_inventada(inclinacao=(0.0625, 0.0625))
+LIMITE_EXATO = curva_inventada(inclinacao=(0.03125, 0.03125))
 
 
 def test_curva_real_carrega_com_as_duas_plataformas():
@@ -165,9 +166,53 @@ def test_estimativa_nunca_desce_quando_a_precisao_sobe():
     assert estimativas == sorted(estimativas)
 
 
-def test_deslocamento_da_mediana_tem_padrao_zero():
+def test_ajuste_da_mediana_tem_padrao_zero_e_e_somado():
     assert estimar("chesscom", 1000, 60.0, curva=PLANA).estimativa == 1000
-    assert estimar("chesscom", 1000, 60.0, curva=PLANA, deslocamento_mediana=100).estimativa == 900
+    assert estimar("chesscom", 1000, 60.0, curva=PLANA, ajuste_mediana=-100).estimativa == 900
+    assert estimar("chesscom", 1000, 60.0, curva=PLANA, ajuste_mediana=100).estimativa == 1100
+
+
+def test_ajuste_de_menos_121_tira_121_pontos_antes_de_arredondar():
+    sem_ajuste = estimar("chesscom", 1000, 70.562)
+    com_ajuste = estimar("chesscom", 1000, 70.562, ajuste_mediana=-121)
+    assert (sem_ajuste.estimativa, com_ajuste.estimativa) == (1100, 950)
+
+
+def test_lambda_de_cada_plataforma():
+    assert estimar("chesscom", 1002, 99.0).estimativa == 1300
+    assert estimar("lichess", 1002, 99.0).estimativa == 1250
+
+
+@pytest.mark.parametrize("precisao, limite", [(60.0 + 31.25, "lower"), (60.0 - 31.25, "upper")])
+def test_desvio_exatamente_mil_ja_e_limite(precisao, limite):
+    resultado = estimar("chesscom", 1000, precisao, curva=LIMITE_EXATO)
+    assert resultado.limite == limite
+    assert resultado.piso_aplicado is False
+
+
+def test_piso_de_cem_marca_saturacao_por_baixo():
+    resultado = estimar("chesscom", 200, 0.0, ajuste_mediana=-121)
+    assert (resultado.status, resultado.estimativa, resultado.limite, resultado.piso_aplicado) == ("ok", 100, "upper", True)
+    sem_ajuste = estimar("chesscom", 200, 0.0)
+    assert (sem_ajuste.estimativa, sem_ajuste.limite, sem_ajuste.piso_aplicado) == (100, "upper", True)
+
+
+def test_piso_nao_e_aplicado_quando_a_estimativa_ja_e_cem():
+    resultado = estimar("chesscom", 1000, 60.0, curva=PLANA, ajuste_mediana=-900)
+    assert (resultado.estimativa, resultado.limite, resultado.piso_aplicado) == (100, None, False)
+
+
+@pytest.mark.parametrize("precisao", [float("nan"), float("inf"), float("-inf"), -0.1, 100.1, True, None, "70"])
+def test_precisao_invalida_nao_tem_estimativa(precisao):
+    resultado = estimar("chesscom", 1000, precisao)
+    assert (resultado.status, resultado.motivo, resultado.rating_referencia) == ("unavailable", "invalid_accuracy", 1000)
+    assert resultado.estimativa is None
+    assert resultado.diferenca_pp is None
+
+
+@pytest.mark.parametrize("precisao", [0.0, 100.0, 0, 100])
+def test_precisao_nas_pontas_e_aceita(precisao):
+    assert estimar("chesscom", 1000, precisao).status == "ok"
 
 
 def test_plataforma_sem_curva_falha_com_mensagem():
