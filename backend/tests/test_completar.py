@@ -13,6 +13,8 @@ from app.config import Settings
 from app.db.models import Game, GameAnalysis, Move
 from app.main import create_app
 from app.services.chesscom import ChessComClient
+from app.services.analise import CURRENT_ANALYSIS_VERSION
+from app.services.classes import ClassRules
 from app.services.classificador import Evaluation
 from app.services.stockfish import EngineCrashed, EngineNotFound, LineResult, PositionResult
 from tests.conftest import make_pgn
@@ -48,6 +50,10 @@ class RecordingEngine:
     eval_gate: threading.Event | None = None
     eval_entered = threading.Event()
     empty_lines = False
+    crash_measure = False
+    stack_sizes: list[int] = []
+    measure_gate: threading.Event | None = None
+    measure_entered = threading.Event()
 
     @classmethod
     def reset(cls) -> None:
@@ -62,9 +68,13 @@ class RecordingEngine:
         cls.eval_gate = None
         cls.eval_entered = threading.Event()
         cls.empty_lines = False
+        cls.crash_measure = False
+        cls.stack_sizes = []
+        cls.measure_gate = None
+        cls.measure_entered = threading.Event()
 
     def new_game(self) -> None:
-        pass
+        self.calls.append(("new_game",))
 
     def evaluate(self, board: chess.Board) -> PositionResult:
         self.calls.append(("evaluate", board.fen()))
@@ -91,6 +101,19 @@ class RecordingEngine:
             return []
         pv = self.lines.get(board.fen()) or [next(iter(board.legal_moves))]
         return [LineResult(Evaluation(cp=20), pv)]
+
+    def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]:
+        self.calls.append(("lines_at", board.fen(), depth))
+        self.stack_sizes.append(len(board.move_stack))
+        self.measure_entered.set()
+        if self.measure_gate is not None:
+            self.measure_gate.wait(30)
+        if self.crash_measure:
+            raise EngineCrashed("caiu")
+        if self.empty_lines:
+            return []
+        pv = self.lines.get(board.fen()) or [next(iter(board.legal_moves))]
+        return [LineResult(Evaluation(cp=20), pv, depth)]
 
     def close(self) -> None:
         pass
@@ -137,7 +160,9 @@ def new_columns(app, game_id):
     with app.state.session_factory() as session:
         moves = session.scalars(select(Move).where(Move.game_id == game_id).order_by(Move.ply)).all()
         version = session.get(GameAnalysis, game_id).analysis_version
-        return version, [(m.eval_second_cp, m.eval_second_mate, m.sacrifice_value) for m in moves]
+        return version, [
+            (m.eval_second_cp, m.eval_second_mate, m.sacrifice_value, m.sacrifice_loss, m.sacrifice_depth) for m in moves
+        ]
 
 
 def wait_idle(app):
@@ -160,8 +185,8 @@ def test_completar_preenche_so_as_colunas_novas_e_nao_toca_no_resto(tmp_path):
     assert status["progress"] == {"games_total": 1, "games_done": 1, "games_failed": 0}
     assert snapshot(app, game_id) == before
     version, columns = new_columns(app, game_id)
-    assert version == 2
-    assert columns == [(-20, None, 0)] * 4
+    assert version == CURRENT_ANALYSIS_VERSION
+    assert columns == [(-20, None, 0, None, None)] * 4
     assert RecordingEngine.count("evaluate") == 0
 
 
@@ -194,7 +219,7 @@ def test_completar_nao_avisa_a_geracao_de_puzzles_mas_analise_nova_avisa(tmp_pat
 
 def test_completar_sem_pendencia_termina_na_hora(tmp_path):
     app = build(tmp_path)
-    seed_old(app, analysis_version=2)
+    seed_old(app, analysis_version=CURRENT_ANALYSIS_VERSION)
     with TestClient(app) as client:
         response = client.post("/api/analysis/complete")
         wait_idle(app)
@@ -211,10 +236,11 @@ def test_pending_review_conta_as_partidas_na_versao_1(tmp_path):
     seed_game(app, UCIS, uuid="nova", analysis=None)
     with TestClient(app) as client:
         body = client.get("/api/analysis").json()
-        assert body["pending_review"] == 2 and body["pending_games"] == 1
+        assert body["pending_review"] == 2 and body["pending_games"] == 1 and body["pending_sacrifice"] == 1
         client.post("/api/analysis/complete")
         wait_idle(app)
-        assert client.get("/api/analysis").json()["pending_review"] == 0
+        body = client.get("/api/analysis").json()
+        assert body["pending_review"] == 0 and body["pending_sacrifice"] == 0
 
 
 def test_completar_respeita_limit_e_time_class_e_vai_dos_mais_recentes(tmp_path):
@@ -226,7 +252,7 @@ def test_completar_respeita_limit_e_time_class_e_vai_dos_mais_recentes(tmp_path)
         assert client.post("/api/analysis/complete?time_class=bullet").status_code == 202
         wait_idle(app)
     versions = [new_columns(app, game_id)[0] for game_id in ids]
-    assert versions == [1, 1, 2]
+    assert versions == [1, 1, CURRENT_ANALYSIS_VERSION]
 
 
 def test_complemento_retoma_de_onde_parou(tmp_path):
@@ -245,7 +271,7 @@ def test_complemento_retoma_de_onde_parou(tmp_path):
         RecordingEngine.gate = None
         client.post("/api/analysis/complete")
         wait_idle(app)
-    assert [new_columns(app, g)[0] for g in ids] == [2, 2, 2]
+    assert [new_columns(app, g)[0] for g in ids] == [CURRENT_ANALYSIS_VERSION] * 3
 
 
 def test_durante_o_complemento_a_partida_continua_done_e_com_os_lances(tmp_path):
@@ -265,7 +291,7 @@ def test_durante_o_complemento_a_partida_continua_done_e_com_os_lances(tmp_path)
         RecordingEngine.gate.set()
         wait_idle(app)
         after = client.get(f"/api/games/{game_id}").json()
-    assert after["game"]["reanalysis"] is None and after["game"]["analysis_version"] == 2
+    assert after["game"]["reanalysis"] is None and after["game"]["analysis_version"] == CURRENT_ANALYSIS_VERSION
     assert after["review"]["available"] is True
     assert [m["move_class"] for m in after["moves"]] == ["best", "inaccuracy", "mistake", "best"]
 
@@ -295,14 +321,14 @@ def test_falha_do_motor_deixa_a_partida_como_estava_e_conta_como_falha(tmp_path)
         status = client.get("/api/analysis").json()
     assert status["progress"] == {"games_total": 1, "games_done": 0, "games_failed": 1}
     assert snapshot(app, game_id) == before
-    assert new_columns(app, game_id) == (1, [(None, None, None)] * 4)
+    assert new_columns(app, game_id) == (1, [(None, None, None, None, None)] * 4)
     with app.state.session_factory() as session:
         assert session.get(GameAnalysis, game_id).status == "done"
     RecordingEngine.crash = False
     with TestClient(app) as client:
         client.post("/api/analysis/complete")
         wait_idle(app)
-    assert new_columns(app, game_id)[0] == 2
+    assert new_columns(app, game_id)[0] == CURRENT_ANALYSIS_VERSION
 
 
 def test_pgn_diferente_dos_lances_gravados_falha_sem_gravar(tmp_path):
@@ -340,7 +366,7 @@ def test_completar_ja_completa_nao_regrava(tmp_path):
     from app.services.analise import MoveExtras
     assert manager._save_completion(game_id, seen, {1: MoveExtras(None, 0)}) is True
     assert manager._save_completion(game_id, seen, {1: MoveExtras(Evaluation(cp=9), 5)}) is False
-    assert new_columns(app, game_id)[1][0] == (None, None, 0)
+    assert new_columns(app, game_id)[1][0] == (None, None, 0, None, None)
 
 
 def test_completar_em_andamento_responde_409_e_sem_motor_503(tmp_path):
@@ -400,7 +426,7 @@ def test_uma_partida_na_versao_1_com_mode_full_e_completada_e_sem_mode_nao_faz_n
         wait_idle(app)
         again = client.post(f"/api/games/{game_id}/analysis?mode=full")
         assert again.status_code == 200
-    assert new_columns(app, game_id)[0] == 2
+    assert new_columns(app, game_id)[0] == CURRENT_ANALYSIS_VERSION
 
 
 def test_uma_partida_avulsa_entra_na_frente_de_um_complemento_em_andamento(tmp_path):
@@ -417,7 +443,7 @@ def test_uma_partida_avulsa_entra_na_frente_de_um_complemento_em_andamento(tmp_p
         assert client.get("/api/analysis").json()["progress"]["games_total"] == 3
         RecordingEngine.gate.set()
         wait_idle(app)
-    assert [new_columns(app, g)[0] for g in ids] == [2, 2, 2]
+    assert [new_columns(app, g)[0] for g in ids] == [CURRENT_ANALYSIS_VERSION] * 3
 
 
 def test_analise_nova_no_modo_full_grava_versao_2_e_as_colunas(tmp_path):
@@ -427,8 +453,8 @@ def test_analise_nova_no_modo_full_grava_versao_2_e_as_colunas(tmp_path):
         assert client.post(f"/api/games/{game_id}/analysis?mode=full").status_code == 202
         wait_idle(app)
     version, columns = new_columns(app, game_id)
-    assert version == 2
-    assert columns == [(-20, None, 0)] * 4
+    assert version == CURRENT_ANALYSIS_VERSION
+    assert columns == [(-20, None, 0, None, None)] * 4
     assert RecordingEngine.count("moves") == 4
 
 
@@ -438,7 +464,7 @@ def test_analise_nova_no_modo_fast_nao_faz_buscas_extras_e_grava_versao_1(tmp_pa
     with TestClient(app) as client:
         client.post(f"/api/games/{game_id}/analysis?mode=fast")
         wait_idle(app)
-    assert new_columns(app, game_id) == (1, [(None, None, None)] * 4)
+    assert new_columns(app, game_id) == (1, [(None, None, None, None, None)] * 4)
     assert RecordingEngine.count("moves") == 0 and RecordingEngine.count("lines") == 0
 
 
@@ -451,7 +477,7 @@ def test_o_modo_padrao_vem_do_env_e_a_chamada_vale_mais(tmp_path):
         client.post(f"/api/games/{ids[1]}/analysis?mode=full")
         wait_idle(app)
         started = client.post("/api/analysis?mode=full").json()
-    assert new_columns(app, ids[0])[0] == 1 and new_columns(app, ids[1])[0] == 2
+    assert new_columns(app, ids[0])[0] == 1 and new_columns(app, ids[1])[0] == CURRENT_ANALYSIS_VERSION
     assert started["params"]["mode"] == "full" and started["params"]["kind"] == "new"
 
 
@@ -474,7 +500,7 @@ def test_lance_forcado_nao_tem_segunda_linha(tmp_path):
     with TestClient(app) as client:
         client.post(f"/api/games/{game_id}/analysis?mode=full")
         wait_idle(app)
-    assert new_columns(app, game_id) == (2, [(None, None, 0)])
+    assert new_columns(app, game_id) == (CURRENT_ANALYSIS_VERSION, [(None, None, 0, None, None)])
     assert RecordingEngine.count("moves") == 0
 
 
@@ -486,14 +512,12 @@ def test_so_busca_a_segunda_linha_onde_o_jogador_jogou_o_melhor_lance(tmp_path):
         client.post(f"/api/games/{game_id}/analysis?mode=full")
         wait_idle(app)
     version, columns = new_columns(app, game_id)
-    assert version == 2
-    assert columns == [(None, None, 0), (-20, None, 0), (None, None, 0), (-20, None, 0)]
+    assert version == CURRENT_ANALYSIS_VERSION
+    assert columns == [(None, None, 0, None, None), (-20, None, 0, None, None), (None, None, 0, None, None), (-20, None, 0, None, None)]
 
 
-def test_sacrificio_de_verdade_Reti_e_gravado_com_valor_e_a_busca_do_motor(tmp_path):
-    after = chess.Board(RETI_FEN)
-    after.push_uci("d3d8")
-    RecordingEngine.lines = {after.fen(): RETI_LINE}
+def reti_game(tmp_path, lines):
+    RecordingEngine.lines = lines
     RecordingEngine.script = RETI_SCRIPT
     app = build(tmp_path)
     game_id = seed_game(app, ["e2e4"], analysis=None)
@@ -502,27 +526,43 @@ def test_sacrificio_de_verdade_Reti_e_gravado_com_valor_e_a_busca_do_motor(tmp_p
     with TestClient(app) as client:
         client.post(f"/api/games/{game_id}/analysis?mode=full")
         wait_idle(app)
-        detail = client.get(f"/api/games/{game_id}").json()
-    assert detail["moves"][0]["sacrifice_value"] == 9 and detail["moves"][0]["is_sacrifice"] is True
+        return client.get(f"/api/games/{game_id}").json()
+
+
+QUEEN_TAKES = [chess.Move.from_uci("d3d8")]
+
+
+def test_sacrificio_de_verdade_Reti_e_medido_a_profundidade_pedida_na_mesma_busca(tmp_path):
+    detail = reti_game(tmp_path, {RETI_FEN: QUEEN_TAKES})
+    first = detail["moves"][0]
+    assert first["sacrifice_value"] == 9 and first["is_sacrifice"] is True and first["move_class"] == "brilliant"
+    assert first["sacrifice_loss"] == 0.0 and first["sacrifice_depth"] == 18
+    assert ("lines_at", RETI_FEN, 18) in RecordingEngine.calls
     assert all(m["sacrifice_value"] is not None for m in detail["moves"])
-    assert ("lines", after.fen()) in RecordingEngine.calls
 
 
-def test_combinacao_que_recupera_o_material_nao_e_sacrificio(tmp_path):
-    after = chess.Board(RETI_FEN)
-    after.push_uci("d3d8")
-    recovering = [chess.Move.from_uci(u) for u in "e8d8 d2g5 d8e8 g5d8 e8d8 d1d8".split()]
-    RecordingEngine.lines = {after.fen(): recovering}
-    RecordingEngine.script = RETI_SCRIPT
-    app = build(tmp_path)
-    game_id = seed_game(app, ["e2e4"], analysis=None)
-    with app.state.session_factory.begin() as session:
-        session.get(Game, game_id).pgn = RETI_PGN
-    with TestClient(app) as client:
-        client.post(f"/api/games/{game_id}/analysis?mode=full")
-        wait_idle(app)
-        detail = client.get(f"/api/games/{game_id}").json()
-    assert detail["moves"][0]["sacrifice_value"] == 0
+def test_so_os_candidatos_sao_medidos_e_o_motor_comeca_um_jogo_novo_antes_de_cada_medida(tmp_path):
+    detail = reti_game(tmp_path, {RETI_FEN: QUEEN_TAKES})
+    measured = [call for call in RecordingEngine.calls if call[0] == "lines_at"]
+    candidates = {m["fen_before"] for m in detail["moves"] if m["sacrifice_value"]}
+    assert measured and {call[1] for call in measured} <= candidates
+    for index, call in enumerate(RecordingEngine.calls):
+        if call[0] == "lines_at":
+            assert RecordingEngine.calls[index - 1] == ("new_game",)
+
+
+def test_material_que_volta_na_linha_nao_tira_o_sacrificio(tmp_path):
+    detail = reti_game(tmp_path, {RETI_FEN: QUEEN_TAKES})
+    assert detail["moves"][0]["sacrifice_value"] == 9
+    assert RecordingEngine.count("lines") == 0
+
+
+def test_lance_fora_das_quatro_linhas_grava_a_profundidade_e_perda_nula(tmp_path):
+    other = [chess.Move.from_uci("d3a3")]
+    detail = reti_game(tmp_path, {RETI_FEN: other})
+    first = detail["moves"][0]
+    assert first["sacrifice_value"] == 9 and first["sacrifice_loss"] is None and first["sacrifice_depth"] == 18
+    assert first["is_sacrifice"] is False and first["move_class"] != "brilliant"
 
 
 def test_partida_nova_sem_mode_usa_o_padrao_do_env_e_nao_o_da_execucao_em_andamento(tmp_path):
@@ -536,8 +576,8 @@ def test_partida_nova_sem_mode_usa_o_padrao_do_env_e_nao_o_da_execucao_em_andame
         assert client.post(f"/api/games/{new_id}/analysis").status_code == 202
         RecordingEngine.gate.set()
         wait_idle(app)
-    assert new_columns(app, old_id)[0] == 2
-    assert new_columns(app, new_id) == (1, [(None, None, None)] * 4)
+    assert new_columns(app, old_id)[0] == CURRENT_ANALYSIS_VERSION
+    assert new_columns(app, new_id) == (1, [(None, None, None, None, None)] * 4)
 
 
 def test_o_inverso_execucao_fast_com_padrao_full(tmp_path):
@@ -553,19 +593,111 @@ def test_o_inverso_execucao_fast_com_padrao_full(tmp_path):
         RecordingEngine.eval_gate.set()
         wait_idle(app)
     assert new_columns(app, batch_id)[0] == 1
-    assert new_columns(app, single_id)[0] == 2
+    assert new_columns(app, single_id)[0] == CURRENT_ANALYSIS_VERSION
 
 
-def test_linha_vazia_do_motor_nao_conclui_e_nao_vira_sacrificio(tmp_path):
+def test_linha_vazia_do_motor_deixa_o_lance_sem_medida_e_is_sacrifice_nulo(tmp_path):
     RecordingEngine.empty_lines = True
-    RecordingEngine.script = RETI_SCRIPT
+    detail = reti_game(tmp_path, {})
+    first = detail["moves"][0]
+    assert first["sacrifice_value"] == 9 and first["sacrifice_loss"] is None and first["sacrifice_depth"] is None
+    assert first["is_sacrifice"] is None and first["move_class"] != "brilliant"
+    assert RecordingEngine.count("lines_at") >= 1
+
+
+QUEEN_SACRIFICE = "e2e4 d7d6 d1g4".split()
+
+
+def test_completar_mede_so_o_candidato_com_as_avaliacoes_ja_guardadas(tmp_path):
+    board = chess.Board()
+    for uci in QUEEN_SACRIFICE[:-1]:
+        board.push_uci(uci)
+    before_fen = board.fen()
+    RecordingEngine.lines = {before_fen: [chess.Move.from_uci("d1g4")]}
     app = build(tmp_path)
-    game_id = seed_game(app, ["e2e4"], analysis=None)
-    with app.state.session_factory.begin() as session:
-        session.get(Game, game_id).pgn = RETI_PGN
+    game_id = seed_game(
+        app, QUEEN_SACRIFICE, analysis_version=1, puzzle_version=PUZZLE_VERSION, engine_version=RecordingEngine.name
+    )
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+    version, columns = new_columns(app, game_id)
+    assert version == CURRENT_ANALYSIS_VERSION
+    assert columns[-1][2:] == (9, 0.0, 18)
+    assert all(column[3:] == (None, None) for column in columns[:-1])
+    assert [call for call in RecordingEngine.calls if call[0] == "lines_at"] == [("lines_at", before_fen, 18)]
+    assert RecordingEngine.count("evaluate") == 0
+
+
+QUEEN_LOST = QUEEN_SACRIFICE + ["c8g4"]
+
+
+def seeded_queen_game(app):
+    return seed_game(
+        app, QUEEN_LOST, analysis_version=1, puzzle_version=PUZZLE_VERSION, engine_version=RecordingEngine.name
+    )
+
+
+def test_queda_do_motor_na_medida_deixa_a_partida_como_estava_e_conta_como_falha(tmp_path):
+    RecordingEngine.crash_measure = True
+    app = build(tmp_path)
+    game_id = seeded_queen_game(app)
+    before = snapshot(app, game_id)
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+        status = client.get("/api/analysis").json()
+    assert status["progress"] == {"games_total": 1, "games_done": 0, "games_failed": 1}
+    assert snapshot(app, game_id) == before
+    assert new_columns(app, game_id) == (1, [(None, None, None, None, None)] * 4)
+
+
+def test_parar_no_meio_da_medida_descarta_a_partida(tmp_path):
+    RecordingEngine.measure_gate = threading.Event()
+    app = build(tmp_path)
+    game_id = seeded_queen_game(app)
+    before = snapshot(app, game_id)
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        assert RecordingEngine.measure_entered.wait(10)
+        client.post("/api/analysis/stop")
+        RecordingEngine.measure_gate.set()
+        wait_idle(app)
+    assert snapshot(app, game_id) == before
+    assert new_columns(app, game_id) == (1, [(None, None, None, None, None)] * 4)
+
+
+def test_a_medida_da_analise_nova_recebe_o_tabuleiro_com_a_pilha_de_lances(tmp_path):
+    app = build(tmp_path)
+    game_id = seed_game(app, QUEEN_LOST, analysis=None)
     with TestClient(app) as client:
         client.post(f"/api/games/{game_id}/analysis?mode=full")
         wait_idle(app)
-        detail = client.get(f"/api/games/{game_id}").json()
-    assert detail["moves"][0]["sacrifice_value"] == 0
-    assert RecordingEngine.count("lines") >= 1
+    assert RecordingEngine.stack_sizes == [2]
+
+
+CUSTOM_RULES = ClassRules(sacrifice_depth=14, brilliant_max_loss=2.0)
+
+
+def measured_depths():
+    return [call[2] for call in RecordingEngine.calls if call[0] == "lines_at"]
+
+
+def test_analise_nova_mede_o_sacrificio_na_profundidade_do_env(tmp_path):
+    app = build(tmp_path, class_rules=CUSTOM_RULES)
+    game_id = seed_game(app, QUEEN_LOST, analysis=None)
+    with TestClient(app) as client:
+        client.post(f"/api/games/{game_id}/analysis?mode=full")
+        wait_idle(app)
+    assert measured_depths() == [14]
+    assert new_columns(app, game_id)[1][2][4] == 14
+
+
+def test_completar_a_versao_1_mede_o_sacrificio_na_profundidade_do_env(tmp_path):
+    app = build(tmp_path, class_rules=CUSTOM_RULES)
+    game_id = seeded_queen_game(app)
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+    assert measured_depths() == [14]
+    assert new_columns(app, game_id)[1][2][4] == 14

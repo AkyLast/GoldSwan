@@ -35,6 +35,7 @@ class FakeLineEngine:
         # fen -> (linha do melhor lance, linha da melhor alternativa) na confirmação; padrão: as do passo 1
         self.deep_by_fen = deep_by_fen or {}
         self.calls: list[str] = []
+        self.calls_at: list[tuple[str, int]] = []
         self.deep_calls: list[tuple[str, list[str], int]] = []
         self.closed = False
         self.on_close = None  # gancho de teste: chamado dentro de close()
@@ -52,6 +53,10 @@ class FakeLineEngine:
         if lines is None:
             raise KeyError(board.fen())
         return lines[:count]
+
+    def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]:
+        self.calls_at.append((board.fen(), depth))
+        return self.evaluate_lines(board, count)
 
     def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int):
         import time

@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
+from itertools import islice
 
 import chess
 from sqlalchemy import case, func, or_, select
@@ -44,7 +45,9 @@ from app.services.classes import (
     classify_move,
     count_classes,
     game_accuracy,
+    has_unique_forced_mate,
     is_obvious_capture,
+    is_sacrifice,
     second_margin,
 )
 from app.services.classificador import THRESHOLDS, Evaluation, classify, game_phase, win_chance
@@ -320,6 +323,10 @@ def review_counts(moves: list[GameMove]) -> ReviewCounts:
     )
 
 
+def is_forced(board: chess.Board) -> bool:
+    return len(list(islice(board.legal_moves, 2))) == 1
+
+
 def build_moves(
     game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules(),
     boards: list[chess.Board] | None = None,
@@ -340,6 +347,10 @@ def build_moves(
         }
         if boards is not None:
             boards.append(board.copy(stack=False))
+        reviewed = version >= 2 and ply in analyzed and (analyzed[ply].sacrifice_value or 0) >= SACRIFICE_MIN_VALUE
+        legal_moves = board.legal_moves.count() if reviewed else None
+        king_move = reviewed and board.piece_type_at(move.from_square) == chess.KING
+        forced = version >= 2 and ply in analyzed and is_forced(board)
         obvious = is_obvious_capture(board, move, previous_capture)
         previous_capture = move.to_square if board.is_capture(move) else None
         board.push(move)
@@ -349,13 +360,14 @@ def build_moves(
             by_user=mover == game.color,
             uci=move.uci(),
             fen_after=board.fen(),
+            forced=forced,
             **before,
         )
         if row := analyzed.get(ply):
             add_evaluation(item, row)
             if version >= 2:
-                add_review(item, row, rules, obvious, previous_loss)
-            previous_loss = row.win_chance_loss
+                add_review(item, row, rules, obvious, previous_loss, legal_moves, king_move)
+            previous_loss = item.win_chance_loss if item.move_class == "brilliant" else row.win_chance_loss
         else:
             previous_loss = None
         result.append(item)
@@ -363,12 +375,14 @@ def build_moves(
 
 
 def add_review(
-    item: GameMove, row: Move, rules: ClassRules, obvious_capture: bool, opponent_loss: float | None
+    item: GameMove, row: Move, rules: ClassRules, obvious_capture: bool, opponent_loss: float | None,
+    legal_moves: int | None = None, king_move: bool = False,
 ) -> None:
     """Classe do lance (as nove), calculada dos fatos gravados e dos cortes de agora."""
     before = Evaluation(row.eval_before_cp, row.eval_before_mate)
     after = Evaluation(row.eval_after_cp, row.eval_after_mate)
     margin = None
+    second = None
     if row.eval_second_cp is not None or row.eval_second_mate is not None:
         second = Evaluation(row.eval_second_cp, row.eval_second_mate)
         margin = second_margin(before, second, row.color)
@@ -376,24 +390,28 @@ def add_review(
         item.second_margin = round(margin, 1)
         item.only_move = margin >= rules.great_margin
     item.sacrifice_value = row.sacrifice_value
-    item.is_sacrifice = (
-        None
-        if row.sacrifice_value is None
-        else row.sacrifice_value >= SACRIFICE_MIN_VALUE and row.win_chance_loss < rules.excellent_loss
+    item.sacrifice_loss = None if row.sacrifice_loss is None else round(row.sacrifice_loss, 1)
+    item.sacrifice_depth = row.sacrifice_depth
+    facts = MoveFacts(
+        loss=row.win_chance_loss,
+        chance_before=win_chance(before, row.color),
+        chance_after=win_chance(after, row.color),
+        played_best=row.uci == row.best_uci,
+        second_margin=margin,
+        sacrifice_value=row.sacrifice_value,
+        obvious_capture=obvious_capture,
+        opponent_loss=opponent_loss,
+        legal_moves=legal_moves,
+        king_move=king_move,
+        sacrifice_loss=row.sacrifice_loss,
+        sacrifice_depth=row.sacrifice_depth,
+        forced_mate=row.uci == row.best_uci and has_unique_forced_mate(before, second, row.color),
     )
-    item.move_class = classify_move(
-        MoveFacts(
-            loss=row.win_chance_loss,
-            chance_before=win_chance(before, row.color),
-            chance_after=win_chance(after, row.color),
-            played_best=row.uci == row.best_uci,
-            second_margin=margin,
-            sacrifice_value=row.sacrifice_value,
-            obvious_capture=obvious_capture,
-            opponent_loss=opponent_loss,
-        ),
-        rules,
-    )
+    item.is_sacrifice = is_sacrifice(facts, rules)
+    item.move_class = classify_move(facts, rules)
+    if item.move_class == "brilliant":
+        item.win_chance_loss = item.sacrifice_loss
+        item.classification = None
 
 
 def add_evaluation(item: GameMove, row: Move) -> None:

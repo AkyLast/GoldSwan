@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.db.models import Game, GameAnalysis, Move
+from app.services.analise import CURRENT_ANALYSIS_VERSION
 from app.services.stockfish import EngineCrashed
 from tests.conftest import make_pgn
 from tests.puzzle_support import seed_game
@@ -44,9 +45,9 @@ def test_completar_partida_rapida_de_outra_versao_do_motor_vira_analise_nova_com
         wait_idle(app)
         status = client.get("/api/analysis").json()
     assert status["progress"] == {"games_total": 1, "games_done": 1, "games_failed": 0}
-    assert analysis_of(app, game_id) == (NEW_VERSION, 2, "done")
+    assert analysis_of(app, game_id) == (NEW_VERSION, CURRENT_ANALYSIS_VERSION, "done")
     assert RecordingEngine.count("evaluate") == len(UCIS) + 1
-    assert new_columns(app, game_id)[0] == 2
+    assert new_columns(app, game_id)[0] == CURRENT_ANALYSIS_VERSION
 
 
 def test_completar_partida_da_mesma_versao_continua_gravando_so_os_extras(tmp_path):
@@ -55,7 +56,7 @@ def test_completar_partida_da_mesma_versao_continua_gravando_so_os_extras(tmp_pa
     with TestClient(app) as client:
         client.post("/api/analysis/complete")
         wait_idle(app)
-    assert analysis_of(app, game_id) == (NEW_VERSION, 2, "done")
+    assert analysis_of(app, game_id) == (NEW_VERSION, CURRENT_ANALYSIS_VERSION, "done")
     assert RecordingEngine.count("evaluate") == 0
 
 
@@ -68,8 +69,8 @@ def test_lote_misto_completa_a_da_mesma_versao_e_reanalisa_so_a_da_outra(tmp_pat
         wait_idle(app)
         status = client.get("/api/analysis").json()
     assert status["progress"] == {"games_total": 2, "games_done": 2, "games_failed": 0}
-    assert analysis_of(app, old_id) == (NEW_VERSION, 2, "done")
-    assert analysis_of(app, same_id) == (NEW_VERSION, 2, "done")
+    assert analysis_of(app, old_id) == (NEW_VERSION, CURRENT_ANALYSIS_VERSION, "done")
+    assert analysis_of(app, same_id) == (NEW_VERSION, CURRENT_ANALYSIS_VERSION, "done")
     assert RecordingEngine.count("evaluate") == len(UCIS) + 1
 
 
@@ -80,7 +81,7 @@ def test_partida_rapida_de_outra_versao_pedida_avulsa_tambem_nao_mistura_os_moto
         response = client.post(f"/api/games/{game_id}/analysis", params={"mode": "full"})
         assert response.status_code == 202
         wait_idle(app)
-    assert analysis_of(app, game_id) == (NEW_VERSION, 2, "done")
+    assert analysis_of(app, game_id) == (NEW_VERSION, CURRENT_ANALYSIS_VERSION, "done")
     assert RecordingEngine.count("evaluate") == len(UCIS) + 1
 
 

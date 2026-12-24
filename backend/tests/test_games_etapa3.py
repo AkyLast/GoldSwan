@@ -456,9 +456,12 @@ def test_detalhe_nao_analisada(tmp_path):
             "move_class": None,
             "is_sacrifice": None,
             "sacrifice_value": None,
+            "sacrifice_loss": None,
+            "sacrifice_depth": None,
             "eval_second": None,
             "second_margin": None,
             "only_move": None,
+            "forced": False,
             "in_book": False,
             "comment": None,
             "effects": [],
@@ -612,8 +615,8 @@ def test_analisar_partida_preenche_cada_linha_da_tabela(tmp_path):
                 "fen_after", "phase", "eval_before", "eval_after", "best",
                 "win_chance_before", "win_chance_after", "win_chance_loss",
                 "classification", "user_win_chance_after", "move_class", "is_sacrifice", "sacrifice_value",
-                "eval_second", "second_margin", "only_move",
-                "in_book", "comment", "effects", "badge",
+                "sacrifice_loss", "sacrifice_depth", "eval_second", "second_margin", "only_move",
+                "forced", "in_book", "comment", "effects", "badge",
             }
             assert m["eval_before"] == {"cp": 20, "mate": None}
             assert m["eval_after"] == {"cp": 20, "mate": None}

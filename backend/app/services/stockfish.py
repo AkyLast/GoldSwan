@@ -103,6 +103,7 @@ class LineResult:
 
     evaluation: Evaluation
     pv: list[chess.Move]  # o primeiro lance é o da linha; nunca vazia
+    depth: int | None = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +147,7 @@ class ChessEngine(Protocol):
     def new_game(self) -> None: ...
     def evaluate(self, board: chess.Board) -> PositionResult: ...
     def evaluate_lines(self, board: chess.Board, count: int) -> list[LineResult]: ...
+    def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]: ...
     def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int) -> LineResult | None: ...
     def close(self) -> None: ...
 
@@ -157,6 +159,7 @@ class LineEngine(Protocol):
 
     def new_game(self) -> None: ...
     def evaluate_lines(self, board: chess.Board, count: int) -> list[LineResult]: ...
+    def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]: ...
     def evaluate_moves(self, board: chess.Board, moves: list[chess.Move], depth: int) -> LineResult | None: ...
     def close(self) -> None: ...
 
@@ -299,10 +302,16 @@ class StockfishEngine:
 
         Vêm menos que `count` quando a posição tem poucos lances legais.
         """
+        return self._lines(board, count, self._limit)
+
+    def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]:
+        return self._lines(board, count, chess.engine.Limit(depth=depth, time=POSITION_TIME_LIMIT))
+
+    def _lines(self, board: chess.Board, count: int, limit: chess.engine.Limit) -> list[LineResult]:
         try:
-            infos = self._engine.analyse(board, self._limit, multipv=count, game=self._game)
+            infos = self._engine.analyse(board, limit, multipv=count, game=self._game)
             return [
-                LineResult(to_evaluation(info["score"]), list(info["pv"]))
+                LineResult(to_evaluation(info["score"]), list(info["pv"]), info.get("depth"))
                 for info in infos
                 if info.get("pv")
             ]

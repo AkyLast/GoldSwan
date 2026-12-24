@@ -16,6 +16,7 @@ CLASS_ORDER = (
 )
 SACRIFICE_MIN_VALUE = 2  # `is_sacrifice` na API: material entregue a partir daqui E o motor ainda aprova o lance (perda < excellent_loss)
 BIG_VICTIMS = (chess.QUEEN, chess.ROOK)
+FORCED_MATE_LEAD = 2
 
 ACCURACY_SCALE = 103.1668
 ACCURACY_DECAY = 0.04354
@@ -32,9 +33,13 @@ class ClassRules:
     great_margin: float = 10.0
     brilliant_band: float = 5.0
     brilliant_min_after: float = 50.0
-    brilliant_min_sacrifice: int = 3
+    brilliant_min_sacrifice: int = 2
     missed_opponent_loss: float = 10.0
     missed_min_chance: float = 50.0
+    brilliant_min_legal: int = 2
+    brilliant_max_before: float = 90.0
+    brilliant_max_loss: float = 3.0
+    sacrifice_depth: int = 18
 
 
 @dataclass(frozen=True)
@@ -49,32 +54,64 @@ class MoveFacts:
     sacrifice_value: int | None = None
     obvious_capture: bool = False
     opponent_loss: float | None = None  # perda do lance anterior (do adversário)
+    legal_moves: int | None = None
+    king_move: bool = False
+    sacrifice_loss: float | None = None
+    sacrifice_depth: int | None = None
+    forced_mate: bool = False
 
 
 def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
-    """A primeira regra que valer, na ordem: capivarada, oportunidade perdida, erro, imprecisão, brilhante, ótimo, melhor, excelente, bom."""
+    """A primeira regra que valer, na ordem: brilhante, chance perdida, capivarada, erro, imprecisão, excelente, melhor, ótimo, bom."""
+    if is_brilliant(facts, rules):
+        return "brilliant"
     loss = facts.loss
-    if loss >= THRESHOLDS["blunder"]:
-        return "blunder"
     if loss >= THRESHOLDS["inaccuracy"]:
         gave_chance = facts.opponent_loss is not None and facts.opponent_loss >= rules.missed_opponent_loss
         if gave_chance and facts.chance_before >= rules.missed_min_chance:
             return "missed_opportunity"
+        if loss >= THRESHOLDS["blunder"]:
+            return "blunder"
         return "mistake" if loss >= THRESHOLDS["mistake"] else "inaccuracy"
-    if loss < rules.excellent_loss:
-        if is_brilliant(facts, rules):
-            return "brilliant"
-        if is_great(facts, rules):
-            return "great"
+    if loss < rules.excellent_loss and is_great(facts, rules):
+        return "great"
     if facts.played_best:
         return "best"
     return "excellent" if loss < rules.excellent_loss else "good"
 
 
-def is_brilliant(facts: MoveFacts, rules: ClassRules) -> bool:
-    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
+def sacrifice_allowed(facts: MoveFacts, rules: ClassRules) -> bool:
+    chosen = facts.legal_moves is None or facts.legal_moves >= rules.brilliant_min_legal
+    return chosen and not facts.king_move and (facts.chance_before <= rules.brilliant_max_before or facts.forced_mate)
+
+
+def is_measured(facts: MoveFacts, rules: ClassRules) -> bool:
+    return facts.sacrifice_depth is not None and facts.sacrifice_depth >= rules.sacrifice_depth
+
+
+def is_sacrifice_candidate(facts: MoveFacts, rules: ClassRules) -> bool:
+    undecided = facts.forced_mate or rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
     gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
-    return gave_enough and undecided and facts.chance_after >= rules.brilliant_min_after
+    return gave_enough and undecided and sacrifice_allowed(facts, rules) and facts.chance_after >= rules.brilliant_min_after
+
+
+def is_sacrifice(facts: MoveFacts, rules: ClassRules) -> bool | None:
+    if facts.sacrifice_value is None:
+        return None
+    if facts.sacrifice_value < rules.brilliant_min_sacrifice or not sacrifice_allowed(facts, rules):
+        return False
+    if not is_measured(facts, rules):
+        return None
+    return facts.sacrifice_loss is not None and facts.sacrifice_loss < rules.brilliant_max_loss
+
+
+def is_brilliant(facts: MoveFacts, rules: ClassRules) -> bool:
+    return (
+        is_sacrifice_candidate(facts, rules)
+        and is_measured(facts, rules)
+        and facts.sacrifice_loss is not None
+        and facts.sacrifice_loss < rules.brilliant_max_loss
+    )
 
 
 def is_great(facts: MoveFacts, rules: ClassRules) -> bool:
@@ -89,6 +126,17 @@ def is_great(facts: MoveFacts, rules: ClassRules) -> bool:
 def second_margin(before: Evaluation, second: Evaluation, mover: str) -> float:
     """Quanto o 2º melhor lance perde para o melhor, em pontos de chance de quem joga (nunca negativo)."""
     return max(0.0, win_chance(before, mover) - win_chance(second, mover))
+
+
+def has_unique_forced_mate(before: Evaluation, second: Evaluation | None, mover: str) -> bool:
+    if second is None or before.mate is None:
+        return False
+    sign = 1 if mover == "white" else -1
+    mine = sign * before.mate
+    if mine < 1:
+        return False
+    theirs = None if second.mate is None else sign * second.mate
+    return theirs is None or theirs < 1 or theirs >= mine + FORCED_MATE_LEAD
 
 
 def is_obvious_capture(board: chess.Board, move: chess.Move, previous_capture_square: chess.Square | None) -> bool:

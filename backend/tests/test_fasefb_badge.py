@@ -72,7 +72,7 @@ def destaques(mundo, game_id):
         ("mistake", {"loss": 12.0, "best": "outro"}),
         ("blunder", {"loss": 25.0, "best": "outro"}),
         ("great", {"second": -400}),
-        ("brilliant", {"sacrifice": 3}),
+        ("brilliant", {"sacrifice": 3, "sloss": 1.0, "sdepth": 18}),
     ],
 )
 def test_sem_especial_nem_livro_o_selo_e_a_classe_na_casa_de_destino(mundo, classe, fato):
@@ -273,8 +273,8 @@ def test_so_kind_square_e_fallback_no_selo_e_nenhuma_fen_a_mais(mundo):
     campos_antigos = {
         "ply", "move_number", "color", "by_user", "san", "uci", "fen_before", "fen_after", "phase", "eval_before",
         "eval_after", "best", "win_chance_before", "win_chance_after", "win_chance_loss", "classification",
-        "user_win_chance_after", "move_class", "is_sacrifice", "sacrifice_value", "eval_second", "second_margin",
-        "only_move", "in_book", "comment", "effects",
+        "user_win_chance_after", "move_class", "is_sacrifice", "sacrifice_value", "sacrifice_loss", "sacrifice_depth", "eval_second", "second_margin",
+        "only_move", "forced", "in_book", "comment", "effects",
     }
     assert set(corpo["moves"][0]) == campos_antigos | {"badge"}
 
@@ -282,7 +282,7 @@ def test_so_kind_square_e_fallback_no_selo_e_nenhuma_fen_a_mais(mundo):
 def casos_por_tipo():
     casos = {
         "best": (QUIET, ["a1a2"], {}, {}, 0), "great": (QUIET, ["a1a2"], {1: {"second": -400}}, {}, 0),
-        "brilliant": (QUIET, ["a1a2"], {1: {"sacrifice": 3}}, {}, 0),
+        "brilliant": (QUIET, ["a1a2"], {1: {"sacrifice": 3, "sloss": 1.0, "sdepth": 18}}, {}, 0),
         "excellent": (QUIET, ["a1a2"], {1: {"loss": 1.0, "best": "outro"}}, {}, 0),
         "good": (QUIET, ["a1a2"], {1: {"loss": 3.0, "best": "outro"}}, {}, 0),
         "inaccuracy": (QUIET, ["a1a2"], {1: {"loss": 6.0, "best": "outro"}}, {}, 0),

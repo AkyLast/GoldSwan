@@ -19,6 +19,7 @@ from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 
+import chess
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -27,9 +28,11 @@ from app.db.models import Game, GameAnalysis, Move
 from app.logging_setup import _hide
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
 from app.services.analise import (
-    AnalysisStopped, GameWork, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game,
+    CURRENT_ANALYSIS_VERSION, AnalysisStopped, GameWork, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game,
+    is_measurable, recheck_sacrifices,
 )
 from app.services.classes import ClassRules
+from app.services.classificador import Evaluation
 from app.services.contagem_classes import analysis_columns, failed_columns
 from app.services.stockfish import ChessEngine, EngineCrashed, EngineNotFound
 
@@ -340,7 +343,46 @@ class AnalysisManager:
                         GameAnalysis.analysis_version < 2,
                     )
                 )
+                status.pending_sacrifice = session.scalar(
+                    select(func.count())
+                    .select_from(Game)
+                    .join(GameAnalysis)
+                    .where(
+                        Game.username == username.lower(),
+                        GameAnalysis.status == "done",
+                        GameAnalysis.analysis_version == 2,
+                    )
+                ) + len(self._forced_mate_games(session, username))
         return status
+
+    def _forced_mate_games(self, session: Session, username: str) -> set[int]:
+        rules = self._class_rules
+        rows = session.execute(
+            select(
+                Move.game_id, Move.fen_before, Move.uci, Move.sacrifice_value, Move.eval_before_cp, Move.eval_before_mate,
+                Move.eval_after_cp, Move.eval_after_mate, Move.eval_second_cp, Move.eval_second_mate,
+            )
+            .join(GameAnalysis, GameAnalysis.game_id == Move.game_id)
+            .join(Game, Game.id == Move.game_id)
+            .where(
+                Game.username == username.lower(),
+                GameAnalysis.status == "done",
+                GameAnalysis.analysis_version == CURRENT_ANALYSIS_VERSION,
+                Move.sacrifice_value >= rules.brilliant_min_sacrifice,
+                Move.sacrifice_depth.is_(None),
+                Move.eval_before_mate.is_not(None),
+                Move.uci == Move.best_uci,
+                Move.eval_second_cp.is_not(None) | Move.eval_second_mate.is_not(None),
+            )
+        )
+        return {
+            game_id
+            for game_id, fen, uci, value, before_cp, before_mate, after_cp, after_mate, second_cp, second_mate in rows
+            if is_measurable(
+                chess.Board(fen), chess.Move.from_uci(uci), value, Evaluation(before_cp, before_mate),
+                Evaluation(after_cp, after_mate), rules, Evaluation(second_cp, second_mate),
+            )
+        }
 
     def _select_games(
         self, username: str, limit: int, time_class: str | None, retry_failed: bool
@@ -361,10 +403,16 @@ class AnalysisManager:
             return list(session.scalars(query))
 
     def _select_games_to_complete(self, username: str, limit: int, time_class: str | None) -> list[int]:
+        with self._session_factory() as session:
+            mate_games = self._forced_mate_games(session, username)
         query = (
             select(Game.id)
             .join(GameAnalysis)
-            .where(Game.username == username.lower(), GameAnalysis.status == "done", GameAnalysis.analysis_version < 2)
+            .where(
+                Game.username == username.lower(),
+                GameAnalysis.status == "done",
+                (GameAnalysis.analysis_version < CURRENT_ANALYSIS_VERSION) | Game.id.in_(mate_games),
+            )
             .order_by(Game.end_time.desc(), Game.id.desc())
             .limit(limit)
         )
@@ -442,9 +490,12 @@ class AnalysisManager:
             pgn = session.scalar(select(Game.pgn).where(Game.id == game_id))
             analysis = session.get(GameAnalysis, game_id) if completing else None
             known = self._known_moves(session, game_id) if completing else []
-        if completing and (analysis is None or analysis.status != "done" or analysis.analysis_version >= 2):
+        if completing and (
+            analysis is None or analysis.status != "done" or analysis.analysis_version > CURRENT_ANALYSIS_VERSION
+        ):
             return None  # já foi analisada de novo ou completada por outro caminho
         seen_at = analysis.analyzed_at if analysis else None
+        rechecking = completing and analysis.analysis_version >= 2
 
         def record_progress(done: int, total: int) -> None:
             with self._lock:
@@ -453,15 +504,22 @@ class AnalysisManager:
 
         for attempt in (1, 2):
             try:
-                engine = slot.get()
-                if completing and analysis.engine_version != engine.name:
+                if not rechecking:
+                    engine = slot.get()
+                if completing and not rechecking and analysis.engine_version != engine.name:
                     completing, mode = False, "full"
                     with self._lock:
                         self._completing.discard(game_id)
-                if completing:
-                    extras = complete_game(pgn, known, engine, self._depth, self._stop.is_set, record_progress)
+                if rechecking:
+                    extras = recheck_sacrifices(pgn, known, slot.get, self._stop.is_set, record_progress, self._class_rules)
+                elif completing:
+                    extras = complete_game(
+                        pgn, known, engine, self._depth, self._stop.is_set, record_progress, self._class_rules
+                    )
                 else:
-                    moves = analyze_game(game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress)
+                    moves = analyze_game(
+                        game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress, self._class_rules
+                    )
             except AnalysisStopped:
                 return None  # a partida em andamento é descartada
             except InvalidGame as error:
@@ -484,10 +542,12 @@ class AnalysisManager:
                     return "failed"
             else:
                 if completing:
-                    if not self._save_completion(game_id, seen_at, extras):
+                    if not self._save_completion(
+                        game_id, seen_at, extras, rechecking, analysis.analysis_version == CURRENT_ANALYSIS_VERSION
+                    ):
                         return None  # a partida foi analisada de novo no meio: o resultado não vale
                 else:
-                    self._save(game_id, engine.name, moves, analysis_version=2 if mode == "full" else 1)
+                    self._save(game_id, engine.name, moves, analysis_version=CURRENT_ANALYSIS_VERSION if mode == "full" else 1)
                 with self._lock:
                     self._crashes = 0
                 if not completing:
@@ -498,9 +558,20 @@ class AnalysisManager:
     @staticmethod
     def _known_moves(session: Session, game_id: int) -> list[KnownMove]:
         rows = session.execute(
-            select(Move.ply, Move.uci, Move.best_uci).where(Move.game_id == game_id).order_by(Move.ply)
+            select(
+                Move.ply, Move.uci, Move.best_uci,
+                Move.eval_before_cp, Move.eval_before_mate, Move.eval_after_cp, Move.eval_after_mate,
+                Move.eval_second_cp, Move.eval_second_mate, Move.sacrifice_loss, Move.sacrifice_depth,
+            ).where(Move.game_id == game_id).order_by(Move.ply)
         )
-        return [KnownMove(ply, uci, best_uci) for ply, uci, best_uci in rows]
+        return [
+            KnownMove(
+                ply, uci, best_uci, Evaluation(before_cp, before_mate), Evaluation(after_cp, after_mate),
+                None if second_cp is None and second_mate is None else Evaluation(second_cp, second_mate),
+                loss, depth,
+            )
+            for ply, uci, best_uci, before_cp, before_mate, after_cp, after_mate, second_cp, second_mate, loss, depth in rows
+        ]
 
     def _save(
         self, game_id: int, version: str, moves: list[Move], error: str | None = None, analysis_version: int = 1
@@ -532,7 +603,10 @@ class AnalysisManager:
             )
             session.add_all(moves)
 
-    def _save_completion(self, game_id: int, seen_at: datetime, extras: dict[int, MoveExtras]) -> bool:
+    def _save_completion(
+        self, game_id: int, seen_at: datetime, extras: dict[int, MoveExtras], rechecking: bool = False,
+        already_current: bool = False,
+    ) -> bool:
         """Grava SÓ as colunas novas, numa transação. False: a partida mudou (nova análise) e nada foi gravado.
 
         Quem decide é `analyzed_at`: uma análise nova o troca e o complemento, feito sobre a antiga, não vale mais.
@@ -543,29 +617,31 @@ class AnalysisManager:
                 .where(
                     GameAnalysis.game_id == game_id,
                     GameAnalysis.status == "done",
-                    GameAnalysis.analysis_version < 2,
+                    GameAnalysis.analysis_version <= CURRENT_ANALYSIS_VERSION - (0 if already_current else 1),
                     GameAnalysis.analyzed_at == seen_at,
                 )
-                .values(analysis_version=2)
+                .values(analysis_version=CURRENT_ANALYSIS_VERSION)
             )
             if claimed.rowcount != 1:
                 return False
             for ply, item in extras.items():
-                session.execute(
-                    update(Move)
-                    .where(Move.game_id == game_id, Move.ply == ply)
-                    .values(
+                values = dict(
+                    sacrifice_value=item.sacrifice_value,
+                    sacrifice_loss=item.sacrifice_loss,
+                    sacrifice_depth=item.sacrifice_depth,
+                )
+                if not rechecking:
+                    values.update(
                         eval_second_cp=item.second.cp if item.second else None,
                         eval_second_mate=item.second.mate if item.second else None,
-                        sacrifice_value=item.sacrifice_value,
                     )
-                )
+                session.execute(update(Move).where(Move.game_id == game_id, Move.ply == ply).values(**values))
             session.flush()
             rows = {row.ply: row for row in session.scalars(select(Move).where(Move.game_id == game_id))}
             session.execute(  # a contagem das classes entra na mesma transação do complemento
                 update(GameAnalysis)
                 .where(GameAnalysis.game_id == game_id)
-                .values(**analysis_columns(session.get(Game, game_id), rows, self._class_rules, 2))
+                .values(**analysis_columns(session.get(Game, game_id), rows, self._class_rules, CURRENT_ANALYSIS_VERSION))
             )
         return True
 

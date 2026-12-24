@@ -178,6 +178,8 @@ class Move(Base):
     eval_second_cp: Mapped[int | None]  # 2º melhor lance, só onde o jogador jogou o melhor (brancas)
     eval_second_mate: Mapped[int | None]  # nunca junto com eval_second_cp (garantido por quem grava)
     sacrifice_value: Mapped[int | None]  # material entregue; 0: não foi sacrifício
+    sacrifice_loss: Mapped[float | None]
+    sacrifice_depth: Mapped[int | None]
 
 
 class Puzzle(Base):

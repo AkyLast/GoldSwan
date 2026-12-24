@@ -230,6 +230,7 @@ class AnalysisStatus(BaseModel):
     engine: EngineInfo
     pending_games: int = 0
     pending_review: int = 0  # partidas analisadas na versão 1: as que "completar" atenderia
+    pending_sacrifice: int = 0
 
 
 class Thresholds(BaseModel):
@@ -420,9 +421,12 @@ class GameMove(BaseModel):
     move_class: MoveClass | None = None
     is_sacrifice: bool | None = None
     sacrifice_value: int | None = None
+    sacrifice_loss: float | None = None
+    sacrifice_depth: int | None = None
     eval_second: EvaluationOut | None = None
     second_margin: float | None = None
     only_move: bool | None = None
+    forced: bool = False
     in_book: bool = False
     comment: str | None = None
     effects: list[MoveEffect] = Field(default_factory=list)
@@ -438,6 +442,10 @@ class ClassRulesOut(BaseModel):
     brilliant_min_after: float
     missed_opponent_loss: float
     missed_min_chance: float
+    brilliant_min_legal: int
+    brilliant_max_before: float
+    brilliant_max_loss: float
+    sacrifice_depth: int
 
 
 class ReviewCounts(BaseModel):

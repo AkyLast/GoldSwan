@@ -145,6 +145,10 @@ def read_class_rules(values: dict) -> ClassRules:
         brilliant_min_sacrifice=read_int(values, "CLASS_BRILLIANT_MIN_SACRIFICE", default.brilliant_min_sacrifice, maximum=9, minimum=2),
         missed_opponent_loss=read_float(values, "CLASS_MISSED_OPPONENT_LOSS", default.missed_opponent_loss, maximum=100, minimum=1),
         missed_min_chance=read_float(values, "CLASS_MISSED_MIN_CHANCE", default.missed_min_chance, maximum=100, minimum=0),
+        brilliant_min_legal=read_int(values, "CLASS_BRILLIANT_MIN_LEGAL", default.brilliant_min_legal, maximum=10, minimum=1),
+        brilliant_max_before=read_float(values, "CLASS_BRILLIANT_MAX_BEFORE", default.brilliant_max_before, maximum=100, minimum=50),
+        brilliant_max_loss=read_float(values, "CLASS_BRILLIANT_MAX_LOSS", default.brilliant_max_loss, maximum=10, minimum=0.1),
+        sacrifice_depth=read_int(values, "SACRIFICE_DEPTH", default.sacrifice_depth, maximum=24, minimum=12),
     )
 
 
