@@ -141,6 +141,17 @@ não depende deles.
 GOLDFISH_MEDIDA_DIR=/pasta/com/os/bancos .venv/bin/python -m pytest tests/test_fase3_indice.py -q
 ```
 
+### Testes com rótulos locais (opcional)
+
+`tests/test_brilhante_rotulos_locais.py` e `tests/test_classes_rotulos_locais.py` conferem as regras de classe
+contra casos reais guardados fora do repositório (`casos_brilhante.json` e `casos_erro.json`). Para rodá-los,
+aponte `GOLDFISH_ROTULOS_DIR` para a pasta que contém esses arquivos. Sem a variável (como no CI, que nunca a
+define) os dois arquivos são pulados.
+
+```bash
+GOLDFISH_ROTULOS_DIR=/pasta/com/os/casos .venv/bin/python -m pytest tests/test_brilhante_rotulos_locais.py -q
+```
+
 ## Análise com Stockfish
 
 O contrato (rotas e regras) está em [`../docs/API.md`](../docs/API.md).

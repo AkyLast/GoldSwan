@@ -14,7 +14,7 @@ from tests.test_completar import (
     QUEEN_LOST,
     RecordingEngine,
     build,
-    fresh_engine,
+    fresh_engine as fresh_engine,
     new_columns,
     seeded_queen_game,
     wait_idle,

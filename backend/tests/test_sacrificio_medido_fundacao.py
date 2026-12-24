@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import chess
 import chess.engine
 import pytest

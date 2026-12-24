@@ -14,7 +14,7 @@ from tests.test_completar import (
     UCIS,
     RecordingEngine,
     build,
-    fresh_engine,
+    fresh_engine as fresh_engine,
     new_columns,
     snapshot,
     wait_idle,
