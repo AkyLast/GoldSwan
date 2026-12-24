@@ -134,7 +134,7 @@ def validar_curva(dados) -> Curva:
 def ler_curva(caminho: Path) -> Curva:
     try:
         dados = json.loads(caminho.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as erro:
+    except (json.JSONDecodeError, UnicodeDecodeError) as erro:
         raise CurvaInvalida(f"{caminho.name}: JSON ilegível ({erro})") from erro
     return validar_curva(dados)
 

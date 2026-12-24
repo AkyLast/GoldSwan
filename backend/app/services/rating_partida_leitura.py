@@ -95,7 +95,7 @@ def carregar_lances(session: Session, ids: Sequence[int]) -> dict[int, list]:
         .order_by(Move.game_id, Move.ply)
     )
     lances = defaultdict(list)
-    for game_id, *campos in session.execute(consulta).tuples():
+    for game_id, *campos in session.execute(consulta):
         lances[game_id].append(LanceLido(*campos))
     return lances
 

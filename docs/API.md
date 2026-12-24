@@ -5352,7 +5352,7 @@ Para cada lado de uma partida analisada: a precisão no método da curva, a prec
 | `curve_platform`, `curve_depth` | curva usada (`chesscom`, d14) |
 | `analysis_depth` | profundidade da análise gravada; abaixo da curva vem o aviso `depth_below_curve` |
 
-Com o lado `unavailable`, `expected_accuracy`, `diff_pp`, `estimate`, `bound` e `band` são `null`. `accuracy` vem preenchida sempre que a precisão foi calculada (inclusive em `short_game` e `daily_not_in_sample`) e é `null` em `invalid_accuracy`. `user` e `opponent` são independentes: o rating nulo de um lado não tira o outro.
+Com o lado `unavailable`, `expected_accuracy`, `diff_pp`, `estimate`, `bound` e `band` são `null`. `accuracy` vem preenchida sempre que a precisão foi calculada (inclusive em `short_game` e `daily_not_in_sample`) e é `null` em `invalid_accuracy` quando o valor não é um número finito (uma precisão finita fora de 0 a 100 vem preenchida, com o mesmo motivo). `user` e `opponent` são independentes: o rating nulo de um lado não tira o outro.
 
 ### Motivos
 

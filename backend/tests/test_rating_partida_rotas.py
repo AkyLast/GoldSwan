@@ -161,6 +161,15 @@ def test_full_com_piso_e_saturacao_por_baixo(tmp_path, monkeypatch):
     assert a["band"] == {"low": 100, "high": 550}
 
 
+def test_label_nunca_mostra_o_piso(tmp_path, monkeypatch):
+    monkeypatch.setattr(rating_partida, "carregar_curva", curva_v1_1)
+    app, client = app_com(tmp_path)
+    [jogo] = semear(app, [(partida(uuid="p", user_rating=300), CAPIVARADAS, analise)])
+    usuario = pedir(client, [jogo])["items"][0]["user"]
+    assert usuario["status"] == "ok"
+    assert (usuario["estimate"], usuario["bound"], usuario["floor_applied"], usuario["band"]) == (None, None, False, None)
+
+
 def test_precisao_invalida_vira_invalid_accuracy(tmp_path, monkeypatch):
     def nan(status, lances, cor, **_):
         return PrecisaoDoLado("ok", precisao=float("nan"), lances=30)
@@ -233,6 +242,21 @@ def test_curva_de_versao_desconhecida_vira_curve_invalid(tmp_path, curva_no_disc
     app, client = app_com(tmp_path / "app", rating_publication="full")
     [jogo] = semear(app, [(partida(uuid="a"), LONGA, analise)])
     corpo = pedir(client, [jogo])
+    assert (corpo["publication"], corpo["version"]) == ("label", "rp1.invalid.p1")
+    assert corpo["items"][0]["reason"] == "curve_invalid"
+
+
+def test_curva_que_nao_e_utf8_vira_curve_invalid(tmp_path, monkeypatch):
+    arquivo = tmp_path / "curva_quebrada.json"
+    arquivo.write_bytes(b'{"version": "1.1", "chesscom": \xff\xfe}')
+    monkeypatch.setattr(rating_partida, "ARQUIVOS_CURVA", {"1.1": arquivo})
+    rating_partida.carregar_curva.cache_clear()
+    try:
+        app, client = app_com(tmp_path / "app", rating_publication="full")
+        [jogo] = semear(app, [(partida(uuid="a"), LONGA, analise)])
+        corpo = pedir(client, [jogo])
+    finally:
+        rating_partida.carregar_curva.cache_clear()
     assert (corpo["publication"], corpo["version"]) == ("label", "rp1.invalid.p1")
     assert corpo["items"][0]["reason"] == "curve_invalid"
 
@@ -404,6 +428,17 @@ def test_ancora_antes_reconstruida(tmp_path):
     assert (dois["user"]["anchor_rating"], dois["user"]["recorded_rating"]) == (980, 1000)
     assert (dois["opponent"]["anchor_rating"], dois["opponent"]["recorded_rating"]) == (1180, 1200)
     assert tres["user"]["reason"] == "no_rating"
+
+
+def test_ancora_antes_reconstruida_ignora_outra_conta(tmp_path):
+    app, client = app_com(tmp_path, rating_anchor="antes_reconstruido")
+    _, _, segunda = semear(app, [
+        (partida(uuid="1", minutos=0, user_rating=980), LONGA, analise),
+        (partida("carol", uuid="2", minutos=5, user_rating=1500), LONGA, analise),
+        (partida(uuid="3", minutos=10, user_rating=1000, opponent_rating=1200), LONGA, analise),
+    ])
+    usuario = pedir(client, [segunda])["items"][0]["user"]
+    assert usuario["anchor_rating"] == 980
 
 
 def test_ancora_gravada_e_o_padrao(tmp_path):
