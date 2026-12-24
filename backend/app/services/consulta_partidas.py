@@ -45,6 +45,7 @@ from app.services.classes import (
     classify_move,
     count_classes,
     game_accuracy,
+    has_unique_forced_mate,
     is_obvious_capture,
     is_sacrifice,
     second_margin,
@@ -381,6 +382,7 @@ def add_review(
     before = Evaluation(row.eval_before_cp, row.eval_before_mate)
     after = Evaluation(row.eval_after_cp, row.eval_after_mate)
     margin = None
+    second = None
     if row.eval_second_cp is not None or row.eval_second_mate is not None:
         second = Evaluation(row.eval_second_cp, row.eval_second_mate)
         margin = second_margin(before, second, row.color)
@@ -403,6 +405,7 @@ def add_review(
         king_move=king_move,
         sacrifice_loss=row.sacrifice_loss,
         sacrifice_depth=row.sacrifice_depth,
+        forced_mate=row.uci == row.best_uci and has_unique_forced_mate(before, second, row.color),
     )
     item.is_sacrifice = is_sacrifice(facts, rules)
     item.move_class = classify_move(facts, rules)

@@ -13,7 +13,7 @@ import chess
 import chess.pgn
 
 from app.db.models import Move
-from app.services.classes import ClassRules, MoveFacts, is_sacrifice_candidate
+from app.services.classes import ClassRules, MoveFacts, has_unique_forced_mate, is_sacrifice_candidate
 from app.services.classificador import Evaluation, game_phase, win_chance, win_chance_loss
 from app.services.sacrificio import moved_piece_sacrifice
 from app.services.stockfish import ChessEngine, LineResult, PositionResult
@@ -87,6 +87,9 @@ class KnownMove:
     best_uci: str | None
     eval_before: Evaluation | None = None
     eval_after: Evaluation | None = None
+    eval_second: Evaluation | None = None
+    sacrifice_loss: float | None = None
+    sacrifice_depth: int | None = None
 
 
 def second_best(board: chess.Board, best: chess.Move | None, move: chess.Move, engine: ChessEngine, depth: int) -> Evaluation | None:
@@ -113,7 +116,8 @@ def measured_loss(lines: list[LineResult], move: chess.Move, mover: str) -> tupl
 
 
 def is_measurable(
-    board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation, rules: ClassRules
+    board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation, rules: ClassRules,
+    second: Evaluation | None = None,
 ) -> bool:
     mover = "white" if board.turn == chess.WHITE else "black"
     facts = MoveFacts(
@@ -124,6 +128,7 @@ def is_measurable(
         sacrifice_value=value,
         legal_moves=board.legal_moves.count(),
         king_move=board.piece_type_at(move.from_square) == chess.KING,
+        forced_mate=has_unique_forced_mate(before, second, mover),
     )
     return is_sacrifice_candidate(facts, rules)
 
@@ -139,9 +144,9 @@ def search_sacrifice(
 
 def measure_sacrifice(
     board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation,
-    engine: ChessEngine, rules: ClassRules,
+    engine: ChessEngine, rules: ClassRules, second: Evaluation | None = None,
 ) -> tuple[float | None, int | None]:
-    if not is_measurable(board, move, value, before, after, rules):
+    if not is_measurable(board, move, value, before, after, rules, second):
         return None, None
     return search_sacrifice(board, move, engine, rules)
 
@@ -181,7 +186,7 @@ def complete_game(
         extras = extras_for(board, move, best, engine, depth)
         if extras.sacrifice_value and saved.eval_before and saved.eval_after:
             loss, reached = measure_sacrifice(
-                board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, engine, rules
+                board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, engine, rules, extras.second
             )
             extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
         result[saved.ply] = extras
@@ -207,9 +212,13 @@ def recheck_sacrifices(
         if move.uci() != saved.uci:
             raise InvalidGame("PGN diferente dos lances gravados")
         extras = MoveExtras(None, moved_piece_sacrifice(board, move))
-        if (
+        if saved.sacrifice_depth is not None and saved.sacrifice_depth >= rules.sacrifice_depth:
+            extras = replace(extras, sacrifice_loss=saved.sacrifice_loss, sacrifice_depth=saved.sacrifice_depth)
+        elif (
             extras.sacrifice_value and saved.eval_before and saved.eval_after
-            and is_measurable(board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, rules)
+            and is_measurable(
+                board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, rules, saved.eval_second
+            )
         ):
             loss, reached = search_sacrifice(board, move, engine_for(), rules)
             extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
@@ -265,7 +274,8 @@ def analyze_game(
         if extras is not None:
             if board_before is not None:
                 loss, reached = measure_sacrifice(
-                    board_before, move, extras.sacrifice_value, before.evaluation, after.evaluation, engine, rules
+                    board_before, move, extras.sacrifice_value, before.evaluation, after.evaluation, engine, rules,
+                    extras.second,
                 )
                 extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
             apply_extras(row, extras)

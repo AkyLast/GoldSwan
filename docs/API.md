@@ -3678,7 +3678,8 @@ Precedência: **`brilliant` é decidido primeiro** (a linha dele não está no t
 `win_chance_loss`, `win_chance_before` e `win_chance_after` (de quem fez o lance). Detalhes:
 
 - **Chance perdida vale antes de capivarada** (desde a CL-1b): se o lance perdeu ≥ 5, o adversário errou antes (≥ 10) e a chance de quem joga era ≥ 50, o lance é `missed_opportunity`, mesmo com perda ≥ 20. Sem erro do adversário, ou com chance antes abaixo de 50, perda ≥ 20 continua `blunder`. Os cortes 5/10/20 e a curva não mudaram. O adversário "errou" quando o lance dele tem `win_chance_loss` ≥ 10 (a mesma perda que a API já devolve). **A lista de partidas conta capivaradas pela classe e o Painel pela perda: as duas só coincidem quando o rival não tinha errado antes** (o Painel e `errors.blunders` seguem contando perda ≥ 20 e serão alinhados em outra etapa). Quando o lance anterior do adversário foi um Brilhante, o erro dele conta pela perda medida (a mesma que `win_chance_loss` mostra nele), não pela guardada.
-- **Posição decidida não é brilhante** (chance antes abaixo de `CLASS_BRILLIANT_BAND` ou acima do menor entre `100 − CLASS_BRILLIANT_BAND` e `CLASS_BRILLIANT_MAX_BEFORE`, padrão 5 a 90) e **sacrifício que termina pior que igual não é brilhante** (chance depois < 50). Em posição já perdida ou já ganha o lance pode ser `great` ou `best`, nunca `brilliant`. O teto de "já ganho" (90) é um teto a mais: o teto efetivo do `brilliant` é o menor entre ele e `100 − piso` (95 no padrão), então um piso acima de 10 continua apertando a faixa como antes.
+- **Posição decidida não é brilhante** (chance antes abaixo de `CLASS_BRILLIANT_BAND` ou acima do menor entre `100 − CLASS_BRILLIANT_BAND` e `CLASS_BRILLIANT_MAX_BEFORE`, padrão 5 a 90) e **sacrifício que termina pior que igual não é brilhante** (chance depois < 50). Em posição já perdida ou já ganha o lance pode ser `great` ou `best`, nunca `brilliant`, **com uma exceção: o mate forçado único** (abaixo). O teto de "já ganho" (90) é um teto a mais: o teto efetivo do `brilliant` é o menor entre ele e `100 − piso` (95 no padrão), então um piso acima de 10 continua apertando a faixa como antes.
+- **Exceção, mate forçado único (`CLASSES_CODE_VERSION` 6):** os dois tetos (`CLASS_BRILLIANT_BAND` e `CLASS_BRILLIANT_MAX_BEFORE`) não valem quando quem joga tem **mate forçado a seu favor antes do lance** (`eval_before.mate` positivo para as brancas ou negativo para as pretas, com pelo menos 1), **o lance jogado é o melhor do motor** (só então existe `eval_second`) e o **segundo melhor não tem mate a favor de quem joga ou tem mate pelo menos 2 lances mais longo** (mate em 3 contra mate em 5 vale; contra mate em 4, 3 ou menos, não vale). É a função `has_unique_forced_mate`, calculada só das colunas guardadas (nenhum campo novo nem migração); o resto da regra do `brilliant` continua valendo (peça movida ≥ 2, não rei, ≥ 2 legais, chance depois ≥ 50 e **perda medida < 3 a `SACRIFICE_DEPTH`**). A constante do "pelo menos 2" é `FORCED_MATE_LEAD`, fixa no código. Chance 100 sem mate forçado (só vantagem de peças) continua fora do `brilliant`.
 - **Lance forçado e lance de rei não são brilhantes** (desde a regra do Game Review): com **um só lance legal** antes do lance (menos que `CLASS_BRILLIANT_MIN_LEGAL`) não há escolha, logo não há sacrifício; e lance de rei não é sacrifício **de peça** (sem variável). O lance cai para `great`, `best` ou o que valer na tabela. Valem também para `is_sacrifice` (abaixo). Calculado na consulta, a partir do PGN (nada novo é gravado no banco).
 - **`great` sem recaptura e sem captura de dama ou torre**: no spec o critério era só "o 2º melhor perde ≥ 10". Medido em 2.352 lances, **129 seriam "excelentes" pelo critério do spec e 41 % deles eram jogadas óbvias** (35 % recapturas, 21 % capturas de dama ou torre, com sobreposição); sem elas, restam 75 (3,2 % dos lances). As jogadas filtradas viram `best`. Recaptura = capturar na casa onde o adversário acabou de capturar. Desvio do spec, a confirmar.
 - **Lance único** (só um lance legal) é `best`, nunca `great`.
@@ -3694,7 +3695,7 @@ Precedência: **`brilliant` é decidido primeiro** (a linha dele não está no t
 | `CLASS_GREAT_MARGIN` | 10 | 1 a 100 | quanto o 2º melhor lance precisa perder para o 1º |
 | `CLASS_BRILLIANT_MIN_SACRIFICE` | 2 | 2 a 9 | material mínimo entregue **na peça movida** para `brilliant` e `is_sacrifice` (2 = bispo ou cavalo por um peão, ou mais) |
 | `CLASS_BRILLIANT_BAND` | 5 | 0 a 49 | "posição não decidida": chance antes entre `BAND` e `100 − BAND` (e ainda abaixo de `MAX_BEFORE`) |
-| `CLASS_BRILLIANT_MAX_BEFORE` | 90 | 50 a 100 | teto adicional de "já ganho": `brilliant` e `is_sacrifice` só com chance antes de até este valor; para o `brilliant` vale o menor entre este e `100 − BAND` (antes só valia `100 − BAND`, 95); `is_sacrifice` nunca teve teto por `BAND` |
+| `CLASS_BRILLIANT_MAX_BEFORE` | 90 | 50 a 100 | teto adicional de "já ganho": `brilliant` e `is_sacrifice` só com chance antes de até este valor (**exceto no mate forçado único**, que ignora este teto e a faixa de `BAND`); para o `brilliant` vale o menor entre este e `100 − BAND` (antes só valia `100 − BAND`, 95); `is_sacrifice` nunca teve teto por `BAND` |
 | `CLASS_BRILLIANT_MIN_LEGAL` | 2 | 1 a 10 | lance com menos lances legais que isto antes dele (forçado) não é `brilliant` nem `is_sacrifice`; 1 desliga a regra |
 | `CLASS_BRILLIANT_MIN_AFTER` | 50 | 0 a 100 | chance mínima depois do sacrifício |
 | `CLASS_BRILLIANT_MAX_LOSS` | 3 | 0,1 a 10 | perda máxima, **medida na busca dedicada ao sacrifício**, para o lance ser `brilliant` e `is_sacrifice` |
@@ -4073,7 +4074,7 @@ Nova query opcional **`mode`**: `full` ou `fast` (padrão `ANALYSIS_MODE`). `par
 
 ### `POST /api/analysis/complete` (novo)
 
-Completa a classificação das partidas `done` na versão 1 e recalcula o sacrifício das da versão 2. Responde na hora, `202`, com o formato de `GET /api/analysis` e `params.kind: "complete"`, `params.mode: "full"`.
+Completa a classificação das partidas `done` na versão 1 e recalcula o sacrifício das da versão 2. Também mede, nas partidas da versão 3, o lance de **mate forçado único** que ainda não foi medido (a partida continua na versão 3 e só esse lance vai ao motor). Responde na hora, `202`, com o formato de `GET /api/analysis` e `params.kind: "complete"`, `params.mode: "full"`.
 
 | Query (opcional) | Valores | Padrão |
 |---|---|---|
@@ -4094,7 +4095,7 @@ nome do motor que a analisou, e o cache de avaliações guarda a versão na chav
 | Campo novo | Significado |
 |---|---|
 | `pending_review` | partidas `done` na versão 1 (as que o botão completaria). Em `fast` o número não cai por si |
-| `pending_sacrifice` | partidas `done` na versão 2 (as que o botão recalcularia o sacrifício). Independente de `pending_review`: uma partida está em um ou no outro, nunca nos dois |
+| `pending_sacrifice` | partidas `done` na versão 2 (as que o botão recalcularia o sacrifício) **mais** as da versão 3 com um lance de mate forçado único ainda sem a medida a `SACRIFICE_DEPTH` (o botão mede só esse lance: os já medidos não são medidos de novo e a partida continua na versão 3). Independente de `pending_review`: uma partida está em um ou no outro, nunca nos dois |
 | `params.mode`, `params.kind` | como acima; `null` quando `idle` |
 
 `pending_games` continua igual (partidas **sem** análise). O andamento do botão é `progress` (`games_done`, `games_failed`, `games_total`); a estimativa de tempo
@@ -4526,7 +4527,7 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 **Como é calculado sem custar o que a precisão custou:**
 
 - Migração `0008`: `game_analyses.class_counts` (texto JSON, nulo) e `game_analyses.class_counts_key` (texto, nulo). A lista já faz `LEFT JOIN game_analyses`; as duas colunas entram na mesma consulta. A lista continua com **3 consultas** (total, página, erros) quando `classes_index` é `idle`, o caso normal; só **durante a recontagem** (`running`) ou depois de uma falha da thread (`failed`) faz uma **4ª**, o `COUNT` de `pending_games`. Nenhuma lê `moves` além do que já lê nem PGN.
-- `class_counts_key` é um resumo (hash curto) de `ClassRules` + `THRESHOLDS` + a versão do código das classes (`CLASSES_CODE_VERSION`, hoje **5**: a 4 trazia o Brilhante medido e a 5 a resposta ao Brilhante contada pela perda medida). Banco contado na versão anterior é recontado sozinho na subida, sem motor.
+- `class_counts_key` é um resumo (hash curto) de `ClassRules` + `THRESHOLDS` + a versão do código das classes (`CLASSES_CODE_VERSION`, hoje **6**: a 4 trazia o Brilhante medido, a 5 a resposta ao Brilhante contada pela perda medida e a 6 o mate forçado único acima do teto de chance). Banco contado na versão anterior é recontado sozinho na subida, sem motor.
 
 **Regra de gravação (uma só, para todos os caminhos que escrevem `game_analyses`):**
 

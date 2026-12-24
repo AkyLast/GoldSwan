@@ -16,6 +16,7 @@ CLASS_ORDER = (
 )
 SACRIFICE_MIN_VALUE = 2  # `is_sacrifice` na API: material entregue a partir daqui E o motor ainda aprova o lance (perda < excellent_loss)
 BIG_VICTIMS = (chess.QUEEN, chess.ROOK)
+FORCED_MATE_LEAD = 2
 
 ACCURACY_SCALE = 103.1668
 ACCURACY_DECAY = 0.04354
@@ -57,6 +58,7 @@ class MoveFacts:
     king_move: bool = False
     sacrifice_loss: float | None = None
     sacrifice_depth: int | None = None
+    forced_mate: bool = False
 
 
 def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
@@ -80,7 +82,7 @@ def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
 
 def sacrifice_allowed(facts: MoveFacts, rules: ClassRules) -> bool:
     chosen = facts.legal_moves is None or facts.legal_moves >= rules.brilliant_min_legal
-    return chosen and not facts.king_move and facts.chance_before <= rules.brilliant_max_before
+    return chosen and not facts.king_move and (facts.chance_before <= rules.brilliant_max_before or facts.forced_mate)
 
 
 def is_measured(facts: MoveFacts, rules: ClassRules) -> bool:
@@ -88,7 +90,7 @@ def is_measured(facts: MoveFacts, rules: ClassRules) -> bool:
 
 
 def is_sacrifice_candidate(facts: MoveFacts, rules: ClassRules) -> bool:
-    undecided = rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
+    undecided = facts.forced_mate or rules.brilliant_band <= facts.chance_before <= 100 - rules.brilliant_band
     gave_enough = facts.sacrifice_value is not None and facts.sacrifice_value >= rules.brilliant_min_sacrifice
     return gave_enough and undecided and sacrifice_allowed(facts, rules) and facts.chance_after >= rules.brilliant_min_after
 
@@ -124,6 +126,18 @@ def is_great(facts: MoveFacts, rules: ClassRules) -> bool:
 def second_margin(before: Evaluation, second: Evaluation, mover: str) -> float:
     """Quanto o 2º melhor lance perde para o melhor, em pontos de chance de quem joga (nunca negativo)."""
     return max(0.0, win_chance(before, mover) - win_chance(second, mover))
+
+
+def has_unique_forced_mate(before: Evaluation, second: Evaluation | None, mover: str) -> bool:
+    """Quem joga tem mate forçado e o 2º melhor lance não mantém um mate curto (sem mate, ou mate FORCED_MATE_LEAD lances mais longo)."""
+    if second is None or before.mate is None:
+        return False
+    sign = 1 if mover == "white" else -1
+    mine = sign * before.mate
+    if mine < 1:
+        return False
+    theirs = None if second.mate is None else sign * second.mate
+    return theirs is None or theirs < 1 or theirs >= mine + FORCED_MATE_LEAD
 
 
 def is_obvious_capture(board: chess.Board, move: chess.Move, previous_capture_square: chess.Square | None) -> bool:

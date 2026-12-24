@@ -147,16 +147,16 @@ def test_chave_diferente_mostra_nulo_conta_pendente_e_a_recontagem_corrige(tmp_p
     assert stored(app2, game_id)[1] != first_key and first_counts
 
 
-def test_banco_contado_na_versao_4_do_codigo_e_recontado_na_5(tmp_path, monkeypatch):
+def test_banco_contado_na_versao_anterior_do_codigo_e_recontado_na_atual(tmp_path, monkeypatch):
     import app.services.chave_classes as module
 
     app, [game_id] = seeded(tmp_path)
     with monkeypatch.context() as patch:
-        patch.setattr(module, "CLASSES_CODE_VERSION", 4)
+        patch.setattr(module, "CLASSES_CODE_VERSION", 5)
         old_key = rules_key(RULES)
         with TestClient(app):
             settle(app)
-    assert module.CLASSES_CODE_VERSION == 5 and stored(app, game_id)[1] == old_key != rules_key(RULES)
+    assert module.CLASSES_CODE_VERSION == 6 and stored(app, game_id)[1] == old_key != rules_key(RULES)
     with TestClient(app) as client:
         settle(app)
         body = listing(client)
@@ -376,7 +376,7 @@ def test_a_chave_muda_com_qualquer_corte_ou_com_a_versao_do_codigo(monkeypatch):
     base = rules_key(RULES)
     assert rules_key(ClassRules(excellent_loss=1.0)) != base and rules_key(ClassRules(great_margin=11.0)) != base
     with monkeypatch.context() as patch:  # cada fator sozinho, para um não esconder a falta do outro
-        patch.setattr(module, "CLASSES_CODE_VERSION", 6)
+        patch.setattr(module, "CLASSES_CODE_VERSION", 7)
         assert rules_key(RULES) != base
     with monkeypatch.context() as patch:
         patch.setattr(module, "THRESHOLDS", {"inaccuracy": 6, "mistake": 10, "blunder": 20})
