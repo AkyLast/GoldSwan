@@ -7,7 +7,7 @@ from datetime import datetime
 import chess
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.db.models import GameAnalysis, Puzzle, TrainingProgress
 from app.services.classificador import Evaluation, win_chance
@@ -15,7 +15,7 @@ from app.services.fila_analise import AnalysisManager
 from app.services.puzzles import GameData, PuzzleParams, judge, select_candidates
 from app.services.stockfish import EngineNotFound, LineResult
 from tests.puzzle_support import (
-    MATE_FEN, MATE_LINE, SCHOLAR_PGN, FakeLineEngine, build_app, line, seed_game,
+    MATE_FEN, MATE_LINE, SCHOLAR_PGN, FakeLineEngine, MutableClock, build_app, line, seed_game,
 )
 
 # 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6?? 4.Qxf7#  (pretas erram no meio-lance 6)
@@ -443,3 +443,32 @@ def test_subir_e_desligar_o_app_nao_espera_a_geracao(tmp_path):
         assert body["generation"]["state"] == "running" and body["generation"]["pending"] > 0
     assert time.monotonic() - started < 4  # desligar também não espera
     assert engine.closed
+
+
+def test_reanalisar_a_partida_do_puzzle_do_dia_no_mesmo_dia_mantem_o_puzzle_e_o_feito(tmp_path):
+    clock = MutableClock()
+    app = build_app(tmp_path, clock=clock, puzzle_engine=FakeLineEngine({MATE_FEN: UNIQUE}))
+    for uuid in ("g1", "g2"):
+        seed_game(app, SCHOLAR[:6], uuid=uuid, color="black", losses={6: 52.7}, best={6: "g7g6"})
+
+    def daily(client):
+        body = client.get("/api/training/journey", params={"today": clock.today.isoformat()}).json()
+        return {key: body["daily"][key] for key in ("puzzle_id", "done")}
+
+    with TestClient(app) as client:
+        run(app)
+        clock.advance(1)
+        before = daily(client)
+        resposta = client.post(f"/api/puzzles/{before['puzzle_id']}/attempts", json={"move": "g7g6"})
+        assert resposta.json()["correct"] is True
+        assert daily(client) == {**before, "done": True}
+        with app.state.session_factory.begin() as session:
+            game_id = session.scalar(select(Puzzle.game_id).where(Puzzle.id == before["puzzle_id"]))
+            session.execute(
+                update(GameAnalysis)
+                .where(GameAnalysis.game_id == game_id)
+                .values(puzzle_version="", analyzed_at=clock().replace(tzinfo=None))
+            )
+        run(app)
+        assert version_of(app, game_id) == PuzzleParams().version
+        assert daily(client) == {**before, "done": True}

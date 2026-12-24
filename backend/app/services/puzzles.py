@@ -247,7 +247,7 @@ class StaleAnalysis(Exception):
 # ficam (as estatísticas e o histórico de tentativas continuam falando do mesmo puzzle).
 DISCARD_COLUMNS = (
     "status", "discard_reason", "eval_best_cp", "eval_best_mate", "eval_second_cp",
-    "eval_second_mate", "engine_version", "depth", "generation", "generated_at",
+    "eval_second_mate", "engine_version", "depth", "generation",
 )
 
 
@@ -290,7 +290,7 @@ def save_game_puzzles(
             if old is not None and old.solution_uci != row["solution_uci"]:
                 # O que o usuário aprendeu era sobre outro lance: o progresso recomeça.
                 session.execute(delete(TrainingProgress).where(TrainingProgress.puzzle_id == old.id))
-            columns = {name: value for name, value in row.items() if name not in ("kind", "game_id", "ply")}
+            columns = {name: value for name, value in row.items() if name not in ("kind", "game_id", "ply", "generated_at")}
         statement = insert(Puzzle).values(row)
         session.execute(
             statement.on_conflict_do_update(index_elements=["kind", "game_id", "ply"], set_=columns)
