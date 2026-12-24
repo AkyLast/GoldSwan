@@ -136,3 +136,18 @@ def test_motor_novo_que_cai_numa_partida_sem_analise_grava_a_falha_como_antes(tm
         client.post("/api/analysis")
         wait_idle(app)
     assert analysis_of(app, game_id)[2] == "failed"
+
+
+@pytest.mark.parametrize("moves", ["", "1. e4 e5"], ids=["sem_lances", "dois_dos_quatro"])
+def test_pgn_legivel_mas_diferente_dos_lances_no_complemento_de_outra_versao_deixa_a_analise_antiga(tmp_path, moves):
+    app = build(tmp_path, engine_factory=NewEngine)
+    game_id = seed_quick(app, "velha", OLD_VERSION, 3)
+    with app.state.session_factory.begin() as session:
+        session.get(Game, game_id).pgn = make_pgn(moves=moves)
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+        status = client.get("/api/analysis").json()
+    assert status["progress"]["games_failed"] == 1
+    assert analysis_of(app, game_id) == (OLD_VERSION, 1, "done")
+    assert moves_of(app, game_id) == UCIS
