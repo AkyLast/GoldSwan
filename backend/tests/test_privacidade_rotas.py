@@ -158,6 +158,7 @@ LEITURAS = {
     "dicas-resumo": ("/api/tips/summary", {}, lambda c: not c["empty"]),
     "dicas": ("/api/tips", {}, lambda c: c["tips"] == []),
     "dicas-lotes": ("/api/tips/batches", {}, lambda c: c["batches"] == []),
+    "rating-partida": ("/api/game-ratings", {"ids": "{id}"}, lambda c: c["items"][0]["reason"] != "not_found"),
 }
 
 
@@ -170,7 +171,7 @@ def test_leituras_com_dados_nao_expoem_segredos(tmp_path, caplog, nome):
         app.state.index_manager.wait(timeout=60)
         salvo = client.put("/api/repertoire", json={"color": "black", "line": ["e2e4"], "move": "e7e5"})
         conferir_resposta(salvo, 200)
-        resposta = client.get(caminho.format(id=partida), params=parametros)
+        resposta = client.get(caminho.format(id=partida), params={k: str(v).format(id=partida) for k, v in parametros.items()})
         conferir_resposta(resposta, 200)
         assert tem_dados(resposta.json()), resposta.text
 
@@ -186,6 +187,7 @@ ERROS = {
     "profunda-parametro": ("post", "/api/analysis/deep", {"json": {"fen": FEN, "depth": 999}}, 422, "invalid_parameter"),
     "envio-sem-confirmacao": ("post", "/api/tips/generate", {"json": {}}, 409, "send_confirmation_required"),
     "analise-inexistente": ("post", "/api/games/999999/analysis", {}, 404, "game_not_found"),
+    "rating-ids": ("get", "/api/game-ratings", {"params": {"ids": "x" + FEN}}, 422, "invalid_parameter"),
 }
 
 

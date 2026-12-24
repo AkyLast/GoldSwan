@@ -16,6 +16,9 @@ DEFAULT_DATABASE_URL = "sqlite:///data/treinador.db"
 PUZZLE_CLASSES = ("inaccuracy", "mistake", "blunder")
 LLM_PROVIDERS = ("none", "openai_compat", "anthropic")
 ANALYSIS_MODES = ("full", "fast")
+RATING_PUBLICATIONS = ("off", "label", "full")
+RATING_ANCHORS = ("gravado", "antes_reconstruido")
+RATING_MEDIAN_ADJUST_LIMIT = 300
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,9 @@ class Settings:
     engine_deep_queue: int = 2
     # Nomes de host extras aceitos pela API (app.security): para abrir o app na rede local. Já valem localhost, 127.0.0.1 e [::1].
     api_allowed_hosts: tuple[str, ...] = ()
+    rating_publication: str = "label"
+    rating_median_adjust: float = 0.0
+    rating_anchor: str = "gravado"
 
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
@@ -121,6 +127,12 @@ def _load_settings(env_file: Path) -> Settings:
         engine_deep_nice=read_int(values, "ENGINE_DEEP_NICE", default=5, maximum=19, minimum=0),
         engine_deep_queue=read_int(values, "ENGINE_DEEP_QUEUE", default=2, maximum=8),
         api_allowed_hosts=parse_allowed_hosts(values.get("API_ALLOWED_HOSTS") or ""),
+        rating_publication=read_choice(values, "RATING_PUBLICATION", "label", RATING_PUBLICATIONS),
+        rating_median_adjust=read_float(
+            values, "RATING_MEDIAN_ADJUST", default=0.0,
+            maximum=RATING_MEDIAN_ADJUST_LIMIT, minimum=-RATING_MEDIAN_ADJUST_LIMIT,
+        ),
+        rating_anchor=read_choice(values, "RATING_ANCHOR", "gravado", RATING_ANCHORS),
     )
 
 
@@ -168,7 +180,7 @@ def read_float(values: dict, name: str, default: float, maximum: float, minimum:
     try:
         number = float(text.replace(",", "."))
     except ValueError:
-        number = -1.0
+        number = float("nan")
     if not minimum <= number <= maximum:  # também recusa "nan" e "inf"
         raise ValueError(f"{name} no .env deve ser um número de {minimum:g} a {maximum:g}, não {text!r}")
     return number

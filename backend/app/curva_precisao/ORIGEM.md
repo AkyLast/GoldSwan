@@ -22,6 +22,8 @@ O app lê este arquivo do disco uma vez (`app/services/rating_partida.py`) e rec
 ## Atualizar a curva
 
 1. Gere o JSON novo com o mesmo formato e aumente `version`.
-2. Acrescente a versão nova a `VERSOES_ACEITAS` em `app/services/rating_partida.py`.
-3. Atualize esta página.
-4. Rode `uv run pytest tests/test_rating_partida_curva.py`.
+2. A versão precisa estar em `VERSOES_ACEITAS` (`app/services/rating_partida.py`); a 1.1 já está. Outra versão vira `curve_invalid` na rota.
+3. Ponha o arquivo nesta pasta e aponte `ARQUIVO_CURVA` para ele.
+4. Na 1.1 (a curva com o mate corrigido), desligue `MATE_ZERO_COMPAT_COLAB` em `app/services/precisao_partida.py` no mesmo commit: o JSON e o interruptor andam juntos.
+5. Só com curva 1.1 ou maior `RATING_PUBLICATION=full` mostra o número; o ajuste da mediana (`RATING_MEDIAN_ADJUST`) é recalibrado com ela.
+6. Atualize esta página e rode `uv run pytest tests/test_rating_partida_curva.py tests/test_rating_partida_rotas.py`.

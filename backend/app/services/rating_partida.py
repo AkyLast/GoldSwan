@@ -6,7 +6,7 @@ from functools import cache
 from pathlib import Path
 
 ARQUIVO_CURVA = Path(__file__).resolve().parents[1] / "curva_precisao" / "accuracy_curve_v1.json"
-VERSOES_ACEITAS = ("1.0",)
+VERSOES_ACEITAS = ("1.0", "1.1")
 PLATAFORMAS = ("lichess", "chesscom")
 PASSO_GRADE = 50
 PISO_INCLINACAO = 0.006

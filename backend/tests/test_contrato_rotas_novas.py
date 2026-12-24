@@ -123,6 +123,18 @@ ROTAS = {
     },
 }
 
+LADO_DO_RATING_ANULAVEIS = {
+    "reason", "anchor_rating", "recorded_rating", "accuracy", "expected_accuracy", "diff_pp", "estimate", "bound",
+    "band", "curve_depth", "analysis_depth",
+}
+FAIXA = {"band": {"low": 100, "high": 600}}
+ROTAS[("get", "/api/game-ratings")] = {
+    "blocos": [("## Resposta de GET /api/game-ratings", 0, None)],
+    "extra": {"items": [{"user": FAIXA, "opponent": FAIXA}]},
+    "anulaveis": {"items[].reason", "items[].user", "items[].opponent"}
+    | {f"items[].{lado}.{campo}" for lado in ("user", "opponent") for campo in LADO_DO_RATING_ANULAVEIS},
+}
+
 ROTAS[("post", "/api/training/openings/puzzle")] = ROTAS[("get", "/api/puzzles/{puzzle_id}")]
 
 ids = [f"{metodo}-{rota.strip('/').replace('/', '_')}" for metodo, rota in ROTAS]
