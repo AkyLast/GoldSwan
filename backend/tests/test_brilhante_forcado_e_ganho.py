@@ -254,6 +254,19 @@ def test_o_brilhante_promovido_devolve_a_perda_medida_e_nenhuma_classificacao_de
     assert move["win_chance_loss"] == 1.0 and move["sacrifice_loss"] == 1.0 and move["sacrifice_depth"] == 18
 
 
+def test_brilhante_com_perda_guardada_alta_conta_em_errors_e_na_classe_brilhante_e_a_soma_fecha_com_ele(tmp_path):
+    app, _ = sacrifice_game(tmp_path, TWENTY_LEGAL_FEN, "Nc3", losses={1: 8.6})
+    with TestClient(app) as client:
+        settle(app)
+        item = listing(client)["games"][0]
+    user, errors = item["classes"]["user"], item["errors"]
+    assert errors["inaccuracies"] == 1 and user["brilliant"] == 1 and user["inaccuracy"] == 0
+    stored_high_brilliant = user["brilliant"]
+    assert errors["blunders"] + errors["inaccuracies"] + errors["mistakes"] == (
+        user["blunder"] + user["inaccuracy"] + user["mistake"] + user["missed_opportunity"] + stored_high_brilliant
+    )
+
+
 def test_sem_medida_o_lance_nao_e_brilhante_e_is_sacrifice_e_nulo(tmp_path):
     app = build_app(tmp_path)
     game_id = seed_game(app, ["e2e4"], analysis_version=2, extras={1: {"sacrifice_value": 5, "eval_second_cp": -400}})

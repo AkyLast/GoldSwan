@@ -50,6 +50,7 @@ class RecordingEngine:
     eval_entered = threading.Event()
     empty_lines = False
     crash_measure = False
+    stack_sizes: list[int] = []
     measure_gate: threading.Event | None = None
     measure_entered = threading.Event()
 
@@ -67,6 +68,7 @@ class RecordingEngine:
         cls.eval_entered = threading.Event()
         cls.empty_lines = False
         cls.crash_measure = False
+        cls.stack_sizes = []
         cls.measure_gate = None
         cls.measure_entered = threading.Event()
 
@@ -101,6 +103,7 @@ class RecordingEngine:
 
     def evaluate_lines_at(self, board: chess.Board, count: int, depth: int) -> list[LineResult]:
         self.calls.append(("lines_at", board.fen(), depth))
+        self.stack_sizes.append(len(board.move_stack))
         self.measure_entered.set()
         if self.measure_gate is not None:
             self.measure_gate.wait(30)
@@ -660,3 +663,12 @@ def test_parar_no_meio_da_medida_descarta_a_partida(tmp_path):
         wait_idle(app)
     assert snapshot(app, game_id) == before
     assert new_columns(app, game_id) == (1, [(None, None, None, None, None)] * 4)
+
+
+def test_a_medida_da_analise_nova_recebe_o_tabuleiro_com_a_pilha_de_lances(tmp_path):
+    app = build(tmp_path)
+    game_id = seed_game(app, QUEEN_LOST, analysis=None)
+    with TestClient(app) as client:
+        client.post(f"/api/games/{game_id}/analysis?mode=full")
+        wait_idle(app)
+    assert RecordingEngine.stack_sizes == [2]

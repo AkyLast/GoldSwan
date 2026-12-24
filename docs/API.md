@@ -3671,7 +3671,7 @@ Valores de `move_class` (nove) e nomes na tela:
 | `excellent` | excelente | perda < 2 |
 | `good` | bom | os demais (perda < 5) |
 
-Precedência: **a primeira linha da tabela que valer**, de cima para baixo (a ordem acima). Perda, chance antes e chance depois são as de
+Precedência: **`brilliant` é decidido primeiro** (a linha dele não está no topo da tabela, mas o código a testa antes de todas, sem olhar a perda guardada); depois vale **a primeira linha da tabela que valer**, de cima para baixo, pulando `brilliant`. Perda, chance antes e chance depois são as de
 `win_chance_loss`, `win_chance_before` e `win_chance_after` (de quem fez o lance). Detalhes:
 
 - **Oportunidade perdida vale antes de capivarada** (desde a CL-1b): se o lance perdeu ≥ 5, o adversário errou antes (≥ 10) e a chance de quem joga era ≥ 50, o lance é `missed_opportunity`, mesmo com perda ≥ 20. Sem erro do adversário, ou com chance antes abaixo de 50, perda ≥ 20 continua `blunder`. Os cortes 5/10/20 e a curva não mudaram. O adversário "errou" quando o lance dele tem `win_chance_loss` ≥ 10 (a mesma perda que a API já devolve). **A lista de partidas conta capivaradas pela classe e o Painel pela perda: as duas só coincidem quando o rival não tinha errado antes** (o Painel e `errors.blunders` seguem contando perda ≥ 20 e serão alinhados em outra etapa).
@@ -3687,7 +3687,7 @@ Precedência: **a primeira linha da tabela que valer**, de cima para baixo (a or
 
 | Variável | Padrão | Faixa | Para quê |
 |---|---|---|---|
-| `CLASS_EXCELLENT_LOSS` | 2 | 0,1 a 4,9 | perda máxima de `excellent`, `great`, `brilliant` e de `is_sacrifice`; precisa ser menor que o corte de `inaccuracy` (5) |
+| `CLASS_EXCELLENT_LOSS` | 2 | 0,1 a 4,9 | perda máxima de `excellent` e `great`; precisa ser menor que o corte de `inaccuracy` (5). **Não** limita mais `brilliant` nem `is_sacrifice`: o limite deles é `CLASS_BRILLIANT_MAX_LOSS` (3), medido a `SACRIFICE_DEPTH` |
 | `CLASS_GREAT_MARGIN` | 10 | 1 a 100 | quanto o 2º melhor lance precisa perder para o 1º |
 | `CLASS_BRILLIANT_MIN_SACRIFICE` | 2 | 2 a 9 | material mínimo entregue **na peça movida** para `brilliant` e `is_sacrifice` (2 = bispo ou cavalo por um peão, ou mais) |
 | `CLASS_BRILLIANT_BAND` | 5 | 0 a 49 | "posição não decidida": chance antes entre `BAND` e `100 − BAND` (e ainda abaixo de `MAX_BEFORE`) |
@@ -4512,7 +4512,7 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 **Invariantes (viram teste):**
 
 - Para toda partida `done` versão 2 e contada: `classes.user` e `classes.opponent` são **iguais** a `review.counts` do detalhe (mesma função, `build_moves` + `count_classes`; não existe segunda implementação).
-- `errors.blunders ≥ classes.user.blunder` e `errors.blunders + errors.inaccuracies + errors.mistakes == classes.user.blunder + classes.user.inaccuracy + classes.user.mistake + classes.user.missed_opportunity` (a oportunidade perdida **substitui** capivarada, erro e imprecisão; `errors` conta pela perda guardada e a classe vem depois da regra de oportunidade perdida, então a lista antiga "contradizia" a revisão e a diferença `errors.blunders − classes.user.blunder` é o número de capivaradas que viraram oportunidade perdida).
+- `errors.blunders ≥ classes.user.blunder` e `errors.blunders + errors.inaccuracies + errors.mistakes == classes.user.blunder + classes.user.inaccuracy + classes.user.mistake + classes.user.missed_opportunity` (a oportunidade perdida **substitui** capivarada, erro e imprecisão; **a igualdade vale só quando nenhum Brilhante tem perda guardada ≥ 5**: o Brilhante é decidido pela perda medida e conta em `classes.user.brilliant`, mas `errors` o conta pela perda guardada, então `errors.blunders + errors.inaccuracies + errors.mistakes == classes.user.blunder + classes.user.inaccuracy + classes.user.mistake + classes.user.missed_opportunity + (Brilhantes do usuário com perda guardada ≥ 5)`; `errors` conta pela perda guardada e a classe vem depois da regra de oportunidade perdida, então a lista antiga "contradizia" a revisão e a diferença `errors.blunders − classes.user.blunder` é o número de capivaradas que viraram oportunidade perdida).
 - A soma das nove classes de cada lado é o número de lances daquele jogador.
 
 **Como é calculado sem custar o que a precisão custou:**
