@@ -472,3 +472,30 @@ def test_reanalisar_a_partida_do_puzzle_do_dia_no_mesmo_dia_mantem_o_puzzle_e_o_
         run(app)
         assert version_of(app, game_id) == PuzzleParams().version
         assert daily(client) == {**before, "done": True}
+
+
+def test_descartar_e_voltar_com_outra_solucao_mantem_a_data_em_que_o_puzzle_apareceu(tmp_path):
+    clock = MutableClock()
+    engine = FakeLineEngine({MATE_FEN: UNIQUE})
+    app, engine, game_id = scholar_app(tmp_path, engine=engine, clock=clock)
+    run(app)
+    (first,) = puzzles(app)
+
+    def refazer(lines):
+        engine.lines_by_fen[MATE_FEN] = lines
+        clock.advance(1)
+        with app.state.session_factory.begin() as session:
+            session.execute(
+                update(GameAnalysis)
+                .where(GameAnalysis.game_id == game_id)
+                .values(puzzle_version="", analyzed_at=clock().replace(tzinfo=None))
+            )
+        run(app)
+        (puzzle,) = puzzles(app)
+        return puzzle
+
+    discarded = refazer([line("g7g6", cp=-20), line("d8e7", cp=-18)])
+    assert (discarded.id, discarded.status, discarded.generated_at) == (first.id, "discarded", first.generated_at)
+    back = refazer([line("d8e7", cp=-20, rest="h5f3"), line("g7g6", cp=400)])
+    assert (back.id, back.status, back.solution_uci) == (first.id, "ready", "d8e7")
+    assert back.generated_at == first.generated_at

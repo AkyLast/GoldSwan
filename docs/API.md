@@ -2218,7 +2218,9 @@ tema; por último os trancados. `state` `locked` é só de exibição: não impe
 
 `daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
 depois de acertá-lo hoje sem dica (acerto `hinted` não conta). Refazer os puzzles de uma partida (reanálise ou outra
-versão de geração) não muda a data em que cada puzzle foi gerado: o puzzle do dia continua o mesmo, com o "feito". Sem puzzle seu gerado antes de `today`, o puzzle do dia
+versão de geração) não muda a data em que cada puzzle foi gerado: o puzzle do dia continua o mesmo, com o "feito",
+mesmo se a solução mudar (o progresso do puzzle recomeça, mas o acerto de hoje continua valendo); se o puzzle for
+descartado, sai do grupo e outro vira o do dia. Sem puzzle seu gerado antes de `today`, o puzzle do dia
 vem do catálogo do Lichess (`GET /api/puzzles/{id}` devolve `kind: "lichess"`): um de rating 1200 a 1799 (sem nenhum
 nessa faixa, qualquer um), escolhido pela data e o mesmo o dia todo, mesmo depois de resolvido e mesmo se o catálogo for
 reimportado no mesmo dia (a cópia servida hoje é reaproveitada, com o "feito" dela; só sem cópia de hoje vale a escolha
