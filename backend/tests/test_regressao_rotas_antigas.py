@@ -6,7 +6,9 @@ from fastapi.testclient import TestClient
 from app import security
 from tests.orcamento_support import semear_em_massa
 from tests.puzzle_support import MutableClock, build_app
-from tests.roteiro_regressao import PARTIDAS, ausencias, carregar, executar, sem_versao_do_motor
+from tests.roteiro_regressao import (
+    MUDANCAS_DECLARADAS, PARTIDAS, ausencias, carregar, executar, nao_declaradas, sem_versao_do_motor,
+)
 from tests.test_treino import CURRENT
 
 ANTES = carregar()
@@ -41,7 +43,9 @@ def test_golden_da_main_tem_dados_de_verdade_e_so_status_200_nas_leituras():
 
 @pytest.mark.parametrize("nome", list(ANTES))
 def test_rota_antiga_devolve_os_mesmos_valores_e_so_acrescenta_campos(depois, nome):
-    achados = ausencias(sem_versao_do_motor(ANTES[nome]["corpo"]), sem_versao_do_motor(depois[nome]["corpo"]))
+    achados = nao_declaradas(
+        ausencias(sem_versao_do_motor(ANTES[nome]["corpo"]), sem_versao_do_motor(depois[nome]["corpo"]))
+    )
     assert depois[nome]["status"] == ANTES[nome]["status"]
     assert not achados, "\n".join(achados[:20])
 
@@ -59,3 +63,54 @@ def test_a_versao_do_motor_e_ambiente_mas_o_resto_do_motor_ainda_e_comparado():
     assert achados(total=3, motor={"available": False})
     assert achados(total=3, motor={"version": None})
     assert achados(total=3, motor={"version": "Outro motor 1"})
+
+
+def test_cada_mudanca_declarada_tem_nome_de_campo_e_etapa():
+    assert len(MUDANCAS_DECLARADAS) == 4
+    for caminho, regra, par, motivo in MUDANCAS_DECLARADAS:
+        assert caminho.startswith(r"\.") or caminho.startswith(r"\.(")
+        assert regra in {"igual", "menor", "maior"} and motivo.startswith("etapa ")
+        assert (par is not None) == (regra == "igual")
+
+
+def test_as_mudancas_declaradas_passam_e_so_elas():
+    antes = {
+        "class_rules": {"brilliant_min_sacrifice": 3},
+        "games": [{"classes": {"user": {"blunder": 3, "missed_opportunity": 1}, "opponent": {"blunder": 1, "missed_opportunity": 0}}}],
+        "game": {"classes": {"user": {"blunder": 2, "missed_opportunity": 0}}},
+        "review": {"counts": {"opponent": {"blunder": 2, "missed_opportunity": 0}}},
+        "moves": [{"move_class": "blunder"}],
+    }
+    depois = {
+        "class_rules": {"brilliant_min_sacrifice": 2},
+        "games": [{"classes": {"user": {"blunder": 2, "missed_opportunity": 2}, "opponent": {"blunder": 0, "missed_opportunity": 1}}}],
+        "game": {"classes": {"user": {"blunder": 1, "missed_opportunity": 1}}},
+        "review": {"counts": {"opponent": {"blunder": 1, "missed_opportunity": 1}}},
+        "moves": [{"move_class": "missed_opportunity"}],
+    }
+    assert ausencias(antes, depois) and nao_declaradas(ausencias(antes, depois)) == []
+
+
+def test_mudanca_fora_da_lista_continua_falhando():
+    base = {
+        "class_rules": {"brilliant_min_sacrifice": 3, "mistake": 10},
+        "games": [{"classes": {"user": {"blunder": 3, "mistake": 4, "missed_opportunity": 1}}}],
+        "moves": [{"move_class": "blunder"}],
+    }
+
+    def mudado(caminho, valor):
+        copia = json.loads(json.dumps(base))
+        alvo = copia
+        for parte in caminho[:-1]:
+            alvo = alvo[parte]
+        alvo[caminho[-1]] = valor
+        return nao_declaradas(ausencias(base, copia))
+
+    assert mudado(("class_rules", "brilliant_min_sacrifice"), 4)
+    assert mudado(("class_rules", "mistake"), 9)
+    assert mudado(("games", 0, "classes", "user", "mistake"), 3)
+    assert mudado(("games", 0, "classes", "user", "blunder"), 4)
+    assert mudado(("games", 0, "classes", "user", "missed_opportunity"), 0)
+    assert mudado(("moves", 0, "move_class"), "mistake")
+    assert nao_declaradas(ausencias({"games": [1]}, {"games": []}))
+    assert nao_declaradas(ausencias({"a": 1}, {}))

@@ -1,4 +1,6 @@
+import ast
 import json
+import re
 from pathlib import Path
 
 PARTIDAS = 40
@@ -92,6 +94,48 @@ def ausencias(esperado, obtido, caminho=""):
     if esperado != obtido:
         return [f"{caminho}: era {esperado!r} e agora é {obtido!r}"]
     return []
+
+
+MUDANCAS_DECLARADAS = (
+    (r"\.class_rules\.brilliant_min_sacrifice", "igual", (3, 2), "etapa 5: o piso de entrega do Brilhante passa de 3 para 2"),
+    (
+        r"\.(games\[\d+\]|game)\.classes\.(user|opponent)\.blunder|\.review\.counts\.(user|opponent)\.blunder",
+        "menor", None, "etapa 3: a capivarada que cumpre a regra da oportunidade perdida deixa de contar como capivarada",
+    ),
+    (
+        r"\.(games\[\d+\]|game)\.classes\.(user|opponent)\.missed_opportunity|\.review\.counts\.(user|opponent)\.missed_opportunity",
+        "maior", None, "etapa 3: a oportunidade perdida é decidida antes da capivarada",
+    ),
+    (
+        r"\.moves\[\d+\]\.move_class", "igual", ("blunder", "missed_opportunity"),
+        "etapa 3: o lance de capivarada que cumpre a regra vira oportunidade perdida",
+    ),
+)
+
+PADRAO_ACHADO = re.compile(r"(?P<caminho>[^:]+): era (?P<antes>.+) e agora é (?P<depois>.+)")
+
+
+def declarada(achado):
+    achou = PADRAO_ACHADO.fullmatch(achado)
+    if achou is None:
+        return False
+    try:
+        antes, depois = ast.literal_eval(achou["antes"]), ast.literal_eval(achou["depois"])
+    except (ValueError, SyntaxError):
+        return False
+    for caminho, regra, par, _ in MUDANCAS_DECLARADAS:
+        if re.fullmatch(caminho, achou["caminho"]):
+            if regra == "igual" and (antes, depois) == par:
+                return True
+            if regra == "menor" and depois < antes:
+                return True
+            if regra == "maior" and depois > antes:
+                return True
+    return False
+
+
+def nao_declaradas(achados):
+    return [achado for achado in achados if not declarada(achado)]
 
 
 def sem_versao_do_motor(corpo):
