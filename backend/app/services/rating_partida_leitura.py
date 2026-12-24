@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, aliased
 from app.db.models import Game, GameAnalysis, Move
 from app.rating_partida_schemas import GameRatingItem, GameRatings, GameRatingSide, RatingBand
 from app.services import rating_partida
-from app.services.precisao_partida import MATE_ZERO_COMPAT_COLAB, precisao_da_partida
+from app.services.precisao_partida import MATE_ZERO_COMPAT_COLAB, precisao_da_partida, serie_de_cp
 
 PUBLICACOES = ("off", "label", "full")
 PUBLICACAO_PADRAO = "label"
@@ -191,7 +191,7 @@ def montar_item(
         return item_indisponivel(game_id, "analysis_failed")
     if partida.status != "done":
         return item_indisponivel(game_id, "not_analyzed")
-    if precisao_da_partida("done", lances, partida.color).motivo == "incomplete_evaluations":
+    if serie_de_cp(lances, mate_zero_compat_colab) is None:
         return item_indisponivel(game_id, "incomplete_evaluations")
 
     ancora_usuario, ancora_adversario = ratings_ancora(partida, ancora)

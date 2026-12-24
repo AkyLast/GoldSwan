@@ -1,5 +1,4 @@
 import math
-import statistics
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -61,6 +60,11 @@ def cp_no_metodo(cp: int | None, mate: int | None, vez: str, mate_zero_compat_co
     return float(max(-CP_DE_MATE, min(CP_DE_MATE, cp)))
 
 
+def desvio_padrao_populacional(valores: Sequence[float]) -> float:
+    media = math.fsum(valores) / len(valores)
+    return math.sqrt(math.fsum((valor - media) ** 2 for valor in valores) / len(valores))
+
+
 def precisao_do_jogador(pares: Sequence[tuple[float, float]]) -> float:
     if not pares:
         return 0.0
@@ -72,7 +76,7 @@ def precisao_do_jogador(pares: Sequence[tuple[float, float]]) -> float:
     pesos = []
     for i in range(len(precisoes)):
         trecho = serie[max(0, i - janela // 2) : min(len(serie), i + janela // 2 + 1)]
-        volatilidade = statistics.pstdev(trecho) if len(trecho) > 1 else VOLATILIDADE_SEM_VIZINHOS
+        volatilidade = desvio_padrao_populacional(trecho) if len(trecho) > 1 else VOLATILIDADE_SEM_VIZINHOS
         pesos.append(max(PESO_MINIMO, min(PESO_MAXIMO, volatilidade)))
     media_ponderada = sum(precisao * peso for precisao, peso in zip(precisoes, pesos)) / sum(pesos)
 

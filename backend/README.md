@@ -524,7 +524,7 @@ Middleware em toda requisição: `Sec-Fetch-Site` diferente de `same-origin`/`no
 | Variável | Padrão | Efeito |
 |---|---|---|
 | `RATING_PUBLICATION` | `label` | `off`, `label` (sem número de rating) ou `full` (só com curva ≥ 1.1; com a 1.0 sai `label`) |
-| `RATING_MEDIAN_ADJUST` | `0` | pontos somados antes de arredondar (−300 a 300); fica em 0 até a curva 1.1, porque os −121/−52 aprovados foram medidos na curva 1.0, com o defeito do mate |
+| `RATING_MEDIAN_ADJUST` | `0` | pontos somados antes de arredondar (−300 a 300); fica em 0 enquanto a publicação for `label`. Os −121/−52 aprovados foram medidos na curva 1.0, com o defeito do mate; com a 1.1 a mediana do Chess.com pede cerca de −80 |
 | `RATING_ANCHOR` | `gravado` | `gravado` ou `antes_reconstruido` |
 
 O que convém saber antes de mexer:

@@ -378,12 +378,16 @@ def test_duas_consultas_e_so_lances_das_partidas_pedidas(tmp_path):
     app, client = app_com(tmp_path)
     pedidas = semear(app, [(partida(uuid=f"p{n}"), LONGA, analise) for n in range(3)])
     [outra] = semear(app, [(partida(uuid="fora"), OUTRA, analise)])
-    consultas = contar_consultas(app, client, pedidas)
+    falhou, sem_analise = semear(app, [
+        (partida(uuid="f"), LONGA, lambda g: analise(g, status="failed")),
+        (partida(uuid="s"), None, None),
+    ])
+    consultas = contar_consultas(app, client, [*pedidas, falhou, sem_analise])
     assert len(consultas) == 2
     [(sql, parametros)] = [c for c in consultas if "FROM moves" in c[0]]
     valores = list(parametros.values()) if isinstance(parametros, dict) else list(parametros)
     assert sorted(valores) == sorted(pedidas)
-    assert outra not in valores
+    assert outra not in valores and falhou not in valores and sem_analise not in valores
 
 
 def test_ancora_antes_reconstruida(tmp_path):

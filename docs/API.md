@@ -5382,7 +5382,7 @@ Com o lado `unavailable`, `expected_accuracy`, `diff_pp`, `estimate`, `bound` e 
 
 O app carrega a maior versão de curva disponível em `app/curva_precisao/` (hoje a 1.1; a 1.0 fica guardada) e aceita só as versões listadas em `ARQUIVOS_CURVA`; outra vira `curve_invalid` (`app/curva_precisao/ORIGEM.md`).
 
-O padrão segue a regra de validação do plano: com a curva 1.0, as medições passam em fidelidade, entrada e profundidade, mas falham em saturação (≈ 45% no limite), estabilidade e concordância com o Chess.com. Na tela, mostre "acima / em linha / abaixo do esperado" com a diferença em pp.
+O padrão segue a regra de validação do plano. Com a curva 1.1, as medições passam em fidelidade, entrada, profundidade e resultado, mas falham em saturação (≈ 39% dos lados no limite), estabilidade e concordância de sinal com o Chess.com. Na tela, mostre "acima / em linha / abaixo do esperado" com a diferença em pp.
 
 ## A estimativa do rating da partida
 
@@ -5390,7 +5390,7 @@ O padrão segue a regra de validação do plano: com a curva 1.0, as medições 
 
 - `esperada` e `inclinação` são interpoladas linearmente na grade da curva; λ = 0,285 no Chess.com com a curva 1.1 (0,273 na 1.0). O meio arredonda para cima.
 - O desvio é limitado a ±1000 antes do λ. Por isso `|estimate − R| ≤ 1000·λ + |median_adjust|` (285 no Chess.com com a curva 1.1), e um desvio de ±1000 ou mais vem com `bound`.
-- `median_adjust` fica em **0** até a curva 1.1. A mediana de +121 medida na curva 1.0 veio com o defeito do mate, então os −121 (Chess.com) e −52 (Lichess) aprovados não são ligados agora; com a publicação `label`, o ajuste nem aparece.
+- `median_adjust` fica em **0** enquanto a publicação for `label`, que não mostra a estimativa. Os −121 (Chess.com) e −52 (Lichess) aprovados vieram da curva 1.0, com o defeito do mate. Com a curva 1.1, a mediana de `estimate − R` nas partidas do app é cerca de +80 no Chess.com.
 
 ## Âncora do rating da partida
 
