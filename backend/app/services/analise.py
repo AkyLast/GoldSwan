@@ -112,10 +112,9 @@ def measured_loss(lines: list[LineResult], move: chess.Move, mover: str) -> tupl
     return None, depth
 
 
-def measure_sacrifice(
-    board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation,
-    engine: ChessEngine, rules: ClassRules,
-) -> tuple[float | None, int | None]:
+def is_measurable(
+    board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation, rules: ClassRules
+) -> bool:
     mover = "white" if board.turn == chess.WHITE else "black"
     facts = MoveFacts(
         loss=0.0,
@@ -126,11 +125,25 @@ def measure_sacrifice(
         legal_moves=board.legal_moves.count(),
         king_move=board.piece_type_at(move.from_square) == chess.KING,
     )
-    if not is_sacrifice_candidate(facts, rules):
-        return None, None
+    return is_sacrifice_candidate(facts, rules)
+
+
+def search_sacrifice(
+    board: chess.Board, move: chess.Move, engine: ChessEngine, rules: ClassRules
+) -> tuple[float | None, int | None]:
+    mover = "white" if board.turn == chess.WHITE else "black"
     engine.new_game()
     lines = engine.evaluate_lines_at(board, SACRIFICE_LINES, rules.sacrifice_depth)
     return measured_loss(lines, move, mover) if lines else (None, None)
+
+
+def measure_sacrifice(
+    board: chess.Board, move: chess.Move, value: int, before: Evaluation, after: Evaluation,
+    engine: ChessEngine, rules: ClassRules,
+) -> tuple[float | None, int | None]:
+    if not is_measurable(board, move, value, before, after, rules):
+        return None, None
+    return search_sacrifice(board, move, engine, rules)
 
 
 def extras_for(
@@ -170,6 +183,35 @@ def complete_game(
             loss, reached = measure_sacrifice(
                 board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, engine, rules
             )
+            extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
+        result[saved.ply] = extras
+        board.push(move)
+        if on_progress:
+            on_progress(done, len(moves))
+    return result
+
+
+def recheck_sacrifices(
+    pgn: str, known: list[KnownMove], engine_for: Callable[[], ChessEngine], should_stop: Callable[[], bool],
+    on_progress: Callable[[int, int], None] | None = None, rules: ClassRules = ClassRules(),
+) -> dict[int, MoveExtras]:
+    board, moves, readable = read_pgn(pgn)
+    if not readable or len(moves) != len(known):
+        raise InvalidGame("PGN ilegível ou diferente dos lances gravados")
+    result = {}
+    if on_progress:
+        on_progress(0, len(moves))
+    for done, (move, saved) in enumerate(zip(moves, known, strict=True), start=1):
+        if should_stop():
+            raise AnalysisStopped
+        if move.uci() != saved.uci:
+            raise InvalidGame("PGN diferente dos lances gravados")
+        extras = MoveExtras(None, moved_piece_sacrifice(board, move))
+        if (
+            extras.sacrifice_value and saved.eval_before and saved.eval_after
+            and is_measurable(board, move, extras.sacrifice_value, saved.eval_before, saved.eval_after, rules)
+        ):
+            loss, reached = search_sacrifice(board, move, engine_for(), rules)
             extras = replace(extras, sacrifice_loss=loss, sacrifice_depth=reached)
         result[saved.ply] = extras
         board.push(move)

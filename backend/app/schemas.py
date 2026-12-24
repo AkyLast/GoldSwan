@@ -230,6 +230,7 @@ class AnalysisStatus(BaseModel):
     engine: EngineInfo
     pending_games: int = 0
     pending_review: int = 0  # partidas analisadas na versão 1: as que "completar" atenderia
+    pending_sacrifice: int = 0
 
 
 class Thresholds(BaseModel):

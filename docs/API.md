@@ -3753,7 +3753,7 @@ Nenhum brilhante verdadeiro apareceu nessa amostra (partidas de motor fraco); o 
 
 | Tabela | Coluna | Tipo | Significado |
 |---|---|---|---|
-| `game_analyses` | `analysis_version` | inteiro, **obrigatório**, padrão **1** | `1` = análise rápida (só as classes de erro; é o que existe hoje); `2` = completa (as colunas abaixo preenchidas, sacrifício pela regra antiga); `3` = completa com o sacrifício medido (`sacrifice_loss` e `sacrifice_depth`) |
+| `game_analyses` | `analysis_version` | inteiro, **obrigatório**, padrão **1** | `1` = análise rápida (só as classes de erro; é o que existe hoje); `2` = completa (as colunas abaixo preenchidas, sacrifício pela regra antiga; **nunca é gravada por código novo**, só existe em partidas antigas até o recálculo); `3` = completa com o sacrifício medido (`sacrifice_loss` e `sacrifice_depth`) |
 | `moves` | `eval_second_cp` | inteiro, nulo | avaliação do **2º melhor lance** da posição antes do lance (o melhor entre todos menos o melhor), **ponto de vista das brancas** (como `eval_before_cp`) |
 | `moves` | `eval_second_mate` | inteiro, nulo | idem, em mate (nunca junto com `eval_second_cp`: quem grava garante; **sem `CHECK`** no banco, porque um `CHECK` obriga o SQLite a recriar `moves` e apagaria seus gatilhos) |
 | `moves` | `sacrifice_value` | inteiro, nulo | material entregue (0 se não foi sacrifício) na versão 2; `NULL` na versão 1 |
@@ -3813,10 +3813,11 @@ Como a fila de análise e a de puzzles rodam com `nice 10`, o computador continu
 
 O botão **"Reanalisar com a classificação completa"** do front chama `POST /api/analysis/complete` (todas) ou `POST /api/games/{id}/analysis?mode=full` (uma). **Com o mesmo motor da análise original, não se refaz a análise** (com outro, ver o último item da lista):
 
-- Candidatas: partidas `done` com `analysis_version` **1**, da mais recente para a mais antiga (mesma ordem da fila). Cada partida é gravada **em uma transação**: as colunas novas, `analysis_version = 2`; **nada mais é escrito**.
+- Candidatas: partidas `done` com `analysis_version` **1** (completar) ou **2** (recalcular o sacrifício, abaixo), da mais recente para a mais antiga (mesma ordem da fila). Cada partida é gravada **em uma transação**: as colunas novas, `analysis_version = 3`; **nada mais é escrito**.
 - O trabalho por partida: lê as avaliações **já gravadas**; para os lances em que o jogador jogou o melhor lance (`uci == best_uci`), uma busca restrita aos outros lances na profundidade `ANALYSIS_DEPTH`;
   a regra estática de sacrifício em todos os lances e, nos candidatos, a medida a `SACRIFICE_DEPTH`.
-- **Retomável:** parar (`POST /api/analysis/stop`), fechar o app ou cair não perde nada; a próxima chamada pega as que ainda estão na versão 1. Partida interrompida no meio é descartada, como na análise.
+- **Partida na versão 2 (recálculo do sacrifício):** reescreve `sacrifice_value` em **todos** os lances pela regra estática da peça movida (sem motor), mede só os candidatos (`sacrifice_loss` e `sacrifice_depth`, uma busca multipv 4 a `SACRIFICE_DEPTH` com o hash limpo) e sobe para a versão 3, com a contagem de classes e a chave regravadas **na mesma transação**. **Não toca** em `eval_second_*`, avaliações, melhor lance, `win_chance_loss`, puzzles nem precisão. **Ignora `engine_version`**: trocar de motor não refaz análise das partidas já completas. Partida sem candidato sobe sem abrir motor. Parada, queda do motor ou análise nova no meio deixam a partida na versão 2 (a queda conta em `games_failed`).
+- **Retomável:** parar (`POST /api/analysis/stop`), fechar o app ou cair não perde nada; a próxima chamada pega as que ainda estão na versão 1 ou 2. Partida interrompida no meio é descartada, como na análise.
 - **Sem apagar nada até concluir** (e nem depois): as colunas antigas nunca são reescritas. **Falha** (motor caiu, PGN ilegível): conta em `games_failed`, **a partida continua como estava** (versão 1, análise `done`; ao contrário da análise nova, não vira `failed`) e entra de novo na próxima chamada.
 - Se a partida for **analisada de novo** enquanto o motor trabalha nela (`POST /api/games/{id}/analysis` com `failed`), o resultado do complemento é descartado (compara `analyzed_at`, como a geração de puzzles).
 - A mesma fila e o mesmo `ANALYSIS_WORKERS` da análise: **só uma execução por vez** (`409 analysis_in_progress`). `params.kind` diz o que está rodando (`new` ou `complete`).
@@ -4066,15 +4067,15 @@ Nova query opcional **`mode`**: `full` ou `fast` (padrão `ANALYSIS_MODE`). `par
 
 ### `POST /api/analysis/complete` (novo)
 
-Completa a classificação das partidas `done` na versão 1. Responde na hora, `202`, com o formato de `GET /api/analysis` e `params.kind: "complete"`, `params.mode: "full"`.
+Completa a classificação das partidas `done` na versão 1 e recalcula o sacrifício das da versão 2. Responde na hora, `202`, com o formato de `GET /api/analysis` e `params.kind: "complete"`, `params.mode: "full"`.
 
 | Query (opcional) | Valores | Padrão |
 |---|---|---|
 | `limit` | máximo de partidas, de 1 a 10000 | `100` |
 | `time_class` | `bullet`, `blitz`, `rapid`, `daily` | todos |
 
-O front do botão manda `limit=10000`. Sem partidas na versão 1: `202` já com `state: "completed"` e `games_total: 0` (como a análise sem pendências).
-**Só com a mesma versão do motor:** o complemento grava as buscas extras do motor que está aberto agora, então só vale para a
+O front do botão manda `limit=10000`. Sem partidas nas versões 1 ou 2: `202` já com `state: "completed"` e `games_total: 0` (como a análise sem pendências).
+**Só com a mesma versão do motor (partidas na versão 1; a versão 2 ignora o motor):** o complemento grava as buscas extras do motor que está aberto agora, então só vale para a
 partida cuja análise guardada (`engine.version` de `GET /api/games/{id}`) é dessa mesma versão. Uma partida rápida feita por
 outra versão (por exemplo, depois de trocar o Stockfish 16 pelo 19) entra na mesma fila como **análise nova completa**: é
 refeita inteira, passa a mostrar a versão do motor novo, e os puzzles dela são gerados de novo. O contrato (`202`, `params.kind`,
@@ -4087,6 +4088,7 @@ nome do motor que a analisou, e o cache de avaliações guarda a versão na chav
 | Campo novo | Significado |
 |---|---|
 | `pending_review` | partidas `done` na versão 1 (as que o botão completaria). Em `fast` o número não cai por si |
+| `pending_sacrifice` | partidas `done` na versão 2 (as que o botão recalcularia o sacrifício). Independente de `pending_review`: uma partida está em um ou no outro, nunca nos dois |
 | `params.mode`, `params.kind` | como acima; `null` quando `idle` |
 
 `pending_games` continua igual (partidas **sem** análise). O andamento do botão é `progress` (`games_done`, `games_failed`, `games_total`); a estimativa de tempo

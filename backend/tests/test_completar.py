@@ -218,7 +218,7 @@ def test_completar_nao_avisa_a_geracao_de_puzzles_mas_analise_nova_avisa(tmp_pat
 
 def test_completar_sem_pendencia_termina_na_hora(tmp_path):
     app = build(tmp_path)
-    seed_old(app, analysis_version=2)
+    seed_old(app, analysis_version=CURRENT_ANALYSIS_VERSION)
     with TestClient(app) as client:
         response = client.post("/api/analysis/complete")
         wait_idle(app)
@@ -235,10 +235,11 @@ def test_pending_review_conta_as_partidas_na_versao_1(tmp_path):
     seed_game(app, UCIS, uuid="nova", analysis=None)
     with TestClient(app) as client:
         body = client.get("/api/analysis").json()
-        assert body["pending_review"] == 2 and body["pending_games"] == 1
+        assert body["pending_review"] == 2 and body["pending_games"] == 1 and body["pending_sacrifice"] == 1
         client.post("/api/analysis/complete")
         wait_idle(app)
-        assert client.get("/api/analysis").json()["pending_review"] == 0
+        body = client.get("/api/analysis").json()
+        assert body["pending_review"] == 0 and body["pending_sacrifice"] == 0
 
 
 def test_completar_respeita_limit_e_time_class_e_vai_dos_mais_recentes(tmp_path):

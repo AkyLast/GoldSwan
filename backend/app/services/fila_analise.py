@@ -28,6 +28,7 @@ from app.logging_setup import _hide
 from app.schemas import AnalysisError, AnalysisParams, AnalysisProgress, AnalysisStatus, EngineInfo
 from app.services.analise import (
     CURRENT_ANALYSIS_VERSION, AnalysisStopped, GameWork, InvalidGame, KnownMove, MoveExtras, analyze_game, complete_game,
+    recheck_sacrifices,
 )
 from app.services.classes import ClassRules
 from app.services.classificador import Evaluation
@@ -341,6 +342,16 @@ class AnalysisManager:
                         GameAnalysis.analysis_version < 2,
                     )
                 )
+                status.pending_sacrifice = session.scalar(
+                    select(func.count())
+                    .select_from(Game)
+                    .join(GameAnalysis)
+                    .where(
+                        Game.username == username.lower(),
+                        GameAnalysis.status == "done",
+                        GameAnalysis.analysis_version == 2,
+                    )
+                )
         return status
 
     def _select_games(
@@ -365,7 +376,11 @@ class AnalysisManager:
         query = (
             select(Game.id)
             .join(GameAnalysis)
-            .where(Game.username == username.lower(), GameAnalysis.status == "done", GameAnalysis.analysis_version < 2)
+            .where(
+                Game.username == username.lower(),
+                GameAnalysis.status == "done",
+                GameAnalysis.analysis_version < CURRENT_ANALYSIS_VERSION,
+            )
             .order_by(Game.end_time.desc(), Game.id.desc())
             .limit(limit)
         )
@@ -443,9 +458,12 @@ class AnalysisManager:
             pgn = session.scalar(select(Game.pgn).where(Game.id == game_id))
             analysis = session.get(GameAnalysis, game_id) if completing else None
             known = self._known_moves(session, game_id) if completing else []
-        if completing and (analysis is None or analysis.status != "done" or analysis.analysis_version >= 2):
+        if completing and (
+            analysis is None or analysis.status != "done" or analysis.analysis_version >= CURRENT_ANALYSIS_VERSION
+        ):
             return None  # já foi analisada de novo ou completada por outro caminho
         seen_at = analysis.analyzed_at if analysis else None
+        rechecking = completing and analysis.analysis_version == 2
 
         def record_progress(done: int, total: int) -> None:
             with self._lock:
@@ -454,12 +472,15 @@ class AnalysisManager:
 
         for attempt in (1, 2):
             try:
-                engine = slot.get()
-                if completing and analysis.engine_version != engine.name:
+                if not rechecking:
+                    engine = slot.get()
+                if completing and not rechecking and analysis.engine_version != engine.name:
                     completing, mode = False, "full"
                     with self._lock:
                         self._completing.discard(game_id)
-                if completing:
+                if rechecking:
+                    extras = recheck_sacrifices(pgn, known, slot.get, self._stop.is_set, record_progress, self._class_rules)
+                elif completing:
                     extras = complete_game(
                         pgn, known, engine, self._depth, self._stop.is_set, record_progress, self._class_rules
                     )
@@ -489,7 +510,7 @@ class AnalysisManager:
                     return "failed"
             else:
                 if completing:
-                    if not self._save_completion(game_id, seen_at, extras):
+                    if not self._save_completion(game_id, seen_at, extras, rechecking):
                         return None  # a partida foi analisada de novo no meio: o resultado não vale
                 else:
                     self._save(game_id, engine.name, moves, analysis_version=CURRENT_ANALYSIS_VERSION if mode == "full" else 1)
@@ -543,7 +564,9 @@ class AnalysisManager:
             )
             session.add_all(moves)
 
-    def _save_completion(self, game_id: int, seen_at: datetime, extras: dict[int, MoveExtras]) -> bool:
+    def _save_completion(
+        self, game_id: int, seen_at: datetime, extras: dict[int, MoveExtras], rechecking: bool = False
+    ) -> bool:
         """Grava SÓ as colunas novas, numa transação. False: a partida mudou (nova análise) e nada foi gravado.
 
         Quem decide é `analyzed_at`: uma análise nova o troca e o complemento, feito sobre a antiga, não vale mais.
@@ -554,7 +577,7 @@ class AnalysisManager:
                 .where(
                     GameAnalysis.game_id == game_id,
                     GameAnalysis.status == "done",
-                    GameAnalysis.analysis_version < 2,
+                    GameAnalysis.analysis_version < CURRENT_ANALYSIS_VERSION,
                     GameAnalysis.analyzed_at == seen_at,
                 )
                 .values(analysis_version=CURRENT_ANALYSIS_VERSION)
@@ -562,17 +585,17 @@ class AnalysisManager:
             if claimed.rowcount != 1:
                 return False
             for ply, item in extras.items():
-                session.execute(
-                    update(Move)
-                    .where(Move.game_id == game_id, Move.ply == ply)
-                    .values(
+                values = dict(
+                    sacrifice_value=item.sacrifice_value,
+                    sacrifice_loss=item.sacrifice_loss,
+                    sacrifice_depth=item.sacrifice_depth,
+                )
+                if not rechecking:
+                    values.update(
                         eval_second_cp=item.second.cp if item.second else None,
                         eval_second_mate=item.second.mate if item.second else None,
-                        sacrifice_value=item.sacrifice_value,
-                        sacrifice_loss=item.sacrifice_loss,
-                        sacrifice_depth=item.sacrifice_depth,
                     )
-                )
+                session.execute(update(Move).where(Move.game_id == game_id, Move.ply == ply).values(**values))
             session.flush()
             rows = {row.ply: row for row in session.scalars(select(Move).where(Move.game_id == game_id))}
             session.execute(  # a contagem das classes entra na mesma transação do complemento
