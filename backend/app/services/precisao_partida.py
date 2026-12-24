@@ -17,7 +17,8 @@ PESO_MINIMO = 0.5
 PESO_MAXIMO = 12.0
 VOLATILIDADE_SEM_VIZINHOS = 0.5
 CASAS_PRECISAO = 2
-MINIMO_LANCES_DO_JOGADOR = 20
+MINIMO_MEIOS_LANCES_DA_PARTIDA = 20
+MATE_ZERO_COMPAT_COLAB = True
 CORES = ("white", "black")
 
 
@@ -48,7 +49,13 @@ def precisao_do_lance(chance_antes: float, chance_depois: float) -> float:
     return max(0.0, min(100.0, valor))
 
 
-def cp_no_metodo(cp: int | None, mate: int | None) -> float:
+def outra_cor(cor: str) -> str:
+    return "black" if cor == "white" else "white"
+
+
+def cp_no_metodo(cp: int | None, mate: int | None, vez: str, mate_zero_compat_colab: bool) -> float:
+    if mate == 0 and not mate_zero_compat_colab:
+        return -CP_DE_MATE if vez == "white" else CP_DE_MATE
     if mate is not None:
         return CP_DE_MATE if mate > 0 else -CP_DE_MATE
     return float(max(-CP_DE_MATE, min(CP_DE_MATE, cp)))
@@ -76,7 +83,7 @@ def avaliacao_completa(cp: int | None, mate: int | None) -> bool:
     return (cp is None) != (mate is None)
 
 
-def serie_de_cp(lances: Sequence[LanceAvaliado]) -> list[float] | None:
+def serie_de_cp(lances: Sequence[LanceAvaliado], mate_zero_compat_colab: bool) -> list[float] | None:
     if not lances or [lance.ply for lance in lances] != list(range(1, len(lances) + 1)):
         return None
     for lance in lances:
@@ -87,8 +94,13 @@ def serie_de_cp(lances: Sequence[LanceAvaliado]) -> list[float] | None:
     for anterior, seguinte in zip(lances, lances[1:]):
         if (anterior.eval_after_cp, anterior.eval_after_mate) != (seguinte.eval_before_cp, seguinte.eval_before_mate):
             return None
-    inicial = cp_no_metodo(lances[0].eval_before_cp, lances[0].eval_before_mate)
-    return [inicial] + [cp_no_metodo(lance.eval_after_cp, lance.eval_after_mate) for lance in lances]
+    primeiro = lances[0]
+    inicial = cp_no_metodo(primeiro.eval_before_cp, primeiro.eval_before_mate, primeiro.color, mate_zero_compat_colab)
+    depois = [
+        cp_no_metodo(lance.eval_after_cp, lance.eval_after_mate, outra_cor(lance.color), mate_zero_compat_colab)
+        for lance in lances
+    ]
+    return [inicial] + depois
 
 
 def pares_do_jogador(lances: Sequence[LanceAvaliado], serie: Sequence[float], cor: str) -> list[tuple[float, float]]:
@@ -98,7 +110,12 @@ def pares_do_jogador(lances: Sequence[LanceAvaliado], serie: Sequence[float], co
     return [(chances[i], chances[i + 1]) for i, lance in enumerate(lances) if lance.color == cor]
 
 
-def precisao_da_partida(status_analise: str | None, lances: Iterable[LanceAvaliado], cor: str) -> PrecisaoDoLado:
+def precisao_da_partida(
+    status_analise: str | None,
+    lances: Iterable[LanceAvaliado],
+    cor: str,
+    mate_zero_compat_colab: bool = MATE_ZERO_COMPAT_COLAB,
+) -> PrecisaoDoLado:
     if cor not in CORES:
         raise ValueError(f"cor {cor!r} inválida (use {' ou '.join(CORES)})")
     if status_analise == "failed":
@@ -107,12 +124,12 @@ def precisao_da_partida(status_analise: str | None, lances: Iterable[LanceAvalia
         return PrecisaoDoLado("unavailable", "not_analyzed")
 
     ordenados = sorted(lances, key=lambda lance: lance.ply)
-    serie = serie_de_cp(ordenados)
+    serie = serie_de_cp(ordenados, mate_zero_compat_colab)
     if serie is None:
         return PrecisaoDoLado("unavailable", "incomplete_evaluations")
 
     pares = pares_do_jogador(ordenados, serie, cor)
     precisao = precisao_do_jogador(pares)
-    if len(pares) < MINIMO_LANCES_DO_JOGADOR:
+    if len(ordenados) < MINIMO_MEIOS_LANCES_DA_PARTIDA:
         return PrecisaoDoLado("unavailable", "short_game", precisao, len(pares))
     return PrecisaoDoLado("ok", None, precisao, len(pares))

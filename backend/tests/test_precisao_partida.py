@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.services.precisao_partida import (
-    MINIMO_LANCES_DO_JOGADOR,
+    MINIMO_MEIOS_LANCES_DA_PARTIDA,
     chance_de_vitoria,
     cp_no_metodo,
     precisao_da_partida,
@@ -88,11 +88,41 @@ def test_formulas_de_chance_e_de_lance():
 
 
 @pytest.mark.parametrize(
-    "cp, mate_em, esperado",
-    [(35, None, 35.0), (15000, None, 10000.0), (-15000, None, -10000.0), (None, 2, 10000.0), (None, -2, -10000.0), (None, 0, -10000.0)],
+    "cp, mate_em, vez, compat, esperado",
+    [
+        (35, None, "white", True, 35.0),
+        (15000, None, "white", True, 10000.0),
+        (-15000, None, "black", False, -10000.0),
+        (None, 2, "black", True, 10000.0),
+        (None, -2, "white", False, -10000.0),
+        (None, 0, "black", True, -10000.0),
+        (None, 0, "white", True, -10000.0),
+        (None, 0, "black", False, 10000.0),
+        (None, 0, "white", False, -10000.0),
+    ],
 )
-def test_cp_no_metodo_do_colab(cp, mate_em, esperado):
-    assert cp_no_metodo(cp, mate_em) == esperado
+def test_cp_no_metodo_com_e_sem_a_compatibilidade_do_mate(cp, mate_em, vez, compat, esperado):
+    assert cp_no_metodo(cp, mate_em, vez, compat) == esperado
+
+
+SEM_MATE = [25, 40, 10, 60, -30, 20, 300, 280, 900, 850]
+
+MODOS_DO_MATE = [
+    ("mate das brancas, quem deu", MATE_DAS_BRANCAS, "white", 39.55, 100.0),
+    ("mate das brancas, quem levou", MATE_DAS_BRANCAS, "black", 76.57, 76.57),
+    ("mate das pretas, quem deu", MATE_DAS_PRETAS, "black", 100.0, 100.0),
+    ("mate das pretas, quem levou", MATE_DAS_PRETAS, "white", 63.31, 63.31),
+    ("sem mate, brancas", SEM_MATE, "white", 97.65, 97.65),
+    ("sem mate, pretas", SEM_MATE, "black", 46.4, 46.4),
+]
+
+
+@pytest.mark.parametrize("nome, sequencia, cor, compat, corrigido", MODOS_DO_MATE, ids=[modo[0] for modo in MODOS_DO_MATE])
+def test_os_dois_modos_do_mate_no_tabuleiro(nome, sequencia, cor, compat, corrigido):
+    lances = lances_de(sequencia)
+    assert precisao_da_partida("done", lances, cor).precisao == compat
+    assert precisao_da_partida("done", lances, cor, mate_zero_compat_colab=True).precisao == compat
+    assert precisao_da_partida("done", lances, cor, mate_zero_compat_colab=False).precisao == corrigido
 
 
 def test_piso_da_media_harmonica():
@@ -113,16 +143,24 @@ def test_ordem_das_linhas_nao_importa():
     assert precisao_da_partida("done", list(reversed(lances)), "white").precisao == 92.6
 
 
-def partida_com_lances_por_jogador(quantidade):
-    return lances_de([20] + [20 + (i % 3) for i in range(1, 2 * quantidade + 1)])
+def partida_com_meios_lances(quantidade):
+    return lances_de([20] + [20 + (i % 3) for i in range(1, quantidade + 1)])
 
 
-def test_abaixo_de_vinte_lances_do_jogador_nao_estima():
-    curta = precisao_da_partida("done", partida_com_lances_por_jogador(MINIMO_LANCES_DO_JOGADOR - 1), "black")
-    assert (curta.status, curta.motivo, curta.lances) == ("unavailable", "short_game", 19)
-    assert curta.precisao is not None
-    suficiente = precisao_da_partida("done", partida_com_lances_por_jogador(MINIMO_LANCES_DO_JOGADOR), "black")
-    assert (suficiente.status, suficiente.motivo, suficiente.lances) == ("ok", None, 20)
+@pytest.mark.parametrize(
+    "meios_lances, cor, status, motivo, lances",
+    [
+        (MINIMO_MEIOS_LANCES_DA_PARTIDA - 1, "white", "unavailable", "short_game", 10),
+        (MINIMO_MEIOS_LANCES_DA_PARTIDA - 1, "black", "unavailable", "short_game", 9),
+        (MINIMO_MEIOS_LANCES_DA_PARTIDA, "white", "ok", None, 10),
+        (MINIMO_MEIOS_LANCES_DA_PARTIDA, "black", "ok", None, 10),
+        (27, "black", "ok", None, 13),
+    ],
+)
+def test_minimo_de_vinte_meios_lances_na_partida(meios_lances, cor, status, motivo, lances):
+    resultado = precisao_da_partida("done", partida_com_meios_lances(meios_lances), cor)
+    assert (resultado.status, resultado.motivo, resultado.lances) == (status, motivo, lances)
+    assert resultado.precisao is not None
 
 
 def sem(lances, ply):
@@ -167,13 +205,24 @@ def localizar_vetores_reais():
 VETORES_REAIS = localizar_vetores_reais()
 
 
+def com_mate_no_fim(cps):
+    return list(cps[:-1]) + [mate(0)] if abs(cps[-1]) == 10000 else list(cps)
+
+
 @pytest.mark.skipif(VETORES_REAIS is None, reason="GOLDFISH_RATING_VETORES_DIR sem vetores_teste_rp1.json")
 def test_vetores_reais_do_colab_locais():
     vetores = json.loads(VETORES_REAIS.read_text(encoding="utf-8"))["vetores_teste"]
     assert len(vetores) >= 10
+    mudaram = 0
     for vetor in vetores:
         cps = vetor["cps_brancas_com_inicial"]
         cps = json.loads(cps) if isinstance(cps, str) else cps
-        resultado = precisao_da_partida("done", lances_de(cps), vetor["cor"])
-        assert resultado.lances == int(vetor["num_lances_jogador"])
-        assert resultado.precisao == pytest.approx(float(vetor["precisao_gravada"]), abs=0.005)
+        gravada = float(vetor["precisao_gravada"])
+        for sequencia in (cps, com_mate_no_fim(cps)):
+            resultado = precisao_da_partida("done", lances_de(sequencia), vetor["cor"])
+            assert resultado.lances == int(vetor["num_lances_jogador"])
+            assert resultado.precisao == pytest.approx(gravada, abs=0.005)
+        corrigido = precisao_da_partida("done", lances_de(com_mate_no_fim(cps)), vetor["cor"], mate_zero_compat_colab=False)
+        assert corrigido.precisao >= gravada - 0.005
+        mudaram += corrigido.precisao > gravada + 0.005
+    assert mudaram >= 1
