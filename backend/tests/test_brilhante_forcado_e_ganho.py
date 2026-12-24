@@ -313,3 +313,21 @@ def test_sacrificio_de_valor_dois_com_vinte_lances_e_peca_comum_continua_sacrifi
     assert move["sacrifice_value"] == 2
     assert move["is_sacrifice"] is True
     assert move["move_class"] == "brilliant"
+
+
+def reply_after_first_move(tmp_path, given):
+    app = build_app(tmp_path)
+    game_id = seed_game(
+        app, ["e2e4", "e7e5"], analysis_version=2, extras={1: given, 2: {"sacrifice_value": 0}}, losses={1: 25.0, 2: 8.0}
+    )
+    return detail_of(app, game_id)["moves"]
+
+
+def test_resposta_ao_brilhante_de_perda_guardada_alta_nao_vira_chance_perdida(tmp_path):
+    moves = reply_after_first_move(tmp_path, GIVEN[1])
+    assert [move["move_class"] for move in moves] == ["brilliant", "inaccuracy"]
+
+
+def test_resposta_a_um_lance_que_nao_e_brilhante_continua_chance_perdida(tmp_path):
+    moves = reply_after_first_move(tmp_path, {"sacrifice_value": 0})
+    assert [move["move_class"] for move in moves] == ["blunder", "missed_opportunity"]

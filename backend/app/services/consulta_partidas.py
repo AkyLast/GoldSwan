@@ -366,7 +366,7 @@ def build_moves(
             add_evaluation(item, row)
             if version >= 2:
                 add_review(item, row, rules, obvious, previous_loss, legal_moves, king_move)
-            previous_loss = row.win_chance_loss
+            previous_loss = item.win_chance_loss if item.move_class == "brilliant" else row.win_chance_loss
         else:
             previous_loss = None
         result.append(item)
