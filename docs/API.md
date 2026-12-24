@@ -2217,7 +2217,10 @@ tema; por último os trancados. `state` `locked` é só de exibição: não impe
 `current` (o tema fica escondido) e quando `puzzle_id` é `null`.
 
 `daily`: entre os puzzles gerados antes de `today`, um do tema mais frequente, o mesmo o dia todo; `done` é `true`
-depois de acertá-lo hoje sem dica (acerto `hinted` não conta). Sem puzzle seu gerado antes de `today`, o puzzle do dia
+depois de acertá-lo hoje sem dica (acerto `hinted` não conta). Refazer os puzzles de uma partida (reanálise ou outra
+versão de geração) não muda a data em que cada puzzle foi gerado: o puzzle do dia continua o mesmo, com o "feito",
+mesmo se a solução mudar (o progresso do puzzle recomeça, mas o acerto de hoje continua valendo); se o puzzle for
+descartado, sai do grupo e outro vira o do dia. Sem puzzle seu gerado antes de `today`, o puzzle do dia
 vem do catálogo do Lichess (`GET /api/puzzles/{id}` devolve `kind: "lichess"`): um de rating 1200 a 1799 (sem nenhum
 nessa faixa, qualquer um), escolhido pela data e o mesmo o dia todo, mesmo depois de resolvido e mesmo se o catálogo for
 reimportado no mesmo dia (a cópia servida hoje é reaproveitada, com o "feito" dela; só sem cópia de hoje vale a escolha
@@ -2320,7 +2323,7 @@ Informação para quem implementa; o front não depende disto. Segue as convenç
 | Mudança | Conteúdo |
 |---|---|
 | `game_analyses.puzzle_version` | texto, `server_default ''`: versão de geração aplicada à partida (vazio = pendente; ver "Geração em segundo plano") |
-| tabela `puzzles` | `id`; `kind` (texto, padrão `own_mistake`); `game_id` (FK, `ON DELETE CASCADE`, **nulo** para tipos sem partida); `ply` (nulo idem); único `(kind, game_id, ply)`; `status` (`ready`\|`discarded`); `discard_reason` (nulo se `ready`); `fen`, `epd`, `color`, `phase`, `theme`; `loss` (cópia de `moves.win_chance_loss`, nulo se não houver); `mistake_uci`, `mistake_san`; `last_move_uci`, `last_move_san` (nulos se não há); `solution_uci`; `line_uci` (UCI separados por espaço); `eval_best_cp`/`eval_best_mate`, `eval_second_cp`/`eval_second_mate` (**brancas**, um dos dois, como em `moves`); `opening_line` (UCI com vírgulas, nulo se `ply` > 40); `engine_version`, `depth` (nulos se não houve motor), `generation` (versão de geração do puzzle), `generated_at` |
+| tabela `puzzles` | `id`; `kind` (texto, padrão `own_mistake`); `game_id` (FK, `ON DELETE CASCADE`, **nulo** para tipos sem partida); `ply` (nulo idem); único `(kind, game_id, ply)`; `status` (`ready`\|`discarded`); `discard_reason` (nulo se `ready`); `fen`, `epd`, `color`, `phase`, `theme`; `loss` (cópia de `moves.win_chance_loss`, nulo se não houver); `mistake_uci`, `mistake_san`; `last_move_uci`, `last_move_san` (nulos se não há); `solution_uci`; `line_uci` (UCI separados por espaço); `eval_best_cp`/`eval_best_mate`, `eval_second_cp`/`eval_second_mate` (**brancas**, um dos dois, como em `moves`); `opening_line` (UCI com vírgulas, nulo se `ply` > 40); `engine_version`, `depth` (nulos se não houve motor), `generation` (versão de geração do puzzle), `generated_at` (quando o puzzle apareceu pela primeira vez; refazer não muda) |
 | índices de `puzzles` | `(status, phase, theme)`; `(epd)`; `(game_id)` |
 | tabela `training_progress` | `puzzle_id` (PK e FK, `CASCADE`); `box` (1 a 5); `due_on` (data); `attempts`, `hits` (só contadas); `first_seen_on`, `last_counted_on` (datas); `updated_at` |
 | índice de `training_progress` | `(due_on)` |

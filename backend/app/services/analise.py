@@ -165,13 +165,17 @@ def apply_extras(row: Move, extras: MoveExtras) -> None:
     row.sacrifice_depth = extras.sacrifice_depth
 
 
+def same_as_saved(moves: list[chess.Move], known: list[KnownMove]) -> bool:
+    return len(moves) == len(known) and all(move.uci() == saved.uci for move, saved in zip(moves, known, strict=True))
+
+
 def complete_game(
     pgn: str, known: list[KnownMove], engine: ChessEngine, depth: int, should_stop: Callable[[], bool],
     on_progress: Callable[[int, int], None] | None = None, rules: ClassRules = ClassRules(),
 ) -> dict[int, MoveExtras]:
     """O que falta de uma partida já analisada: por lance, a 2ª linha e o sacrifício. Não refaz a análise."""
     board, moves, readable = read_pgn(pgn)
-    if not readable or len(moves) != len(known):
+    if not readable or not same_as_saved(moves, known):
         raise InvalidGame("PGN ilegível ou diferente dos lances gravados")
     engine.new_game()
     result = {}
@@ -180,8 +184,6 @@ def complete_game(
     for done, (move, saved) in enumerate(zip(moves, known, strict=True), start=1):
         if should_stop():
             raise AnalysisStopped
-        if move.uci() != saved.uci:
-            raise InvalidGame("PGN diferente dos lances gravados")
         best = chess.Move.from_uci(saved.best_uci) if saved.best_uci else None
         extras = extras_for(board, move, best, engine, depth)
         if extras.sacrifice_value and saved.eval_before and saved.eval_after:
@@ -201,7 +203,7 @@ def recheck_sacrifices(
     on_progress: Callable[[int, int], None] | None = None, rules: ClassRules = ClassRules(),
 ) -> dict[int, MoveExtras]:
     board, moves, readable = read_pgn(pgn)
-    if not readable or len(moves) != len(known):
+    if not readable or not same_as_saved(moves, known):
         raise InvalidGame("PGN ilegível ou diferente dos lances gravados")
     result = {}
     if on_progress:
@@ -209,8 +211,6 @@ def recheck_sacrifices(
     for done, (move, saved) in enumerate(zip(moves, known, strict=True), start=1):
         if should_stop():
             raise AnalysisStopped
-        if move.uci() != saved.uci:
-            raise InvalidGame("PGN diferente dos lances gravados")
         extras = MoveExtras(None, moved_piece_sacrifice(board, move))
         if saved.sacrifice_depth is not None and saved.sacrifice_depth >= rules.sacrifice_depth:
             extras = replace(extras, sacrifice_loss=saved.sacrifice_loss, sacrifice_depth=saved.sacrifice_depth)
@@ -232,12 +232,14 @@ def recheck_sacrifices(
 def analyze_game(
     game_id: int, pgn: str, engine: ChessEngine, should_stop: Callable[[], bool],
     mode: str = "fast", depth: int = 12, on_progress: Callable[[int, int], None] | None = None,
-    rules: ClassRules = ClassRules(),
+    rules: ClassRules = ClassRules(), known: list[KnownMove] | None = None,
 ) -> list[Move]:
     """Avalia cada posição uma vez: o "depois" de um lance é o "antes" do seguinte."""
     board, moves, readable = read_pgn(pgn)
     if not readable:
         raise InvalidGame("PGN ilegível ou com lance ilegal")
+    if known is not None and not same_as_saved(moves, known):
+        raise InvalidGame("PGN diferente dos lances gravados")
     if not moves:
         return []
 

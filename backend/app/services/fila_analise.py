@@ -518,7 +518,8 @@ class AnalysisManager:
                     )
                 else:
                     moves = analyze_game(
-                        game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress, self._class_rules
+                        game_id, pgn, engine, self._stop.is_set, mode, self._depth, record_progress,
+                        self._class_rules, known=known if analysis is not None else None,
                     )
             except AnalysisStopped:
                 return None  # a partida em andamento é descartada
