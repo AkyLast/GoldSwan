@@ -1,5 +1,5 @@
 import math
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -23,6 +23,11 @@ MEIA_FAIXA = 250
 VERSAO_DO_CODIGO = "rp1"
 VERSAO_DA_PRECISAO = "p1"
 CASAS_PRECISAO = 1
+
+
+LanceLido = namedtuple(
+    "LanceLido", "ply color eval_before_cp eval_before_mate eval_after_cp eval_after_mate"
+)
 
 
 @dataclass(frozen=True)
@@ -90,8 +95,8 @@ def carregar_lances(session: Session, ids: Sequence[int]) -> dict[int, list]:
         .order_by(Move.game_id, Move.ply)
     )
     lances = defaultdict(list)
-    for linha in session.execute(consulta):
-        lances[linha.game_id].append(linha)
+    for game_id, *campos in session.execute(consulta).tuples():
+        lances[game_id].append(LanceLido(*campos))
     return lances
 
 
