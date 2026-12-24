@@ -87,6 +87,49 @@ def test_valor_estatico_sem_chance_de_candidato_e_gravado_mas_nao_vai_ao_motor(t
     assert RecordingEngine.calls == []
 
 
+def test_partida_sem_candidato_nao_abre_motor_alem_do_teste_da_fila(tmp_path):
+    opened = []
+
+    def factory():
+        opened.append(1)
+        return RecordingEngine()
+
+    app = build(tmp_path, engine_factory=factory)
+    for uuid in ("a", "b"):
+        seed_game(app, UCIS, uuid=uuid, analysis_version=2, extras={2: {"sacrifice_value": 5}}, engine_version=RecordingEngine.name)
+    with TestClient(app) as client:
+        status = recheck(client, app)
+    assert status["progress"] == {"games_total": 2, "games_done": 2, "games_failed": 0}
+    assert len(opened) == 1
+
+
+def test_candidato_abre_um_motor_a_mais_que_o_teste_da_fila(tmp_path):
+    opened = []
+
+    def factory():
+        opened.append(1)
+        return RecordingEngine()
+
+    app = build(tmp_path, engine_factory=factory)
+    v2_game(app)
+    with TestClient(app) as client:
+        recheck(client, app)
+    assert len(opened) == 2
+
+
+def test_pgn_diferente_dos_lances_gravados_falha_sem_gravar(tmp_path):
+    app = build(tmp_path)
+    game_id = v2_game(app)
+    with app.state.session_factory.begin() as session:
+        row = session.scalar(select(Move).where(Move.game_id == game_id, Move.ply == 2))
+        row.uci = "a7a6"
+    before = (snapshot(app, game_id), new_columns(app, game_id), second_columns(app, game_id))
+    with TestClient(app) as client:
+        status = recheck(client, app)
+    assert status["progress"] == {"games_total": 1, "games_done": 0, "games_failed": 1}
+    assert (snapshot(app, game_id), new_columns(app, game_id), second_columns(app, game_id)) == before
+
+
 def test_ignora_a_versao_do_motor_da_partida(tmp_path):
     app = build(tmp_path)
     game_id = v2_game(app, engine_version="Outro Motor 9")
