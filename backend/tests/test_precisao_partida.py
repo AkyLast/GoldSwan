@@ -53,6 +53,7 @@ MATE_DAS_BRANCAS = [30, 40, 35, 120, 300, 900, mate(3), mate(2), mate(1), mate(0
 MATE_DAS_PRETAS = [30, -50, -200, -600, mate(-2), mate(-1), mate(0)]
 UM_LANCE = [20, 35]
 CP_ACIMA_DO_TETO = [10, 15000, 12000, 20]
+TRINTA_E_NOVE_LANCES = [20] + [int(40 * math.sin(i / 3)) + (-300 if i in (11, 50) else 0) for i in range(1, 79)]
 
 VETORES = [
     ("longa, brancas", LONGA, "white", 92.6, 40),
@@ -68,6 +69,8 @@ VETORES = [
     ("partida de um lance, brancas", UM_LANCE, "white", 100.0, 1),
     ("partida de um lance: as pretas não jogaram", UM_LANCE, "black", 0.0, 0),
     ("cp acima de 10000 é limitado", CP_ACIMA_DO_TETO, "white", 36.06, 2),
+    ("39 lances: a janela sai do tamanho da série, não do número de lances", TRINTA_E_NOVE_LANCES, "black", 93.13, 39),
+    ("39 lances, brancas", TRINTA_E_NOVE_LANCES, "white", 94.83, 39),
 ]
 
 
@@ -181,6 +184,7 @@ RECUSAS = [
     ("sem avaliação inicial", "done", com(lances_de(LONGA), 1, eval_before_cp=None), "incomplete_evaluations"),
     ("avaliação depois vazia", "done", com(lances_de(LONGA), 40, eval_after_cp=None), "incomplete_evaluations"),
     ("cp e mate juntos", "done", com(lances_de(LONGA), 10, eval_before_mate=3), "incomplete_evaluations"),
+    ("cp e mate juntos no último depois", "done", com(lances_de(LONGA), 80, eval_after_cp=25, eval_after_mate=3), "incomplete_evaluations"),
     ("depois de um lance diferente do antes do seguinte", "done", com(lances_de(LONGA), 20, eval_after_cp=999), "incomplete_evaluations"),
 ]
 
