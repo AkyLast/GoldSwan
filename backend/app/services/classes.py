@@ -129,7 +129,6 @@ def second_margin(before: Evaluation, second: Evaluation, mover: str) -> float:
 
 
 def has_unique_forced_mate(before: Evaluation, second: Evaluation | None, mover: str) -> bool:
-    """Quem joga tem mate forçado e o 2º melhor lance não mantém um mate curto (sem mate, ou mate FORCED_MATE_LEAD lances mais longo)."""
     if second is None or before.mate is None:
         return False
     sign = 1 if mover == "white" else -1
