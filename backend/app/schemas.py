@@ -426,6 +426,7 @@ class GameMove(BaseModel):
     eval_second: EvaluationOut | None = None
     second_margin: float | None = None
     only_move: bool | None = None
+    forced: bool = False
     in_book: bool = False
     comment: str | None = None
     effects: list[MoveEffect] = Field(default_factory=list)

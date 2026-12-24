@@ -274,7 +274,7 @@ def test_so_kind_square_e_fallback_no_selo_e_nenhuma_fen_a_mais(mundo):
         "ply", "move_number", "color", "by_user", "san", "uci", "fen_before", "fen_after", "phase", "eval_before",
         "eval_after", "best", "win_chance_before", "win_chance_after", "win_chance_loss", "classification",
         "user_win_chance_after", "move_class", "is_sacrifice", "sacrifice_value", "sacrifice_loss", "sacrifice_depth", "eval_second", "second_margin",
-        "only_move", "in_book", "comment", "effects",
+        "only_move", "forced", "in_book", "comment", "effects",
     }
     assert set(corpo["moves"][0]) == campos_antigos | {"badge"}
 

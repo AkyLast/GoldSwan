@@ -3914,7 +3914,8 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
       "sacrifice_depth": null,
       "eval_second": { "cp": -310, "mate": null },
       "second_margin": 41.3,
-      "only_move": true
+      "only_move": true,
+      "forced": false
     },
     {
       "ply": 28,
@@ -3928,7 +3929,8 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
       "sacrifice_depth": null,
       "eval_second": null,
       "second_margin": null,
-      "only_move": null
+      "only_move": null,
+      "forced": false
     }
   ]
 }
@@ -3949,6 +3951,7 @@ No **detalhe**, `game` traz também `"accuracy": { "user": 78.4, "opponent": 71.
 | `eval_second` | `{ cp, mate }` do 2º melhor lance, pontos de vista das **brancas**; `null` quando o jogador não jogou o melhor lance, o lance era forçado ou a versão é 1 |
 | `second_margin` | quanto o 2º melhor lance perde para o melhor, em pontos de chance **de quem jogou** (nunca negativo, uma casa); `null` quando `eval_second` é `null` |
 | `only_move` | `second_margin ≥ class_rules.great_margin` (verdadeiro/falso); `null` quando não há `second_margin`. **Pode ser verdadeiro sem ser `great`** (recaptura, captura de dama ou torre) |
+| `forced` | `boolean`, **aditivo**: `true` quando o lance era a **única jogada legal** da posição (`legal_moves == 1`, inclusive xeque com uma só resposta); `false` com 2 ou mais jogadas, em partida na versão 1 ou **não analisada** e em qualquer lance sem análise. **Não é uma classe**: o lance mantém o `move_class` de sempre (em geral `best`), `class_rules.order`, `ClassCounts`, `class_counts`, a chave de regras, a precisão e a classificação antiga não mudam, e a lista de partidas não traz o campo. O front pode mostrar "Forçado" no lugar de "Melhor" só no cartão do lance. Promoção com as quatro peças possíveis não é única jogada. O id `tricky` (Traiçoeiro) fica **reservado** como classe futura, ainda não classificada e não implementada: nenhum lance recebe esse `move_class` hoje |
 
 Compatibilidade: `classification`, `errors`, `win_chance_*`, `best`, `eval_*` e `thresholds` são exatamente os de hoje. Partida não analisada: `review: { "available": false, "counts": null }`,
 `move_class`, `is_sacrifice`, `sacrifice_value`, `eval_second`, `second_margin` e `only_move` nulos, `accuracy` (no detalhe e, desde a etapa 10.1, também na lista) e `analysis_version` nulos.

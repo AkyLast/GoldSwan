@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
+from itertools import islice
 
 import chess
 from sqlalchemy import case, func, or_, select
@@ -321,6 +322,10 @@ def review_counts(moves: list[GameMove]) -> ReviewCounts:
     )
 
 
+def is_forced(board: chess.Board) -> bool:
+    return len(list(islice(board.legal_moves, 2))) == 1
+
+
 def build_moves(
     game: Game, analyzed: dict[int, Move], version: int = 1, rules: ClassRules = ClassRules(),
     boards: list[chess.Board] | None = None,
@@ -344,6 +349,7 @@ def build_moves(
         reviewed = version >= 2 and ply in analyzed and (analyzed[ply].sacrifice_value or 0) >= SACRIFICE_MIN_VALUE
         legal_moves = board.legal_moves.count() if reviewed else None
         king_move = reviewed and board.piece_type_at(move.from_square) == chess.KING
+        forced = version >= 2 and ply in analyzed and is_forced(board)
         obvious = is_obvious_capture(board, move, previous_capture)
         previous_capture = move.to_square if board.is_capture(move) else None
         board.push(move)
@@ -353,6 +359,7 @@ def build_moves(
             by_user=mover == game.color,
             uci=move.uci(),
             fen_after=board.fen(),
+            forced=forced,
             **before,
         )
         if row := analyzed.get(ply):
