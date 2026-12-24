@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.db.models import GameAnalysis, Move
 from app.services.analise import CURRENT_ANALYSIS_VERSION, MoveExtras
+from app.services.classes import ClassRules
 from tests.puzzle_support import seed_game
 from tests.test_completar import (
     PUZZLE_VERSION,
@@ -243,3 +244,12 @@ def test_pending_sacrifice_e_pending_review_sao_independentes(tmp_path):
     with TestClient(app) as client:
         body = client.get("/api/analysis").json()
     assert (body["pending_review"], body["pending_sacrifice"]) == (1, 1)
+
+
+def test_recalculo_mede_o_sacrificio_na_profundidade_do_env(tmp_path):
+    app = build(tmp_path, class_rules=ClassRules(sacrifice_depth=14, brilliant_max_loss=2.0))
+    game_id = v2_game(app)
+    with TestClient(app) as client:
+        recheck(client, app)
+    assert [call[2] for call in lines_at_calls()] == [14]
+    assert new_columns(app, game_id)[1][2][4] == 14

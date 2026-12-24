@@ -1,7 +1,9 @@
 import chess
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
+from app.db.models import Move
 from app.services.consulta_partidas import is_forced
 from tests.puzzle_support import build_app, seed_game
 
@@ -89,3 +91,13 @@ def test_a_lista_de_partidas_nao_ganha_o_campo(tmp_path):
     with TestClient(app) as client:
         item = client.get("/api/games").json()["games"][0]
     assert "forced" not in item
+
+
+def test_lance_forcado_sem_linha_em_moves_fica_com_forced_falso(tmp_path):
+    app = build_app(tmp_path)
+    game_id = seed_game(app, CHECK_THEN_ONLY_REPLY, analysis_version=2)
+    with app.state.session_factory.begin() as session:
+        session.execute(delete(Move).where(Move.game_id == game_id, Move.ply == 6))
+    data = detail(app, game_id)
+    assert len(data["moves"]) == 6
+    assert data["moves"][5]["forced"] is False and data["moves"][4]["forced"] is False

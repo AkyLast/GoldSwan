@@ -551,11 +551,13 @@ Estado da análise. Sem parâmetros. Enquanto for `running` ou `stopping`, consu
   "state": "running",
   "started_at": "2026-12-08T14:30:00Z",
   "finished_at": null,
-  "params": { "limit": 100, "time_class": "rapid", "retry_failed": false },
+  "params": { "limit": 100, "time_class": "rapid", "retry_failed": false, "mode": "full", "kind": "new" },
   "progress": { "games_total": 100, "games_done": 12, "games_failed": 0 },
   "error": null,
   "engine": { "available": true, "version": "Stockfish 16", "depth": 12 },
-  "pending_games": 3088
+  "pending_games": 3088,
+  "pending_review": 0,
+  "pending_sacrifice": 947
 }
 ```
 
@@ -569,6 +571,7 @@ Estado da análise. Sem parâmetros. Enquanto for `running` ou `stopping`, consu
 | `engine.available` | se o Stockfish foi encontrado; permite avisar **antes** de clicar em analisar |
 | `engine.version` | `null` quando não disponível |
 | `pending_games` | partidas do usuário (de qualquer controle de tempo) sem análise e sem falha registrada |
+| `pending_review`, `pending_sacrifice`, `params.mode`, `params.kind` | acréscimos descritos em "`GET /api/analysis` (acréscimo)" |
 
 | `error.code` | Quando |
 |---|---|

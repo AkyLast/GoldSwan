@@ -14,6 +14,7 @@ from app.db.models import Game, GameAnalysis, Move
 from app.main import create_app
 from app.services.chesscom import ChessComClient
 from app.services.analise import CURRENT_ANALYSIS_VERSION
+from app.services.classes import ClassRules
 from app.services.classificador import Evaluation
 from app.services.stockfish import EngineCrashed, EngineNotFound, LineResult, PositionResult
 from tests.conftest import make_pgn
@@ -673,3 +674,30 @@ def test_a_medida_da_analise_nova_recebe_o_tabuleiro_com_a_pilha_de_lances(tmp_p
         client.post(f"/api/games/{game_id}/analysis?mode=full")
         wait_idle(app)
     assert RecordingEngine.stack_sizes == [2]
+
+
+CUSTOM_RULES = ClassRules(sacrifice_depth=14, brilliant_max_loss=2.0)
+
+
+def measured_depths():
+    return [call[2] for call in RecordingEngine.calls if call[0] == "lines_at"]
+
+
+def test_analise_nova_mede_o_sacrificio_na_profundidade_do_env(tmp_path):
+    app = build(tmp_path, class_rules=CUSTOM_RULES)
+    game_id = seed_game(app, QUEEN_LOST, analysis=None)
+    with TestClient(app) as client:
+        client.post(f"/api/games/{game_id}/analysis?mode=full")
+        wait_idle(app)
+    assert measured_depths() == [14]
+    assert new_columns(app, game_id)[1][2][4] == 14
+
+
+def test_completar_a_versao_1_mede_o_sacrificio_na_profundidade_do_env(tmp_path):
+    app = build(tmp_path, class_rules=CUSTOM_RULES)
+    game_id = seeded_queen_game(app)
+    with TestClient(app) as client:
+        client.post("/api/analysis/complete")
+        wait_idle(app)
+    assert measured_depths() == [14]
+    assert new_columns(app, game_id)[1][2][4] == 14

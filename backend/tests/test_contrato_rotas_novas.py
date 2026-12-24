@@ -83,6 +83,10 @@ ROTAS = {
         "blocos": [("## GET /api/training/openings", 0, None)],
         "anulaveis": {"imported_at"},
     },
+    ("get", "/api/analysis"): {
+        "blocos": [("## GET /api/analysis", 0, None)],
+        "anulaveis": {"engine.version", "error", "finished_at", "params", "params.time_class", "progress", "started_at"},
+    },
     ("get", "/api/settings"): {
         "blocos": [("## GET /api/settings", 0, None)],
         "anulaveis": {"data.db_size_bytes", "engine.version"},
