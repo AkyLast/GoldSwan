@@ -19,7 +19,7 @@ from app.services.classes import (
 )
 from app.services.classificador import THRESHOLDS
 
-CLASSES_CODE_VERSION = 4  # subir quando a lógica das classes (services/classes.py) mudar sem mudar as regras
+CLASSES_CODE_VERSION = 5  # subir quando a lógica das classes (services/classes.py) mudar sem mudar as regras
 ACCURACY_CODE_VERSION = 1
 
 

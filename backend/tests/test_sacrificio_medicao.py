@@ -122,4 +122,4 @@ def test_as_versoes_do_codigo_depois_da_medida_do_sacrificio():
     from app.services.analise import CURRENT_ANALYSIS_VERSION
     from app.services.chave_classes import CLASSES_CODE_VERSION
 
-    assert CURRENT_ANALYSIS_VERSION == 3 and CLASSES_CODE_VERSION == 4
+    assert CURRENT_ANALYSIS_VERSION == 3 and CLASSES_CODE_VERSION == 5

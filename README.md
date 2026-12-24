@@ -325,7 +325,7 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `CLASS_BRILLIANT_MAX_LOSS` | `3` | `brilliant`: perda máxima, medida na busca dedicada ao sacrifício (0,1 a 10). |
 | `SACRIFICE_DEPTH` | `18` | Profundidade da busca multipv 4 que mede o sacrifício (12 a 24); 18 e 3 são um par provado, mudar um sem o outro não foi provado. |
 | `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (chance perdida, que vale antes de capivarada): perda mínima do lance anterior do adversário (1 a 100). |
-| `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. |
+| `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. Mudar o código das classes (`CLASSES_CODE_VERSION`, hoje 5) refaz a contagem das partidas sozinho na subida, sem motor. |
 | `PUZZLE_MIN_CLASS` | `mistake` | Pior classe de erro que pode virar puzzle: `inaccuracy`, `mistake` ou `blunder`. |
 | `PUZZLE_MAX_PER_GAME` | `3` | Máximo de puzzles por partida (os de maior perda), de 1 a 50. |
 | `PUZZLE_MARGIN` | `10` | Quanto o melhor lance precisa superar o segundo, em pontos de chance de vitória. Maior = menos puzzles e mais claros. |

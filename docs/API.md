@@ -4526,7 +4526,7 @@ Na lista, a resposta ganha também `"classes_index": { "state": "idle", "pending
 **Como é calculado sem custar o que a precisão custou:**
 
 - Migração `0008`: `game_analyses.class_counts` (texto JSON, nulo) e `game_analyses.class_counts_key` (texto, nulo). A lista já faz `LEFT JOIN game_analyses`; as duas colunas entram na mesma consulta. A lista continua com **3 consultas** (total, página, erros) quando `classes_index` é `idle`, o caso normal; só **durante a recontagem** (`running`) ou depois de uma falha da thread (`failed`) faz uma **4ª**, o `COUNT` de `pending_games`. Nenhuma lê `moves` além do que já lê nem PGN.
-- `class_counts_key` é um resumo (hash curto) de `ClassRules` + `THRESHOLDS` + a versão do código das classes.
+- `class_counts_key` é um resumo (hash curto) de `ClassRules` + `THRESHOLDS` + a versão do código das classes (`CLASSES_CODE_VERSION`, hoje **5**: a 4 trazia o Brilhante medido e a 5 a resposta ao Brilhante contada pela perda medida). Banco contado na versão anterior é recontado sozinho na subida, sem motor.
 
 **Regra de gravação (uma só, para todos os caminhos que escrevem `game_analyses`):**
 
