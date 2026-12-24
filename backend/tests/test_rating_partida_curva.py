@@ -5,7 +5,7 @@ import pytest
 
 from app.services import rating_partida
 from app.services.rating_partida import (
-    ARQUIVO_CURVA,
+    ARQUIVOS_CURVA,
     CurvaInvalida,
     carregar_curva,
     estimar,
@@ -13,7 +13,15 @@ from app.services.rating_partida import (
     validar_curva,
 )
 
-DADOS_REAIS = json.loads(ARQUIVO_CURVA.read_text(encoding="utf-8"))
+DADOS_REAIS = json.loads(ARQUIVOS_CURVA["1.0"].read_text(encoding="utf-8"))
+DADOS_V1_1 = json.loads(ARQUIVOS_CURVA["1.1"].read_text(encoding="utf-8"))
+CURVA_V1 = ler_curva(ARQUIVOS_CURVA["1.0"])
+CURVA_V1_1 = ler_curva(ARQUIVOS_CURVA["1.1"])
+
+
+@pytest.fixture(autouse=True)
+def estimar_com_a_curva_1_0(monkeypatch):
+    monkeypatch.setattr(rating_partida, "carregar_curva", lambda: CURVA_V1)
 
 
 def plataforma_inventada(nome, ratings, esperada, inclinacao, encolhimento=0.5):
@@ -40,22 +48,73 @@ EXATA = curva_inventada(inclinacao=(0.0625, 0.0625))
 LIMITE_EXATO = curva_inventada(inclinacao=(0.03125, 0.03125))
 
 
-def test_curva_real_carrega_com_as_duas_plataformas():
-    curva = carregar_curva()
-    assert curva.versao == "1.0"
+@pytest.mark.parametrize("curva, versao, encolhimentos", [(CURVA_V1, "1.0", (0.273, 0.272)), (CURVA_V1_1, "1.1", (0.285, 0.284))])
+def test_curvas_reais_com_as_duas_plataformas(curva, versao, encolhimentos):
+    assert curva.versao == versao
     assert set(curva.plataformas) == {"lichess", "chesscom"}
     chesscom, lichess = curva.plataformas["chesscom"], curva.plataformas["lichess"]
     assert (chesscom.ratings[0], chesscom.ratings[-1], len(chesscom.ratings)) == (200, 2900, 55)
     assert (lichess.ratings[0], lichess.ratings[-1], len(lichess.ratings)) == (400, 2900, 51)
-    assert (chesscom.encolhimento, lichess.encolhimento) == (0.273, 0.272)
+    assert (chesscom.encolhimento, lichess.encolhimento) == encolhimentos
     assert chesscom.profundidade == lichess.profundidade == 14
 
 
+def test_o_app_carrega_a_maior_versao():
+    carregar_curva.cache_clear()
+    try:
+        assert carregar_curva() == CURVA_V1_1
+    finally:
+        carregar_curva.cache_clear()
+
+
+def test_sem_o_arquivo_da_1_1_carrega_a_1_0(tmp_path, monkeypatch):
+    monkeypatch.setattr(rating_partida, "ARQUIVOS_CURVA", {"1.0": ARQUIVOS_CURVA["1.0"], "1.1": tmp_path / "nao_existe.json"})
+    carregar_curva.cache_clear()
+    try:
+        assert carregar_curva() == CURVA_V1
+    finally:
+        carregar_curva.cache_clear()
+
+
+def test_versao_do_arquivo_diferente_da_esperada_e_invalida(tmp_path, monkeypatch):
+    arquivo = tmp_path / "curva.json"
+    arquivo.write_text(json.dumps(DADOS_REAIS), encoding="utf-8")
+    monkeypatch.setattr(rating_partida, "ARQUIVOS_CURVA", {"1.0": ARQUIVOS_CURVA["1.0"], "1.1": arquivo})
+    carregar_curva.cache_clear()
+    try:
+        with pytest.raises(CurvaInvalida, match="esperada '1.1'"):
+            carregar_curva()
+    finally:
+        carregar_curva.cache_clear()
+
+
+def test_sem_arquivo_nenhum_e_invalida(tmp_path, monkeypatch):
+    monkeypatch.setattr(rating_partida, "ARQUIVOS_CURVA", {"1.0": tmp_path / "a.json", "1.1": tmp_path / "b.json"})
+    carregar_curva.cache_clear()
+    try:
+        with pytest.raises(CurvaInvalida, match="nenhum"):
+            carregar_curva()
+    finally:
+        carregar_curva.cache_clear()
+
+
+@pytest.mark.parametrize("precisao, estimativa, limite", [(100.0, 1300, "lower"), (0.0, 700, "upper")])
+def test_curva_1_1_satura_com_o_lambda_dela(precisao, estimativa, limite):
+    resultado = estimar("chesscom", 1000, precisao, curva=CURVA_V1_1)
+    assert (resultado.estimativa, resultado.limite) == (estimativa, limite)
+
+
+def test_modo_do_mate_por_versao():
+    assert rating_partida.MATE_ZERO_COMPAT_POR_VERSAO == {"1.0": True, "1.1": False}
+    assert set(rating_partida.MATE_ZERO_COMPAT_POR_VERSAO) == set(rating_partida.VERSOES_ACEITAS)
+
+
+@pytest.mark.parametrize("dados, curva", [(DADOS_REAIS, CURVA_V1), (DADOS_V1_1, CURVA_V1_1)], ids=["1.0", "1.1"])
 @pytest.mark.parametrize("nome", ["chesscom", "lichess"])
-def test_cada_ponto_da_grade_devolve_o_valor_do_json(nome):
-    dados = DADOS_REAIS[nome]
+def test_cada_ponto_da_grade_devolve_o_valor_do_json(nome, dados, curva):
+    dados = dados[nome]
     for rating, esperada in zip(dados["grid_ratings"], dados["grid_expected_acc"]):
-        resultado = estimar(nome, rating, esperada)
+        resultado = estimar(nome, rating, esperada, curva=curva)
         assert resultado.status == "ok"
         assert resultado.precisao_esperada == round(esperada, 1)
         assert resultado.diferenca_pp == 0.0
@@ -266,7 +325,7 @@ def test_json_ilegivel_vira_curva_invalida(tmp_path):
 def test_ler_curva_de_um_arquivo_valido(tmp_path):
     arquivo = tmp_path / "curva.json"
     arquivo.write_text(json.dumps(DADOS_REAIS), encoding="utf-8")
-    assert ler_curva(arquivo) == carregar_curva()
+    assert ler_curva(arquivo) == CURVA_V1
 
 
 def test_carga_unica(monkeypatch):
@@ -284,6 +343,6 @@ def test_carga_unica(monkeypatch):
         for _ in range(3):
             assert carregar_curva() is primeira
             estimar("chesscom", 1000, 60.0)
-        assert leituras == [ARQUIVO_CURVA]
+        assert leituras == [ARQUIVOS_CURVA["1.1"]]
     finally:
         carregar_curva.cache_clear()

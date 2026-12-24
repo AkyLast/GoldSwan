@@ -5300,12 +5300,12 @@ Para cada lado de uma partida analisada: a precisão no método da curva, a prec
 
 ```json
 {
-  "version": "rp1.1.0.p1",
+  "version": "rp1.1.1.p1",
   "publication": "label",
   "publication_configured": "label",
   "anchor": "recorded",
   "median_adjust": 0.0,
-  "mate_zero_compat_colab": true,
+  "mate_zero_compat_colab": false,
   "items": [
     {
       "game_id": 12,
@@ -5339,7 +5339,7 @@ Para cada lado de uma partida analisada: a precisão no método da curva, a prec
 | `publication_configured` | o nível pedido em `RATING_PUBLICATION`; `full` com curva < 1.1 sai como `label` |
 | `anchor` | `recorded` (rating gravado na partida, o padrão) ou `before_reconstructed` (ver "Âncora") |
 | `median_adjust` | pontos somados à estimativa antes de arredondar (`RATING_MEDIAN_ADJUST`, padrão 0) |
-| `mate_zero_compat_colab` | `true` enquanto a curva for a 1.0 (ver "Mate no tabuleiro") |
+| `mate_zero_compat_colab` | como o mate no tabuleiro foi contado: `false` com a curva 1.1 (a carregada), `true` só se a curva carregada for a 1.0 (ver "Mate no tabuleiro") |
 | `items[].status`, `reason` | `ok` ou `unavailable` com o motivo do item (tabela abaixo); com motivo, `user` e `opponent` são `null` |
 | `anchor_rating` | o rating usado como R na estimativa |
 | `recorded_rating` | o rating gravado na partida (pode diferir do usado na âncora `before_reconstructed`) |
@@ -5380,7 +5380,7 @@ Com o lado `unavailable`, `expected_accuracy`, `diff_pp`, `estimate`, `bound` e 
 | `label` | precisão, precisão esperada e diferença; `estimate`, `bound` e `band` nulos e `floor_applied` falso |
 | `full` | também `estimate`, `bound`, `floor_applied` e `band`; **só** com uma curva de versão ≥ 1.1 (com a 1.0, a resposta sai `label` e `publication_configured` diz `full`) |
 
-O app aceita as curvas 1.0 e 1.1; outra versão vira `curve_invalid`. Quando a curva 1.1 do Colab chegar, basta pôr o arquivo em `app/curva_precisao/`, apontar `ARQUIVO_CURVA` para ele e desligar `MATE_ZERO_COMPAT_COLAB` (`app/curva_precisao/ORIGEM.md`).
+O app carrega a maior versão de curva disponível em `app/curva_precisao/` (hoje a 1.1; a 1.0 fica guardada) e aceita só as versões listadas em `ARQUIVOS_CURVA`; outra vira `curve_invalid` (`app/curva_precisao/ORIGEM.md`).
 
 O padrão segue a regra de validação do plano: com a curva 1.0, as medições passam em fidelidade, entrada e profundidade, mas falham em saturação (≈ 45% no limite), estabilidade e concordância com o Chess.com. Na tela, mostre "acima / em linha / abaixo do esperado" com a diferença em pp.
 
@@ -5388,8 +5388,8 @@ O padrão segue a regra de validação do plano: com a curva 1.0, as medições 
 
 `estimate = arredondar_50( R + λ · clip((precisão − esperada(R)) / inclinação(R), −1000, 1000) + median_adjust )`, com piso de 100.
 
-- `esperada` e `inclinação` são interpoladas linearmente na grade da curva; λ = 0,273 no Chess.com. O meio arredonda para cima.
-- O desvio é limitado a ±1000 antes do λ. Por isso `|estimate − R| ≤ 273 + |median_adjust|`, e um desvio de ±1000 ou mais vem com `bound`.
+- `esperada` e `inclinação` são interpoladas linearmente na grade da curva; λ = 0,285 no Chess.com com a curva 1.1 (0,273 na 1.0). O meio arredonda para cima.
+- O desvio é limitado a ±1000 antes do λ. Por isso `|estimate − R| ≤ 1000·λ + |median_adjust|` (285 no Chess.com com a curva 1.1), e um desvio de ±1000 ou mais vem com `bound`.
 - `median_adjust` fica em **0** até a curva 1.1. A mediana de +121 medida na curva 1.0 veio com o defeito do mate, então os −121 (Chess.com) e −52 (Lichess) aprovados não são ligados agora; com a publicação `label`, o ajuste nem aparece.
 
 ## Âncora do rating da partida
@@ -5405,11 +5405,9 @@ O padrão segue a regra de validação do plano: com a curva 1.0, as medições 
 
 ## Mate no tabuleiro (rating da partida)
 
-A curva 1.0 conta a posição final em xeque-mate como perdida para as brancas, mesmo quando foram elas que deram o mate. Isso tira dezenas de pontos da precisão de quem vence dando mate de brancas.
-- O app reproduz isso enquanto `MATE_ZERO_COMPAT_COLAB = True` (`services/precisao_partida.py`). A resposta informa em `mate_zero_compat_colab`.
-- Com o interruptor desligado, o mate final vale para quem deu o mate, decidido pela cor que tem a vez.
-- O app grava essa posição como `moves.eval_after_mate = 0`, sem sinal e sem chamar o motor.
-- **A curva 1.1 troca o JSON e o interruptor juntos.**
+A curva 1.0 conta a posição final em xeque-mate como perdida para as brancas, mesmo quando foram elas que deram o mate. Isso tira dezenas de pontos da precisão de quem vence dando mate de brancas. A curva 1.1 corrige isso.
+- O app grava essa posição como `moves.eval_after_mate = 0`, sem sinal e sem chamar o motor; o mate vale para quem deu o mate, decidido pela cor que tem a vez.
+- O modo acompanha a versão da curva carregada (`MATE_ZERO_COMPAT_POR_VERSAO` em `services/rating_partida.py`): corrigido com a 1.1 e reproduzindo o defeito só se a carregada for a 1.0, para ficar coerente com ela. A resposta informa em `mate_zero_compat_colab`.
 
 ## Consultas e custo do rating da partida
 

@@ -76,7 +76,7 @@ VETORES = [
 
 @pytest.mark.parametrize("nome, sequencia, cor, precisao, lances", VETORES, ids=[vetor[0] for vetor in VETORES])
 def test_vetores_inventados_conferidos_com_a_funcao_do_colab(nome, sequencia, cor, precisao, lances):
-    resultado = precisao_da_partida("done", lances_de(sequencia), cor)
+    resultado = precisao_da_partida("done", lances_de(sequencia), cor, mate_zero_compat_colab=True)
     assert resultado.precisao == precisao
     assert resultado.lances == lances
 
@@ -123,7 +123,7 @@ MODOS_DO_MATE = [
 @pytest.mark.parametrize("nome, sequencia, cor, compat, corrigido", MODOS_DO_MATE, ids=[modo[0] for modo in MODOS_DO_MATE])
 def test_os_dois_modos_do_mate_no_tabuleiro(nome, sequencia, cor, compat, corrigido):
     lances = lances_de(sequencia)
-    assert precisao_da_partida("done", lances, cor).precisao == compat
+    assert precisao_da_partida("done", lances, cor).precisao == corrigido
     assert precisao_da_partida("done", lances, cor, mate_zero_compat_colab=True).precisao == compat
     assert precisao_da_partida("done", lances, cor, mate_zero_compat_colab=False).precisao == corrigido
 
@@ -200,13 +200,14 @@ def test_cor_invalida():
         precisao_da_partida("done", lances_de(LONGA), "w")
 
 
-def localizar_vetores_reais():
+def localizar_vetores_reais(nome="vetores_teste_rp1.json"):
     pasta = os.environ.get("GOLDFISH_RATING_VETORES_DIR")
-    arquivo = Path(pasta) / "vetores_teste_rp1.json" if pasta else None
+    arquivo = Path(pasta) / nome if pasta else None
     return arquivo if arquivo and arquivo.is_file() else None
 
 
 VETORES_REAIS = localizar_vetores_reais()
+VETORES_REAIS_V1_1 = localizar_vetores_reais("vetores_teste_rp1_v1_1.json")
 
 
 def com_mate_no_fim(cps):
@@ -223,10 +224,26 @@ def test_vetores_reais_do_colab_locais():
         cps = json.loads(cps) if isinstance(cps, str) else cps
         gravada = float(vetor["precisao_gravada"])
         for sequencia in (cps, com_mate_no_fim(cps)):
-            resultado = precisao_da_partida("done", lances_de(sequencia), vetor["cor"])
+            resultado = precisao_da_partida("done", lances_de(sequencia), vetor["cor"], mate_zero_compat_colab=True)
             assert resultado.lances == int(vetor["num_lances_jogador"])
             assert resultado.precisao == pytest.approx(gravada, abs=0.005)
         corrigido = precisao_da_partida("done", lances_de(com_mate_no_fim(cps)), vetor["cor"], mate_zero_compat_colab=False)
         assert corrigido.precisao >= gravada - 0.005
         mudaram += corrigido.precisao > gravada + 0.005
     assert mudaram >= 1
+
+
+@pytest.mark.skipif(VETORES_REAIS_V1_1 is None, reason="GOLDFISH_RATING_VETORES_DIR sem vetores_teste_rp1_v1_1.json")
+def test_vetores_reais_da_curva_1_1_locais():
+    dados = json.loads(VETORES_REAIS_V1_1.read_text(encoding="utf-8"))
+    assert dados["version"] == "1.1"
+    vetores = dados["vetores_teste"]
+    assert len(vetores) >= 10
+    for vetor in vetores:
+        cps = vetor["cps_brancas_com_inicial"]
+        cps = json.loads(cps) if isinstance(cps, str) else cps
+        gravada = float(vetor["precisao_gravada"])
+        for sequencia in (cps, com_mate_no_fim(cps)):
+            resultado = precisao_da_partida("done", lances_de(sequencia), vetor["cor"])
+            assert resultado.lances == int(vetor["num_lances_jogador"])
+            assert resultado.precisao == pytest.approx(gravada, abs=0.005)

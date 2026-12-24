@@ -37,12 +37,8 @@ class PartidaPedida:
     user_rating_anterior: int | None
 
 
-def versao_em_numeros(versao: str) -> tuple[int, ...]:
-    return tuple(int(parte) for parte in versao.split("."))
-
-
 def publicacao_efetiva(configurada: str, curva: rating_partida.Curva | None) -> str:
-    if configurada == "full" and (curva is None or versao_em_numeros(curva.versao) < VERSAO_MINIMA_PARA_FULL):
+    if configurada == "full" and (curva is None or rating_partida.versao_em_numeros(curva.versao) < VERSAO_MINIMA_PARA_FULL):
         return "label"
     return configurada
 
@@ -216,7 +212,7 @@ def ratings_das_partidas(
     publicacao_configurada: str = PUBLICACAO_PADRAO,
     ajuste_mediana: float = 0.0,
     ancora: str = RATING_ANCORA,
-    mate_zero_compat_colab: bool = MATE_ZERO_COMPAT_COLAB,
+    mate_zero_compat_colab: bool | None = None,
 ) -> GameRatings:
     if publicacao_configurada not in PUBLICACOES:
         raise ValueError(f"publicação {publicacao_configurada!r} inválida (use {', '.join(PUBLICACOES)})")
@@ -227,6 +223,11 @@ def ratings_das_partidas(
     except (rating_partida.CurvaInvalida, OSError):
         curva = None
     publicacao = publicacao_efetiva(publicacao_configurada, curva)
+    if mate_zero_compat_colab is None:
+        mate_zero_compat_colab = (
+            rating_partida.MATE_ZERO_COMPAT_POR_VERSAO.get(curva.versao, MATE_ZERO_COMPAT_COLAB)
+            if curva is not None else MATE_ZERO_COMPAT_COLAB
+        )
 
     if publicacao == "off":
         itens = [item_indisponivel(game_id, "publication_off") for game_id in ids]

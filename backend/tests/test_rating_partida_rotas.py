@@ -1,4 +1,3 @@
-import dataclasses
 import json
 import math
 from datetime import datetime, timedelta
@@ -12,7 +11,7 @@ from app.db.models import Game, GameAnalysis, Move
 from app.services import rating_partida, rating_partida_leitura
 from app.services.indice import INDEX_VERSION
 from app.services.precisao_partida import PrecisaoDoLado, precisao_da_partida
-from app.services.rating_partida import CurvaInvalida, carregar_curva
+from app.services.rating_partida import ARQUIVOS_CURVA, CurvaInvalida, carregar_curva, ler_curva
 from tests.conftest import build_test_app, make_pgn
 
 INICIO = datetime(2026, 11, 1, 12, 0)
@@ -82,17 +81,27 @@ def precisao_esperada(sequencia, cor):
     return round(precisao_da_partida("done", lances(0, sequencia), cor).precisao, 1)
 
 
+def curva_v1():
+    return ler_curva(ARQUIVOS_CURVA["1.0"])
+
+
 def curva_v1_1():
-    return dataclasses.replace(carregar_curva(), versao="1.1")
+    return ler_curva(ARQUIVOS_CURVA["1.1"])
+
+
+def com_mate_das_brancas(game_id):
+    linhas = lances(game_id, LONGA[:22])
+    linhas[-1].eval_after_cp, linhas[-1].eval_after_mate = None, 0
+    return linhas
 
 
 def test_padrao_e_label_sem_numero_de_rating(tmp_path):
     app, client = app_com(tmp_path)
     [jogo] = semear(app, [(partida(uuid="a"), LONGA, analise)])
     corpo = pedir(client, [jogo])
-    assert corpo["version"] == "rp1.1.0.p1"
+    assert corpo["version"] == "rp1.1.1.p1"
     assert (corpo["publication"], corpo["publication_configured"], corpo["anchor"]) == ("label", "label", "recorded")
-    assert corpo["median_adjust"] == 0.0 and corpo["mate_zero_compat_colab"] is True
+    assert corpo["median_adjust"] == 0.0 and corpo["mate_zero_compat_colab"] is False
     [item] = corpo["items"]
     assert (item["game_id"], item["status"], item["reason"]) == (jogo, "ok", None)
     usuario = item["user"]
@@ -115,7 +124,8 @@ def test_off_nao_mostra_nada_e_nem_consulta_o_banco(tmp_path):
     assert [(i["status"], i["reason"], i["user"], i["opponent"]) for i in corpo["items"]] == [("unavailable", "publication_off", None, None)] * 2
 
 
-def test_full_com_a_curva_v1_vira_label(tmp_path):
+def test_full_com_a_curva_v1_vira_label(tmp_path, monkeypatch):
+    monkeypatch.setattr(rating_partida, "carregar_curva", curva_v1)
     app, client = app_com(tmp_path, rating_publication="full")
     [jogo] = semear(app, [(partida(uuid="a"), LONGA, analise)])
     corpo = pedir(client, [jogo])
@@ -143,7 +153,7 @@ def test_full_com_piso_e_saturacao_por_baixo(tmp_path, monkeypatch):
     app, client = app_com(tmp_path, rating_publication="full")
     piso, saturado = semear(app, [
         (partida(uuid="p", user_rating=300), CAPIVARADAS, analise),
-        (partida(uuid="s", user_rating=400), CAPIVARADAS, analise),
+        (partida(uuid="s", user_rating=450), CAPIVARADAS, analise),
     ])
     a, b = (i["user"] for i in pedir(client, [piso, saturado])["items"])
     assert (a["estimate"], a["bound"], a["floor_applied"]) == (100, "upper", True)
@@ -166,23 +176,43 @@ def test_precisao_invalida_vira_invalid_accuracy(tmp_path, monkeypatch):
         )
 
 
+@pytest.mark.parametrize(
+    "curva, compat", [(curva_v1, True), (curva_v1_1, False)], ids=["curva 1.0 reproduz o mate do Colab", "curva 1.1 corrige"]
+)
+def test_modo_do_mate_acompanha_a_versao_da_curva(tmp_path, monkeypatch, curva, compat):
+    monkeypatch.setattr(rating_partida, "carregar_curva", curva)
+    app, client = app_com(tmp_path)
+    with app.state.session_factory.begin() as session:
+        jogo = partida(uuid="m")
+        session.add(jogo)
+        session.flush()
+        session.add(analise(jogo.id))
+        session.add_all(com_mate_das_brancas(jogo.id))
+        game_id = jogo.id
+    corpo = pedir(client, [game_id])
+    esperado = precisao_da_partida("done", com_mate_das_brancas(0), "white", mate_zero_compat_colab=compat).precisao
+    outro = precisao_da_partida("done", com_mate_das_brancas(0), "white", mate_zero_compat_colab=not compat).precisao
+    assert corpo["mate_zero_compat_colab"] is compat
+    assert corpo["items"][0]["user"]["accuracy"] == round(esperado, 1) != round(outro, 1)
+
+
 def test_full_saturado_por_cima_marca_lower(tmp_path, monkeypatch):
     monkeypatch.setattr(rating_partida, "carregar_curva", curva_v1_1)
     app, client = app_com(tmp_path, rating_publication="full")
     [jogo] = semear(app, [(partida(uuid="p", user_rating=1000), [20] * 41, analise)])
     usuario = pedir(client, [jogo])["items"][0]["user"]
     assert usuario["accuracy"] == 100.0
-    assert (usuario["estimate"], usuario["bound"], usuario["floor_applied"]) == (1250, "lower", False)
+    assert (usuario["estimate"], usuario["bound"], usuario["floor_applied"]) == (1300, "lower", False)
 
 
 @pytest.fixture
 def curva_no_disco(tmp_path, monkeypatch):
     def gravar(versao):
-        dados = json.loads(rating_partida.ARQUIVO_CURVA.read_text(encoding="utf-8"))
+        dados = json.loads(ARQUIVOS_CURVA["1.1"].read_text(encoding="utf-8"))
         dados["version"] = versao
         arquivo = tmp_path / f"curva_{versao}.json"
         arquivo.write_text(json.dumps(dados), encoding="utf-8")
-        monkeypatch.setattr(rating_partida, "ARQUIVO_CURVA", arquivo)
+        monkeypatch.setattr(rating_partida, "ARQUIVOS_CURVA", {"1.1": arquivo})
         rating_partida.carregar_curva.cache_clear()
 
     yield gravar

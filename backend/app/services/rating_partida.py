@@ -5,8 +5,13 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-ARQUIVO_CURVA = Path(__file__).resolve().parents[1] / "curva_precisao" / "accuracy_curve_v1.json"
-VERSOES_ACEITAS = ("1.0", "1.1")
+PASTA_CURVA = Path(__file__).resolve().parents[1] / "curva_precisao"
+ARQUIVOS_CURVA = {
+    "1.0": PASTA_CURVA / "accuracy_curve_v1.json",
+    "1.1": PASTA_CURVA / "accuracy_curve_v1_1.json",
+}
+VERSOES_ACEITAS = tuple(ARQUIVOS_CURVA)
+MATE_ZERO_COMPAT_POR_VERSAO = {"1.0": True, "1.1": False}
 PLATAFORMAS = ("lichess", "chesscom")
 PASSO_GRADE = 50
 PISO_INCLINACAO = 0.006
@@ -134,9 +139,25 @@ def ler_curva(caminho: Path) -> Curva:
     return validar_curva(dados)
 
 
+def versao_em_numeros(versao: str) -> tuple[int, ...]:
+    return tuple(int(parte) for parte in versao.split("."))
+
+
+def arquivo_da_maior_versao() -> tuple[str, Path]:
+    disponiveis = [versao for versao, arquivo in ARQUIVOS_CURVA.items() if arquivo.is_file()]
+    if not disponiveis:
+        raise CurvaInvalida("nenhum arquivo de curva encontrado")
+    versao = max(disponiveis, key=versao_em_numeros)
+    return versao, ARQUIVOS_CURVA[versao]
+
+
 @cache
 def carregar_curva() -> Curva:
-    return ler_curva(ARQUIVO_CURVA)
+    versao, arquivo = arquivo_da_maior_versao()
+    curva = ler_curva(arquivo)
+    if curva.versao != versao:
+        raise CurvaInvalida(f"{arquivo.name}: diz versão {curva.versao!r}, esperada {versao!r}")
+    return curva
 
 
 def arredondar_estimativa(valor: float) -> int:

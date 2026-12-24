@@ -515,7 +515,7 @@ Middleware em toda requisição: `Sec-Fetch-Site` diferente de `same-origin`/`no
 
 | Arquivo | Papel |
 |---|---|
-| `app/curva_precisao/accuracy_curve_v1.json` e `ORIGEM.md` | a curva (só agregados) e de onde ela veio |
+| `app/curva_precisao/accuracy_curve_v1_1.json`, `accuracy_curve_v1.json` e `ORIGEM.md` | as curvas 1.1 (a usada) e 1.0 (só agregados) e de onde vieram |
 | `app/services/precisao_partida.py` | a precisão no método da curva, a partir das avaliações gravadas em `moves` (sem reanalisar) |
 | `app/services/rating_partida.py` | carrega e valida a curva e calcula a estimativa ancorada |
 | `app/services/rating_partida_leitura.py` | lê as partidas pedidas (2 consultas) e monta a resposta |
@@ -531,6 +531,6 @@ O que convém saber antes de mexer:
 
 - **A precisão do rating não é a precisão exibida na lista e na revisão.** É a média entre a harmônica e a ponderada por volatilidade, como na curva, e fica 13 a 17 pontos abaixo da exibida.
 - **Âncora:** a curva usou o rating gravado da partida. No Chess.com, ele é o de **depois** da partida, então parte do resultado entra na âncora, na curva 1.0 e na 1.1 também. Por isso o "acima/abaixo do esperado" vale como indicador do jogo, não como medida do resultado. `antes_reconstruido` usa o rating da partida anterior do mesmo usuário no mesmo ritmo (sem anterior: `no_rating`). O do adversário sai do rating dele menos a variação do usuário, uma aproximação.
-- **Curva 1.1:** o app já aceita as versões 1.0 e 1.1 (outra vira `curve_invalid`). Quando a 1.1 chegar: arquivo novo em `app/curva_precisao/`, `ARQUIVO_CURVA` apontando para ele e o interruptor do mate desligado, no mesmo commit (`ORIGEM.md`).
-- **Mate no tabuleiro:** `MATE_ZERO_COMPAT_COLAB = True` em `precisao_partida.py` reproduz a curva 1.0, que conta a posição final em mate como perdida para as brancas mesmo quando foram elas que deram o mate. A curva 1.1 corrige isso: ao trocar o JSON, troque o interruptor junto.
+- **Versão da curva:** o app carrega a maior versão disponível (`ARQUIVOS_CURVA`, hoje a 1.1); outra versão vira `curve_invalid` (`ORIGEM.md`).
+- **Mate no tabuleiro:** a curva 1.0 contava a posição final em mate como perdida para as brancas mesmo quando foram elas que deram o mate; a 1.1 corrige. O modo acompanha a versão carregada (`MATE_ZERO_COMPAT_POR_VERSAO`), e o padrão de `MATE_ZERO_COMPAT_COLAB` em `precisao_partida.py` é o corrigido.
 - **Profundidade:** a curva é d14 e o app analisa em d12. Medido em 100 partidas no mesmo motor: −0,25 pp em média, abaixo do arredondamento de 50. A resposta traz o aviso `depth_below_curve`.
