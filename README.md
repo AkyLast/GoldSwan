@@ -316,7 +316,7 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `ANALYSIS_WORKERS` | `2` | Partidas analisadas em paralelo (1 a 16), um Stockfish de 1 thread cada. Use no máximo o número de núcleos; acima de 2 ou 4 o ganho é pequeno. |
 | `ANALYSIS_MODE` | `full` | `full` (nove classes de lance, cerca de 1,3 vez o custo da análise) ou `fast` (só imprecisão, erro e capivarada). Partidas já analisadas se completam em **Reanalisar com a classificação completa**, sem refazer a análise quando o Stockfish é o mesmo da análise; se a versão do motor mudou, a partida é analisada de novo por inteiro. |
 | `CLASS_EXCELLENT_LOSS` | `2` | Perda máxima (pontos de chance de vitória) de `excellent` e `great`, de 0,1 a 4,9; `brilliant` e `is_sacrifice` usam `CLASS_BRILLIANT_MAX_LOSS`. |
-| `CLASS_GREAT_MARGIN` | `10` | Quanto o 2º melhor lance precisa perder para o melhor ser `great` (ótimo), de 1 a 100. |
+| `CLASS_GREAT_MARGIN` | `10` | Quanto o 2º melhor lance precisa perder para o melhor ser `great` (excelente), de 1 a 100. |
 | `CLASS_BRILLIANT_BAND` | `5` | `brilliant` só em posição não decidida: chance de vitória antes do lance entre este valor e 100 menos ele (0 a 49). |
 | `CLASS_BRILLIANT_MAX_BEFORE` | `90` | Teto adicional de "já ganho": `brilliant` e `is_sacrifice` só com chance de vitória antes do lance até este valor (50 a 100); para o `brilliant` vale o menor entre este e `100 − CLASS_BRILLIANT_BAND`. |
 | `CLASS_BRILLIANT_MIN_LEGAL` | `2` | Lance com menos lances legais que isto antes dele (lance forçado) não é `brilliant` nem `is_sacrifice` (1 a 10). Lance de rei também não é, sem variável. |
@@ -324,7 +324,7 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `CLASS_BRILLIANT_MIN_SACRIFICE` | `2` | Material mínimo entregue na peça movida para `brilliant` (2 a 9). |
 | `CLASS_BRILLIANT_MAX_LOSS` | `3` | `brilliant`: perda máxima, medida na busca dedicada ao sacrifício (0,1 a 10). |
 | `SACRIFICE_DEPTH` | `18` | Profundidade da busca multipv 4 que mede o sacrifício (12 a 24); 18 e 3 são um par provado, mudar um sem o outro não foi provado. |
-| `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (oportunidade perdida, que vale antes de capivarada): perda mínima do lance anterior do adversário (1 a 100). |
+| `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (chance perdida, que vale antes de capivarada): perda mínima do lance anterior do adversário (1 a 100). |
 | `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. |
 | `PUZZLE_MIN_CLASS` | `mistake` | Pior classe de erro que pode virar puzzle: `inaccuracy`, `mistake` ou `blunder`. |
 | `PUZZLE_MAX_PER_GAME` | `3` | Máximo de puzzles por partida (os de maior perda), de 1 a 50. |

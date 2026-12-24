@@ -3637,7 +3637,7 @@ do front; esta etapa só entrega os dados.
 ## Ideia em uma frase
 
 Guardar, para cada lance, **três fatos a mais** (quanto o 2º melhor lance perde, se o lance foi um sacrifício e a versão da análise) e
-calcular **na consulta** a classe de cada lance (brilhante, ótimo, melhor, excelente, bom, imprecisão, erro, capivarada, oportunidade perdida);
+calcular **na consulta** a classe de cada lance (brilhante, excelente, melhor, ótimo, bom, imprecisão, erro, capivarada, chance perdida);
 as partidas já analisadas são **completadas** sem refazer a análise nem mexer nos números que já existem (se a versão do motor mudou desde a análise, a partida é refeita por inteiro; ver `POST /api/analysis/complete`).
 
 ## Decisões e por quê
@@ -3661,23 +3661,23 @@ Valores de `move_class` (nove) e nomes na tela:
 
 | `move_class` | Tela | Critério (todos os números em pontos de chance de vitória; cortes em negrito vêm do `.env`) |
 |---|---|---|
-| `missed_opportunity` | oportunidade perdida | perda ≥ 5, **e** o lance anterior (do adversário) perdeu ≥ **`CLASS_MISSED_OPPONENT_LOSS`** (10), **e** a chance de quem joga **antes** do lance era ≥ **`CLASS_MISSED_MIN_CHANCE`** (50) |
-| `blunder` | capivarada | perda ≥ 20 (e não é oportunidade perdida) |
+| `missed_opportunity` | chance perdida | perda ≥ 5, **e** o lance anterior (do adversário) perdeu ≥ **`CLASS_MISSED_OPPONENT_LOSS`** (10), **e** a chance de quem joga **antes** do lance era ≥ **`CLASS_MISSED_MIN_CHANCE`** (50) |
+| `blunder` | capivarada | perda ≥ 20 (e não é chance perdida) |
 | `mistake` | erro | perda ≥ 10 |
 | `inaccuracy` | imprecisão | perda ≥ 5 |
 | `brilliant` | brilhante | `sacrifice_value` ≥ **`CLASS_BRILLIANT_MIN_SACRIFICE`** (2), **e** lance medido na busca multipv 4 a **`SACRIFICE_DEPTH`** (18) dentro das 4 linhas, com perda medida < **`CLASS_BRILLIANT_MAX_LOSS`** (3), **e** chance antes entre **`CLASS_BRILLIANT_BAND`** (5) e o **menor** entre `100 − CLASS_BRILLIANT_BAND` (95) e **`CLASS_BRILLIANT_MAX_BEFORE`** (90), **e** chance depois ≥ **`CLASS_BRILLIANT_MIN_AFTER`** (50), **e** o lance não era forçado (pelo menos **`CLASS_BRILLIANT_MIN_LEGAL`** (2) lances legais antes dele) **e** não é lance de rei. **Vale antes de todas as outras classes e não olha a perda guardada** (a medida é a da busca dedicada); lance sem medida (`sacrifice_depth` nulo ou menor que `SACRIFICE_DEPTH`) nunca é `brilliant`. O material que volta na linha do motor **não** veta
-| `great` | ótimo | perda < 2, **e** foi o melhor lance do motor (`uci == best.uci`), **e** o 2º melhor perde ≥ **`CLASS_GREAT_MARGIN`** (10) para o 1º, **e** o lance **não** é uma recaptura nem captura de dama ou torre |
+| `great` | excelente | perda < 2, **e** foi o melhor lance do motor (`uci == best.uci`), **e** o 2º melhor perde ≥ **`CLASS_GREAT_MARGIN`** (10) para o 1º, **e** o lance **não** é uma recaptura nem captura de dama ou torre |
 | `best` | melhor | foi o melhor lance do motor (perda 0) |
-| `excellent` | excelente | perda < 2 |
+| `excellent` | ótimo | perda < 2 |
 | `good` | bom | os demais (perda < 5) |
 
 Precedência: **`brilliant` é decidido primeiro** (a linha dele não está no topo da tabela, mas o código a testa antes de todas, sem olhar a perda guardada); depois vale **a primeira linha da tabela que valer**, de cima para baixo, pulando `brilliant`. Perda, chance antes e chance depois são as de
 `win_chance_loss`, `win_chance_before` e `win_chance_after` (de quem fez o lance). Detalhes:
 
-- **Oportunidade perdida vale antes de capivarada** (desde a CL-1b): se o lance perdeu ≥ 5, o adversário errou antes (≥ 10) e a chance de quem joga era ≥ 50, o lance é `missed_opportunity`, mesmo com perda ≥ 20. Sem erro do adversário, ou com chance antes abaixo de 50, perda ≥ 20 continua `blunder`. Os cortes 5/10/20 e a curva não mudaram. O adversário "errou" quando o lance dele tem `win_chance_loss` ≥ 10 (a mesma perda que a API já devolve). **A lista de partidas conta capivaradas pela classe e o Painel pela perda: as duas só coincidem quando o rival não tinha errado antes** (o Painel e `errors.blunders` seguem contando perda ≥ 20 e serão alinhados em outra etapa).
+- **Chance perdida vale antes de capivarada** (desde a CL-1b): se o lance perdeu ≥ 5, o adversário errou antes (≥ 10) e a chance de quem joga era ≥ 50, o lance é `missed_opportunity`, mesmo com perda ≥ 20. Sem erro do adversário, ou com chance antes abaixo de 50, perda ≥ 20 continua `blunder`. Os cortes 5/10/20 e a curva não mudaram. O adversário "errou" quando o lance dele tem `win_chance_loss` ≥ 10 (a mesma perda que a API já devolve). **A lista de partidas conta capivaradas pela classe e o Painel pela perda: as duas só coincidem quando o rival não tinha errado antes** (o Painel e `errors.blunders` seguem contando perda ≥ 20 e serão alinhados em outra etapa).
 - **Posição decidida não é brilhante** (chance antes abaixo de `CLASS_BRILLIANT_BAND` ou acima do menor entre `100 − CLASS_BRILLIANT_BAND` e `CLASS_BRILLIANT_MAX_BEFORE`, padrão 5 a 90) e **sacrifício que termina pior que igual não é brilhante** (chance depois < 50). Em posição já perdida ou já ganha o lance pode ser `great` ou `best`, nunca `brilliant`. O teto de "já ganho" (90) é um teto a mais: o teto efetivo do `brilliant` é o menor entre ele e `100 − piso` (95 no padrão), então um piso acima de 10 continua apertando a faixa como antes.
 - **Lance forçado e lance de rei não são brilhantes** (desde a regra do Game Review): com **um só lance legal** antes do lance (menos que `CLASS_BRILLIANT_MIN_LEGAL`) não há escolha, logo não há sacrifício; e lance de rei não é sacrifício **de peça** (sem variável). O lance cai para `great`, `best` ou o que valer na tabela. Valem também para `is_sacrifice` (abaixo). Calculado na consulta, a partir do PGN (nada novo é gravado no banco).
-- **`great` sem recaptura e sem captura de dama ou torre**: no spec o critério era só "o 2º melhor perde ≥ 10". Medido em 2.352 lances, **129 seriam "ótimos" pelo critério do spec e 41 % deles eram jogadas óbvias** (35 % recapturas, 21 % capturas de dama ou torre, com sobreposição); sem elas, restam 75 (3,2 % dos lances). As jogadas filtradas viram `best`. Recaptura = capturar na casa onde o adversário acabou de capturar. Desvio do spec, a confirmar.
+- **`great` sem recaptura e sem captura de dama ou torre**: no spec o critério era só "o 2º melhor perde ≥ 10". Medido em 2.352 lances, **129 seriam "excelentes" pelo critério do spec e 41 % deles eram jogadas óbvias** (35 % recapturas, 21 % capturas de dama ou torre, com sobreposição); sem elas, restam 75 (3,2 % dos lances). As jogadas filtradas viram `best`. Recaptura = capturar na casa onde o adversário acabou de capturar. Desvio do spec, a confirmar.
 - **Lance único** (só um lance legal) é `best`, nunca `great`.
 - **`eval_second` só existe quando o jogador jogou o melhor lance**; nos demais a classe `great` simplesmente não se aplica.
 - A margem do 2º lance nunca é negativa (se o motor achar o 2º melhor que o 1º, vale 0).
@@ -4130,7 +4130,7 @@ Fora desta etapa (planejados na 16): relógio por lance (B05), comparação com 
 
 | Critério (spec) | Como |
 |---|---|
-| Posição de teste classifica com a classe esperada, inclusive brilhante e ótimo | **Tabela de casos numéricos** da função pura `classify_move` (perda, chances, `best?`, 2º lance, `is_sacrifice`, lance e recaptura, perda do adversário) → classe. Um caso por linha da tabela de classes e por exceção: capivarada depois de erro do adversário continua capivarada; `missed_opportunity` com chance antes 49 (não) e 50 (sim); `brilliant` com chance antes 4,9, 5,0, 90,0 e 90,1 e depois 49 e 50, um só lance legal e lance de rei; `great` com margem 9,9 e 10, recaptura, captura de dama, lance único; `best` com perda 0; `excellent` 1,9 e 2,0; `good` 4,9; cada borda dos cortes |
+| Posição de teste classifica com a classe esperada, inclusive brilhante e excelente | **Tabela de casos numéricos** da função pura `classify_move` (perda, chances, `best?`, 2º lance, `is_sacrifice`, lance e recaptura, perda do adversário) → classe. Um caso por linha da tabela de classes e por exceção: capivarada depois de erro do adversário continua capivarada; `missed_opportunity` com chance antes 49 (não) e 50 (sim); `brilliant` com chance antes 4,9, 5,0, 90,0 e 90,1 e depois 49 e 50, um só lance legal e lance de rei; `great` com margem 9,9 e 10, recaptura, captura de dama, lance único; `best` com perda 0; `excellent` 1,9 e 2,0; `good` 4,9; cada borda dos cortes |
 | Sacrifício | As 14 posições da tabela acima (regra estática), a entrega só da peça movida em posições à mão (a conferência com a linha do motor foi retirada na etapa 5) e, com o Stockfish real (teste marcado como de motor real), o Réti `d3d8`: `sacrifice_value` ≥ 2. Uma posição **brilhante** de motor real vem da primeira amostra das 857 partidas (ver "Dúvidas") |
 | Mudar um corte no `.env` muda as classes sem reanálise | Mesma partida gravada, duas `Settings` com `CLASS_GREAT_MARGIN` 10 e 50: `GET /api/games/{id}` muda `move_class` e `review.counts`; o banco não é tocado |
 | Compatibilidade | Teste de contrato: a resposta nova contém **todos** os campos antigos com os mesmos valores, para partida da versão 1, da 2 e sem análise |
@@ -4153,7 +4153,7 @@ Relógio, comparação com o histórico e táticas no tabuleiro (etapa 16); "Exp
 1. `mode=full` como **padrão** (1,32 × o custo de hoje) ou `fast`? Recomendo `full`.
 2. **Completar** (com o mesmo motor, não refaz nada, ⅓ do custo, números antigos intactos) em vez de **reanalisar** de verdade (refaz tudo; mudaria ≈ 8 % das classes de erro e os puzzles). Recomendo completar.
 3. **Busca restrita** no lugar de MultiPV 2 (1,32 × contra 2,06 ×) e **não gravar `is_only_move`** (gravar o valor do 2º lance). Desvio do spec.
-4. **`great` sem recaptura e sem captura de dama ou torre** (35 % + 21 % dos "ótimos" do spec eram jogadas óbvias). Desvio do spec.
+4. **`great` sem recaptura e sem captura de dama ou torre** (35 % + 21 % dos "excelentes" do spec eram jogadas óbvias). Desvio do spec.
 5. **`brilliant` exige chance depois ≥ 50**, além de "não decidida" e "não termina perdida" (conservador: um sacrifício que deixa a posição pior que igual não é brilhante).
 6. **`missed_opportunity`**: substitui imprecisão, erro e, desde a CL-1b, também a capivarada; exige que o adversário tenha perdido ≥ 10 e que você estivesse com ≥ 50 antes do lance. Decisão do Orquestrador: incluir.
 7. **Respondida pelo dono (substituída):** o piso do `brilliant` passou de 3 para 2 (`CLASS_BRILLIANT_MIN_SACRIFICE`) e o sacrifício passou a ser medido na mesma busca (etapa 5 do plano do sacrifício).

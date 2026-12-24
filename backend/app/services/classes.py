@@ -60,7 +60,7 @@ class MoveFacts:
 
 
 def classify_move(facts: MoveFacts, rules: ClassRules = ClassRules()) -> str:
-    """A primeira regra que valer, na ordem: brilhante, oportunidade perdida, capivarada, erro, imprecisão, ótimo, melhor, excelente, bom."""
+    """A primeira regra que valer, na ordem: brilhante, chance perdida, capivarada, erro, imprecisão, excelente, melhor, ótimo, bom."""
     if is_brilliant(facts, rules):
         return "brilliant"
     loss = facts.loss
