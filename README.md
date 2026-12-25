@@ -578,7 +578,7 @@ O GoldFish é software livre, sob a **GNU Affero General Public License v3.0 ou 
 texto completo da versão 3 está em [`LICENSE`](LICENSE).
 
 Na prática: você pode usar, estudar, modificar e distribuir o código. Se distribuir uma versão modificada, ela
-continua sob a AGPL-3.0, com o código-fonte. Pela seção 13 da AGPL, quem **oferecer uma versão modificada a outras
+continua sob a AGPL-3.0 ou posterior, com o código-fonte. Pela seção 13 da AGPL, quem **oferecer uma versão modificada a outras
 pessoas por uma rede** (por exemplo, hospedando o app para os outros usarem) precisa oferecer a elas o código-fonte
 dessa versão. Usar o app só para você, na sua máquina, não cria nenhuma obrigação.
 

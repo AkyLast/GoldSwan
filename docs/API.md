@@ -5389,7 +5389,9 @@ O padrão segue a regra de validação do plano. Com a curva 1.1, as medições 
 `estimate = arredondar_50( R + λ · clip((precisão − esperada(R)) / inclinação(R), −1000, 1000) + median_adjust )`, com piso de 100.
 
 - `esperada` e `inclinação` são interpoladas linearmente na grade da curva; λ = 0,285 no Chess.com com a curva 1.1 (0,273 na 1.0). O meio arredonda para cima.
-- O desvio é limitado a ±1000 antes do λ. Por isso `|estimate − R| ≤ 1000·λ + |median_adjust|` (285 no Chess.com com a curva 1.1), e um desvio de ±1000 ou mais vem com `bound`.
+- O desvio é limitado a ±1000 antes do λ, e um desvio de ±1000 ou mais vem com `bound`. Com a curva 1.1, o teto é 1000·λ ≈ ±285 (0,285 no Chess.com, 0,284 na Lichess); somado ao arredondamento a múltiplos de 50 (até 25), o número fica a no máximo cerca de **±300** pontos (até 310) do rating âncora.
+- `RATING_MEDIAN_ADJUST` (até ±300) soma ao desvio e pode passar desse limite. O piso de 100 vale sempre, mesmo quando a conta dá menos.
+- `estimate` é uma **estimativa** a partir da precisão de uma partida, não uma medida exata do rating.
 - `median_adjust` fica em **0** enquanto a publicação for `label`, que não mostra a estimativa. Os −121 (Chess.com) e −52 (Lichess) aprovados vieram da curva 1.0, com o defeito do mate. Com a curva 1.1, a mediana de `estimate − R` nas partidas do app é cerca de +80 no Chess.com.
 
 ## Âncora do rating da partida
