@@ -5280,3 +5280,146 @@ Decididas pelo Orkestrador, valendo até o dono dizer o contrário: profundidade
 
 Para o dono, fora desta etapa: a revisão da partida, a árvore e `/api/engine/eval` mostram o melhor lance de posições que são puzzles. Se isso incomodar, é uma
 decisão que atravessa as três telas, não só a análise profunda.
+
+# Rating da partida — desempenho estimado por partida
+
+Para cada lado de uma partida analisada: a precisão no método da curva, a precisão esperada para o rating do jogador, a diferença em pontos percentuais e, quando a publicação permite, um desempenho estimado em rating ("≈ N"). É uma rota nova e aditiva: `GameItem`, `GameDetail`, `Accuracy`, `classes`, `errors` e a lista de partidas (3 / 4 consultas) não mudam.
+
+## Rota do rating da partida
+
+| Rota | Para quê | Sucesso |
+|---|---|---|
+| `GET /api/game-ratings?ids=12&ids=13` | estimativa das partidas pedidas, na ordem pedida | `200` com `GameRatings` |
+
+- `ids`: de 1 a 100 inteiros positivos (repetidos valem, e cada um gera um item). Sem `ids`, com mais de 100, com 0, negativo ou texto: `422`.
+- Exige `CHESSCOM_USERNAME` (`409 user_not_configured`). Resposta com `Cache-Control: no-store`.
+- Partida de outro usuário responde **igual** a inexistente: item `not_found`, nunca `404`.
+- Nunca `500` por causa da curva: uma curva que não passa na validação vira `curve_invalid` em todos os itens.
+
+## Resposta de GET /api/game-ratings
+
+```json
+{
+  "version": "rp1.1.1.p1",
+  "publication": "label",
+  "publication_configured": "label",
+  "anchor": "recorded",
+  "median_adjust": 0.0,
+  "mate_zero_compat_colab": false,
+  "items": [
+    {
+      "game_id": 12,
+      "status": "ok",
+      "reason": null,
+      "user": {
+        "status": "ok", "reason": null,
+        "anchor_rating": 640, "recorded_rating": 640,
+        "accuracy": 71.4, "expected_accuracy": 64.2, "diff_pp": 7.2,
+        "estimate": null, "bound": null, "floor_applied": false, "band": null,
+        "curve_platform": "chesscom", "curve_depth": 14, "analysis_depth": 12,
+        "warnings": ["depth_below_curve"]
+      },
+      "opponent": {
+        "status": "unavailable", "reason": "no_rating",
+        "anchor_rating": null, "recorded_rating": null,
+        "accuracy": 58.9, "expected_accuracy": null, "diff_pp": null,
+        "estimate": null, "bound": null, "floor_applied": false, "band": null,
+        "curve_platform": "chesscom", "curve_depth": 14, "analysis_depth": 12,
+        "warnings": ["depth_below_curve"]
+      }
+    }
+  ]
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `version` | `rp1.<versão da curva>.p1`: código da estimativa, curva carregada (`invalid` se não carregou) e precisão |
+| `publication` | o nível **efetivo** desta resposta: `off`, `label` ou `full` |
+| `publication_configured` | o nível pedido em `RATING_PUBLICATION`; `full` com curva < 1.1 sai como `label` |
+| `anchor` | `recorded` (rating gravado na partida, o padrão) ou `before_reconstructed` (ver "Âncora") |
+| `median_adjust` | pontos somados à estimativa antes de arredondar (`RATING_MEDIAN_ADJUST`, padrão 0) |
+| `mate_zero_compat_colab` | como o mate no tabuleiro foi contado: `false` com a curva 1.1 (a carregada), `true` só se a curva carregada for a 1.0 (ver "Mate no tabuleiro") |
+| `items[].status`, `reason` | `ok` ou `unavailable` com o motivo do item (tabela abaixo); com motivo, `user` e `opponent` são `null` |
+| `anchor_rating` | o rating usado como R na estimativa |
+| `recorded_rating` | o rating gravado na partida (pode diferir do usado na âncora `before_reconstructed`) |
+| `accuracy` | precisão do lado **no método da curva**, uma casa. **Não** é `GameItem.accuracy` (a exibida, média simples), que fica 13 a 17 pontos acima; na tela, use outro nome |
+| `expected_accuracy`, `diff_pp` | precisão esperada para `anchor_rating` e a diferença, uma casa |
+| `estimate` | múltiplo de 50, nunca abaixo de 100; só com `publication = full` |
+| `bound` | `lower` = o desempenho foi **pelo menos** este número (saturou por cima); `upper` = **no máximo** este número (saturou por baixo ou bateu no piso); `null` sem saturação |
+| `floor_applied` | `true` quando a conta deu menos de 100 e o número mostrado é 100 (vem com `bound = upper`) |
+| `band` | faixa típica `{low, high}` = rating arredondado a 50 ± 250 (`low` nunca abaixo de 100); só com `full`. É a faixa típica das partidas, **nunca** "faixa de confiança" |
+| `curve_platform`, `curve_depth` | curva usada (`chesscom`, d14) |
+| `analysis_depth` | profundidade da análise gravada; abaixo da curva vem o aviso `depth_below_curve` |
+
+Com o lado `unavailable`, `expected_accuracy`, `diff_pp`, `estimate`, `bound` e `band` são `null`. `accuracy` vem preenchida sempre que a precisão foi calculada (inclusive em `short_game` e `daily_not_in_sample`) e é `null` em `invalid_accuracy` quando o valor não é um número finito (uma precisão finita fora de 0 a 100 vem preenchida, com o mesmo motivo). `user` e `opponent` são independentes: o rating nulo de um lado não tira o outro.
+
+### Motivos
+
+| Nível | `reason` | Quando |
+|---|---|---|
+| item | `publication_off` | `RATING_PUBLICATION=off`: nada é calculado e o banco nem é consultado |
+| item | `curve_invalid` | a curva não carregou ou não passou na validação |
+| item | `not_found` | id inexistente ou de outro usuário |
+| item | `not_analyzed` | sem análise gravada |
+| item | `analysis_failed` | análise `failed` |
+| item | `incomplete_evaluations` | lances fora de 1..n, avaliação vazia ou com cp e mate juntos, ou o depois de um lance diferente do antes do seguinte |
+| lado | `daily_not_in_sample` | partida `daily`: a amostra da curva não tem esse ritmo |
+| lado | `short_game` | menos de 20 meios-lances na partida (10 por lado), como na amostra da curva |
+| lado | `no_rating` | sem rating âncora (nulo, ou sem partida anterior na âncora `before_reconstructed`) |
+| lado | `rating_out_of_grid` | rating fora da grade da curva (Chess.com: 200 a 2900): não há extrapolação |
+| lado | `invalid_accuracy` | precisão que não é número finito entre 0 e 100 |
+
+## Publicação do rating da partida
+
+`RATING_PUBLICATION` (`.env`), padrão **`label`**:
+
+| Nível | O que a resposta traz |
+|---|---|
+| `off` | todo item `publication_off`, sem números |
+| `label` | precisão, precisão esperada e diferença; `estimate`, `bound` e `band` nulos e `floor_applied` falso |
+| `full` | também `estimate`, `bound`, `floor_applied` e `band`; **só** com uma curva de versão ≥ 1.1 (com a 1.0, a resposta sai `label` e `publication_configured` diz `full`) |
+
+O app carrega a maior versão de curva disponível em `app/curva_precisao/` (hoje a 1.1; a 1.0 fica guardada) e aceita só as versões listadas em `ARQUIVOS_CURVA`; outra vira `curve_invalid` (`app/curva_precisao/ORIGEM.md`).
+
+O padrão segue a regra de validação do plano. Com a curva 1.1, as medições passam em fidelidade, entrada, profundidade e resultado, mas falham em saturação (≈ 39% dos lados no limite), estabilidade e concordância de sinal com o Chess.com. Na tela, mostre "acima / em linha / abaixo do esperado" com a diferença em pp.
+
+## A estimativa do rating da partida
+
+`estimate = arredondar_50( R + λ · clip((precisão − esperada(R)) / inclinação(R), −1000, 1000) + median_adjust )`, com piso de 100.
+
+- `esperada` e `inclinação` são interpoladas linearmente na grade da curva; λ = 0,285 no Chess.com com a curva 1.1 (0,273 na 1.0). O meio arredonda para cima.
+- O desvio é limitado a ±1000 antes do λ, e um desvio de ±1000 ou mais vem com `bound`. Com a curva 1.1, o teto é 1000·λ ≈ ±285 (0,285 no Chess.com, 0,284 na Lichess); somado ao arredondamento a múltiplos de 50 (até 25), o número fica a no máximo cerca de **±300** pontos (até 310) do rating âncora.
+- `RATING_MEDIAN_ADJUST` (até ±300) soma ao desvio e pode passar desse limite. O piso de 100 vale sempre, mesmo quando a conta dá menos.
+- `estimate` é uma **estimativa** a partir da precisão de uma partida, não uma medida exata do rating.
+- `median_adjust` fica em **0** enquanto a publicação for `label`, que não mostra a estimativa. Os −121 (Chess.com) e −52 (Lichess) aprovados vieram da curva 1.0, com o defeito do mate. Com a curva 1.1, a mediana de `estimate − R` nas partidas do app é cerca de +80 no Chess.com.
+
+## Âncora do rating da partida
+
+`RATING_ANCHOR`, padrão **`gravado`** (`anchor = recorded`): R é o rating gravado na partida, o mesmo tipo de rating com que a curva foi feita.
+
+- **Limite honesto:** no Chess.com, o rating gravado (o do arquivo mensal da API) é o de **depois** da partida. Parte do resultado entra na âncora, assim como entrou na curva 1.0 e na 1.1. A precisão e o "acima / abaixo do esperado" valem como indicador do jogo, não como medida do resultado.
+- `antes_reconstruido` (`anchor = before_reconstructed`), alternativa testada:
+  - **usuário:** o rating gravado na partida anterior do mesmo usuário no mesmo ritmo;
+  - **adversário:** o rating gravado dele menos a variação do usuário nesta partida (aproximação: as variações dos dois lados não são idênticas);
+  - sem partida anterior, os dois lados ficam `no_rating`, sem chute.
+  - Não vaza o resultado, mas é incoerente com a curva, que usou o rating de depois no Chess.com.
+
+## Mate no tabuleiro (rating da partida)
+
+A curva 1.0 conta a posição final em xeque-mate como perdida para as brancas, mesmo quando foram elas que deram o mate. Isso tira dezenas de pontos da precisão de quem vence dando mate de brancas. A curva 1.1 corrige isso.
+- O app grava essa posição como `moves.eval_after_mate = 0`, sem sinal e sem chamar o motor; o mate vale para quem deu o mate, decidido pela cor que tem a vez.
+- O modo acompanha a versão da curva carregada (`MATE_ZERO_COMPAT_POR_VERSAO` em `services/rating_partida.py`): corrigido com a 1.1 e reproduzindo o defeito só se a carregada for a 1.0, para ficar coerente com ela. A resposta informa em `mate_zero_compat_colab`.
+
+## Consultas e custo do rating da partida
+
+- **Com `label` ou `full`, 2 consultas por chamada**, qualquer que seja o número de ids:
+  1. as partidas pedidas do usuário, com a análise (e, na âncora `before_reconstructed`, o rating anterior numa subconsulta);
+  2. as 6 colunas de avaliação de `moves`, **só** das partidas pedidas já analisadas.
+- Com `off` ou curva inválida: nenhuma consulta.
+- Nada é gravado: a estimativa é calculada a cada chamada.
+- Custo medido: ver o relatório da etapa. O gatilho para passar a gravar por partida é p95 > 150 ms com 100 ids.
+
+## Privacidade do rating da partida
+
+A resposta não traz FEN, PGN, lances, nome de adversário nem URL: só números por id.

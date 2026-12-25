@@ -326,6 +326,9 @@ Mudou algo? Reinicie o back (`docker compose up -d` no Docker).
 | `SACRIFICE_DEPTH` | `18` | Profundidade da busca multipv 4 que mede o sacrifício (12 a 24); 18 e 3 são um par provado, mudar um sem o outro não foi provado. |
 | `CLASS_MISSED_OPPONENT_LOSS` | `10` | `missed_opportunity` (chance perdida, que vale antes de capivarada): perda mínima do lance anterior do adversário (1 a 100). |
 | `CLASS_MISSED_MIN_CHANCE` | `50` | `missed_opportunity`: chance de vitória mínima de quem joga antes do lance (0 a 100). Os `CLASS_*` valem na consulta: mudar não exige reanalisar. Mudar o código das classes (`CLASSES_CODE_VERSION`, hoje 6) refaz a contagem das partidas sozinho na subida, sem motor. |
+| `RATING_PUBLICATION` | `label` | O que o rating da partida (`GET /api/game-ratings`) mostra: `off` (nada), `label` (precisão, a esperada para o rating e a diferença, sem número de rating) ou `full` (também o "≈ N" e a faixa típica; só com curva 1.1 ou maior). |
+| `RATING_MEDIAN_ADJUST` | `0` | Pontos somados à estimativa do rating da partida antes de arredondar (−300 a 300). Fica em 0 até a decisão de ligar o `full`. |
+| `RATING_ANCHOR` | `gravado` | Rating usado como âncora: `gravado` (o da partida, como na curva; no Chess.com é o de depois da partida) ou `antes_reconstruido` (o da partida anterior do mesmo ritmo). |
 | `PUZZLE_MIN_CLASS` | `mistake` | Pior classe de erro que pode virar puzzle: `inaccuracy`, `mistake` ou `blunder`. |
 | `PUZZLE_MAX_PER_GAME` | `3` | Máximo de puzzles por partida (os de maior perda), de 1 a 50. |
 | `PUZZLE_MARGIN` | `10` | Quanto o melhor lance precisa superar o segundo, em pontos de chance de vitória. Maior = menos puzzles e mais claros. |
@@ -571,7 +574,15 @@ ou captura de tela com dados de alguém.
 
 ## Licença do projeto
 
-**A licença do GoldFish ainda não foi escolhida pelo dono do projeto**, e por isso este repositório **não tem arquivo
-`LICENSE`**. Sem uma licença, por padrão ninguém além do dono tem permissão para copiar, modificar ou distribuir o
-código. Um ponto a considerar na escolha: o `python-chess` é GPL v3, o que influencia quais licenças são compatíveis
-com distribuir o programa junto com ele (isto não é aconselhamento jurídico).
+O GoldFish é software livre, sob a **GNU Affero General Public License v3.0 ou posterior** (AGPL-3.0-or-later). O
+texto completo da versão 3 está em [`LICENSE`](LICENSE).
+
+Na prática: você pode usar, estudar, modificar e distribuir o código. Se distribuir uma versão modificada, ela
+continua sob a AGPL-3.0 ou posterior, com o código-fonte. Pela seção 13 da AGPL, quem **oferecer uma versão modificada a outras
+pessoas por uma rede** (por exemplo, hospedando o app para os outros usarem) precisa oferecer a elas o código-fonte
+dessa versão. Usar o app só para você, na sua máquina, não cria nenhuma obrigação.
+
+O **Stockfish** (um processo separado) e o **python-chess** (uma biblioteca usada pelo back-end) são GPL-3.0; a
+GPL-3.0 e a AGPL-3.0 podem ser combinadas (seção 13 de ambas). Os ícones do app não estão neste repositório e não são cobertos
+por esta licença. O catálogo de puzzles do Lichess é domínio público (CC0) e é baixado por você, fora do repositório.
+Isto não é aconselhamento jurídico.

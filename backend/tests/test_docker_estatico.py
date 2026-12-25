@@ -416,7 +416,7 @@ def test_readme_cobre_o_que_o_brief_pede():
         assert f"## {heading}" in readme or f"### {heading}" in readme, heading
     assert "docker compose up -d --build" in readme and "cp .env.example .env" in readme
     assert "127.0.0.1:8080" in readme and "host.docker.internal" in readme
-    assert "ainda não foi escolhida" in readme and not (ROOT / "LICENSE").exists()  # a licença é decisão do dono
+    assert "AGPL-3.0-or-later" in readme and "GNU AFFERO GENERAL PUBLIC LICENSE" in text(ROOT / "LICENSE")  # a licença é decisão do dono
     for credit in ("lichess-org/chess-openings", "CC0", "GPL", "Chess.com"):
         assert credit in readme, credit
 

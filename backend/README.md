@@ -508,3 +508,29 @@ Middleware em toda requisição: `Sec-Fetch-Site` diferente de `same-origin`/`no
   (`eval_second_*`, `sacrifice_value`) e `game_analyses.analysis_version` (1 rápida, 2 completa).
 - **Completar** (`POST /api/analysis/complete`): preenche só as colunas novas das partidas na versão 1, sem tocar
   em avaliações, melhores lances, puzzles nem estatísticas. É retomável e a partida segue `done` (`game.reanalysis`).
+
+## Rating da partida
+
+`GET /api/game-ratings?ids=…` estima, para cada lado de cada partida analisada, o desempenho em rating, a partir da precisão e de uma curva rating → precisão esperada. Contrato completo: `docs/API.md`, seção "Rating da partida".
+
+| Arquivo | Papel |
+|---|---|
+| `app/curva_precisao/accuracy_curve_v1_1.json`, `accuracy_curve_v1.json` e `ORIGEM.md` | as curvas 1.1 (a usada) e 1.0 (só agregados) e de onde vieram |
+| `app/services/precisao_partida.py` | a precisão no método da curva, a partir das avaliações gravadas em `moves` (sem reanalisar) |
+| `app/services/rating_partida.py` | carrega e valida a curva e calcula a estimativa ancorada |
+| `app/services/rating_partida_leitura.py` | lê as partidas pedidas (2 consultas) e monta a resposta |
+| `app/api/rating_partida.py`, `app/rating_partida_schemas.py` | a rota e os formatos |
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `RATING_PUBLICATION` | `label` | `off`, `label` (sem número de rating) ou `full` (só com curva ≥ 1.1; com a 1.0 sai `label`) |
+| `RATING_MEDIAN_ADJUST` | `0` | pontos somados antes de arredondar (−300 a 300); fica em 0 enquanto a publicação for `label`. Os −121/−52 aprovados foram medidos na curva 1.0, com o defeito do mate; com a 1.1 a mediana do Chess.com pede cerca de −80 |
+| `RATING_ANCHOR` | `gravado` | `gravado` ou `antes_reconstruido` |
+
+O que convém saber antes de mexer:
+
+- **A precisão do rating não é a precisão exibida na lista e na revisão.** É a média entre a harmônica e a ponderada por volatilidade, como na curva, e fica 13 a 17 pontos abaixo da exibida.
+- **Âncora:** a curva usou o rating gravado da partida. No Chess.com, ele é o de **depois** da partida, então parte do resultado entra na âncora, na curva 1.0 e na 1.1 também. Por isso o "acima/abaixo do esperado" vale como indicador do jogo, não como medida do resultado. `antes_reconstruido` usa o rating da partida anterior do mesmo usuário no mesmo ritmo (sem anterior: `no_rating`). O do adversário sai do rating dele menos a variação do usuário, uma aproximação.
+- **Versão da curva:** o app carrega a maior versão disponível (`ARQUIVOS_CURVA`, hoje a 1.1); outra versão vira `curve_invalid` (`ORIGEM.md`).
+- **Mate no tabuleiro:** a curva 1.0 contava a posição final em mate como perdida para as brancas mesmo quando foram elas que deram o mate; a 1.1 corrige. O modo acompanha a versão carregada (`MATE_ZERO_COMPAT_POR_VERSAO`), e o padrão de `MATE_ZERO_COMPAT_COLAB` em `precisao_partida.py` é o corrigido.
+- **Profundidade:** a curva é d14 e o app analisa em d12. Medido em 100 partidas no mesmo motor: −0,25 pp em média, abaixo do arredondamento de 50. A resposta traz o aviso `depth_below_curve`.
