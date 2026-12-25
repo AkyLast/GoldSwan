@@ -113,7 +113,7 @@ def test_modo_do_mate_por_versao():
 @pytest.mark.parametrize("nome", ["chesscom", "lichess"])
 def test_cada_ponto_da_grade_devolve_o_valor_do_json(nome, dados, curva):
     dados = dados[nome]
-    for rating, esperada in zip(dados["grid_ratings"], dados["grid_expected_acc"]):
+    for rating, esperada in zip(dados["grid_ratings"], dados["grid_expected_acc"], strict=True):
         resultado = estimar(nome, rating, esperada, curva=curva)
         assert resultado.status == "ok"
         assert resultado.precisao_esperada == round(esperada, 1)

@@ -3,6 +3,7 @@ import math
 from bisect import bisect_right
 from dataclasses import dataclass
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 
 PASTA_CURVA = Path(__file__).resolve().parents[1] / "curva_precisao"
@@ -95,13 +96,13 @@ def validar_plataforma(plataforma: str, dados) -> CurvaPlataforma:
     if not all(isinstance(rating, int) for rating in ratings):
         raise CurvaInvalida(f"{plataforma}: os ratings da grade precisam ser inteiros")
 
-    for anterior, atual in zip(ratings, ratings[1:]):
+    for anterior, atual in pairwise(ratings):
         if atual - anterior != PASSO_GRADE:
             raise CurvaInvalida(f"{plataforma}: a grade vai de {anterior} a {atual}; o passo precisa ser {PASSO_GRADE}")
-    for rating, anterior, atual in zip(ratings[1:], esperada, esperada[1:]):
+    for rating, (anterior, atual) in zip(ratings[1:], pairwise(esperada), strict=True):
         if atual < anterior:
             raise CurvaInvalida(f"{plataforma}: a precisão esperada cai em {rating} ({anterior} -> {atual})")
-    for rating, valor in zip(ratings, inclinacao):
+    for rating, valor in zip(ratings, inclinacao, strict=True):
         if valor < PISO_INCLINACAO:
             raise CurvaInvalida(f"{plataforma}: inclinação {valor} em {rating} abaixo do piso {PISO_INCLINACAO}")
 

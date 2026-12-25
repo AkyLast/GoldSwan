@@ -11,7 +11,7 @@ from app.db.models import Game, GameAnalysis, Move
 from app.services import rating_partida, rating_partida_leitura
 from app.services.indice import INDEX_VERSION
 from app.services.precisao_partida import PrecisaoDoLado, precisao_da_partida
-from app.services.rating_partida import ARQUIVOS_CURVA, CurvaInvalida, carregar_curva, ler_curva
+from app.services.rating_partida import ARQUIVOS_CURVA, CurvaInvalida, ler_curva
 from tests.conftest import build_test_app, make_pgn
 
 INICIO = datetime(2026, 11, 1, 12, 0)

@@ -1,6 +1,7 @@
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Protocol
 
 FATOR_CHANCE = 0.00368208
@@ -78,7 +79,7 @@ def precisao_do_jogador(pares: Sequence[tuple[float, float]]) -> float:
         trecho = serie[max(0, i - janela // 2) : min(len(serie), i + janela // 2 + 1)]
         volatilidade = desvio_padrao_populacional(trecho) if len(trecho) > 1 else VOLATILIDADE_SEM_VIZINHOS
         pesos.append(max(PESO_MINIMO, min(PESO_MAXIMO, volatilidade)))
-    media_ponderada = sum(precisao * peso for precisao, peso in zip(precisoes, pesos)) / sum(pesos)
+    media_ponderada = sum(precisao * peso for precisao, peso in zip(precisoes, pesos, strict=True)) / sum(pesos)
 
     return round((media_harmonica + media_ponderada) / 2.0, CASAS_PRECISAO)
 
@@ -95,7 +96,7 @@ def serie_de_cp(lances: Sequence[LanceAvaliado], mate_zero_compat_colab: bool) -
             return None
         if not avaliacao_completa(lance.eval_after_cp, lance.eval_after_mate):
             return None
-    for anterior, seguinte in zip(lances, lances[1:]):
+    for anterior, seguinte in pairwise(lances):
         if (anterior.eval_after_cp, anterior.eval_after_mate) != (seguinte.eval_before_cp, seguinte.eval_before_mate):
             return None
     primeiro = lances[0]
